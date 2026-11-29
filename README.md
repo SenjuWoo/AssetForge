@@ -55,6 +55,7 @@ The installer writes only inside the AssetForge folder. It does not install Blen
 | Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize` and official glTF conformance |
 | comfy-forge | `texture-generate`, `sprite-generate`, `comfy-generate`, `comfy-3d`, `audio-music` |
 | Godot 4 | `engine-check` (headless import and load) |
+| GIMP 3 + [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) plug-in | `gimp-cutout` (fuzzy-select background removal) and `gimp-text` (text layers with drop shadow) |
 | FFmpeg | audio finishing and measurement, `teardown-film` video |
 | ImageMagick | DDS output with mipmaps |
 | uv + `assetforge audio-setup` | `audio-voice` and `audio-sfx` (about 20 GB of runtimes and models) |

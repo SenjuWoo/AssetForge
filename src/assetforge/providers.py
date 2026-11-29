@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .util import first_line, read_json, run
 from . import blenderskills
+from . import gimp
 
 MARKERS = {
     "comfy-forge": ("TOOLS/image-stack.ps1", "presets/presets.json"),
@@ -266,6 +267,33 @@ def _probe_version(candidates, args, pattern):
         if match:
             return candidate, match.group(1)
     return None, None
+
+
+def _gimp_version(path: Path) -> str | None:
+    """GIMP's version, read from its console build when one sits beside it.
+
+    `gimp.exe --version` prints the same string but flashes a GUI process on
+    Windows; `gimp-console-<version>.exe` is the same binary without a window.
+    """
+    console = path.with_name(
+        path.name.replace("gimp-3.2", "gimp-console-3.2")
+        .replace("gimp-3.", "gimp-console-3.")
+        .replace("gimp.exe", "gimp-console.exe")
+    )
+    for probe in (console, path):
+        if not probe.is_file():
+            continue
+        result = run([probe, "--version"], timeout=25)
+        match = re.search(r"version (\d+\.\d+(?:\.\d+)?)", f"{result.get('stdout', '')}\n{result.get('stderr', '')}")
+        if match:
+            return match.group(1)
+    return None
+
+
+def _gimp_supported(version: str) -> bool:
+    """gimp-mcp targets GIMP 3.2's API; 3.0 is reported, not accepted."""
+    match = re.match(r"(\d+)\.(\d+)", version)
+    return bool(match) and (int(match.group(1)), int(match.group(2))) >= (3, 2)
 
 
 def godot_candidates(project=None) -> list[Path]:
@@ -555,6 +583,60 @@ def _detect(project=None) -> list[dict]:
                                          "the Godot install folders, Steam and the declared tool roots); set GODOT_EXE"),
         "capabilities": ["godot.import_check", "godot.headless"],
         "use": "engine-check: import a GLB into a throwaway Godot project and load it",
+    })
+
+    # GIMP 3 through the gimp-mcp plug-in. The plug-in runs inside GIMP and
+    # listens on a local port; a closed GIMP is a start-it message, not a
+    # missing install, so availability is the program plus the plug-in file.
+    gimp_candidates = _program_candidates(
+        ("GIMP_EXE",), ("gimp-3.2.exe", "gimp-3.exe", "gimp.exe"),
+        (r"%LOCALAPPDATA%\Programs\GIMP 3\bin\gimp-3.2.exe",
+         r"%LOCALAPPDATA%\Programs\GIMP 3\bin\gimp-3.exe",
+         r"%ProgramFiles%\GIMP 3\bin\gimp-3.2.exe",
+         r"%ProgramFiles%\GIMP 3\bin\gimp-3.exe",
+         r"%ProgramFiles%\GIMP 3\GIMP 3\bin\gimp-3.2.exe"),
+    )
+    gimp_exe = None
+    gimp_version = None
+    gimp_reason = ""
+    for candidate in gimp_candidates:
+        if not candidate.is_file():
+            continue
+        version = _gimp_version(candidate)
+        if version and _gimp_supported(version):
+            gimp_exe, gimp_version = candidate, version
+            break
+        if version:
+            gimp_reason = f"GIMP {version} was found at {candidate}; gimp-mcp needs GIMP 3.2 or newer"
+    gimp_folder = gimp.config_dir()
+    gimp_plugin = gimp.plugin_installed(gimp_folder)
+    gimp_port = gimp.configured_port(gimp_folder)
+    gimp_live = gimp.server_running(gimp_port) if (gimp_exe and gimp_plugin) else False
+    if not gimp_exe:
+        gimp_reason = gimp_reason or (
+            "GIMP 3 was not found (looked at GIMP_EXE, PATH, %LOCALAPPDATA%\\Programs\\GIMP 3 "
+            "and %ProgramFiles%\\GIMP 3); install GIMP 3.2 or set GIMP_EXE")
+    elif not gimp_plugin:
+        where = str(gimp_folder) if gimp_folder else "GIMP's per-user config folder"
+        gimp_reason = (f"the gimp-mcp plug-in is not installed in {where}; run "
+                       "`uvx gimp-mcp-plugin@latest install-plugin` and restart GIMP")
+    providers.append({
+        "id": "gimp",
+        "title": "GIMP 3 (gimp-mcp plug-in)",
+        "kind": "application",
+        "available": gimp_exe is not None and gimp_plugin,
+        "version": gimp_version,
+        "path": str(gimp_exe) if gimp_exe else None,
+        "reason": gimp_reason,
+        "capabilities": ["image.cutout.delegated", "image.text.delegated"],
+        "details": {
+            "config": str(gimp_folder) if gimp_folder else None,
+            "plugin_installed": gimp_plugin,
+            "port": gimp_port,
+            "server_running": gimp_live,
+        },
+        "use": "gimp-cutout and gimp-text edit a raster through the gimp-mcp plug-in's local server; "
+               "GIMP must be open with Tools > MCP > Start MCP Server (autostart is available)",
     })
 
     ffmpeg_path, ffmpeg_version = _probe_version(

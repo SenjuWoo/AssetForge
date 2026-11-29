@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "id": "gimp-cutout",
+  "title": "Cut a flat background out in GIMP",
+  "description": "Removes a flat background with GIMP's contiguous (fuzzy) select: the colour is sampled from the picture's border, selected inwards from those points, grown and feathered, then cleared. Exports a PNG with alpha at the source size. GIMP 3 must be open with the gimp-mcp plug-in's server started (Tools > MCP > Start MCP Server; autostart is available).",
+  "input": {
+    "name": "image",
+    "kind": "image",
+    "required": true
+  },
+  "params": {
+    "threshold": {
+      "type": "integer",
+      "default": 15
+    },
+    "grow": {
+      "type": "integer",
+      "default": 2
+    },
+    "feather": {
+      "type": "integer",
+      "default": 1
+    },
+    "thumbnail": {
+      "type": "integer",
+      "default": 256
+    }
+  },
+  "steps": [
+    "image.inspect",
+    "gimp.cutout",
+    "image.thumbnail",
+    "asset.record"
+  ]
+}

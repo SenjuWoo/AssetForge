@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "id": "gimp-text",
+  "title": "Add a text overlay in GIMP",
+  "description": "Adds a text layer with GIMP's font handling, optionally with a drop shadow, and exports a PNG at the source size. text is required; x and y place the layer's top-left corner. GIMP 3 must be open with the gimp-mcp plug-in's server started (Tools > MCP > Start MCP Server; autostart is available).",
+  "input": {
+    "name": "image",
+    "kind": "image",
+    "required": true
+  },
+  "params": {
+    "text": {
+      "type": "string",
+      "default": "",
+      "required": true
+    },
+    "color": {
+      "type": "string",
+      "default": "#ffffff"
+    },
+    "size": {
+      "type": "integer",
+      "default": 48
+    },
+    "x": {
+      "type": "integer",
+      "default": 0
+    },
+    "y": {
+      "type": "integer",
+      "default": 0
+    },
+    "font": {
+      "type": "string",
+      "default": ""
+    },
+    "shadow": {
+      "type": "boolean",
+      "default": false
+    },
+    "thumbnail": {
+      "type": "integer",
+      "default": 256
+    }
+  },
+  "steps": [
+    "image.inspect",
+    "gimp.text",
+    "image.thumbnail",
+    "asset.record"
+  ]
+}

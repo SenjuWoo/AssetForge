@@ -13,7 +13,7 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import adapters, audio, comfybackend, gameready, images, official, providers, sprites, texture
+from . import adapters, audio, comfybackend, gameready, gimp, images, official, providers, sprites, texture
 from .glb import GlbError, compare_glb, inspect_glb, repair_unit_vectors, validate_glb
 from .recipes import RecipeError, asset_name
 from .store import Asset, Job, Project, StoreError
@@ -25,7 +25,8 @@ MESH_SUFFIXES = {".glb"}
 
 # Steps that turn one picture into another. A step followed by one of these
 # writes an intermediate, not the deliverable.
-IMAGE_WORK = {"image.convert", "image.tileable", "image.pbr", "image.cutout", "image.pixelate", "image.slice"}
+IMAGE_WORK = {"image.convert", "image.tileable", "image.pbr", "image.cutout", "image.pixelate", "image.slice",
+              "gimp.cutout", "gimp.text"}
 STEP_SUFFIXES = ("-tileable", "-cutout", "-pixel", "-basecolor")
 
 
@@ -1681,6 +1682,63 @@ def load_size(path: Path) -> tuple[int, int]:
     return info["width"], info["height"]
 
 
+def _gimp_cutout(ctx: Context) -> dict:
+    _provider(ctx, "gimp")
+    role = ctx.role("gimp.cutout", "image")
+    made, statuses = [], []
+    for source in ctx.pictures():
+        target = ctx.asset.path("outputs", f"{_base(source)}-gimp-cutout.png")
+        gimp.cutout(
+            source, target,
+            threshold=int(ctx.params.get("threshold") or 15),
+            grow=int(ctx.params.get("grow") or 0),
+            feather=int(ctx.params.get("feather") or 0),
+        )
+        empty = gimp.alpha_empty_fraction(target)
+        ctx.artifact(target, role, "cutout")
+        status = "WARNING" if empty >= 0.98 else "PASS"
+        ctx.validation.append({"artifact": target.name, "id": "GIMP-CUT", "status": status,
+                               "detail": f"background cleared from the border inwards in GIMP; "
+                                         f"{empty:.0%} of the picture is transparent"})
+        statuses.append(status)
+        made.append(target)
+    ctx.set_pictures(made)
+    ctx.validation.append({"artifact": made[0].name, "id": "GIMP-CUT-VISUAL", "status": "NOT_TESTED",
+                           "detail": "the edge was not looked at; check for a rim or a missing part"})
+    first = load_size(made[0])
+    return {"status": _worst(statuses),
+            "detail": f"{len(made)} picture(s) cut out through GIMP; first {first[0]}x{first[1]}"}
+
+
+def _gimp_text(ctx: Context) -> dict:
+    _provider(ctx, "gimp")
+    role = ctx.role("gimp.text", "image")
+    made, statuses = [], []
+    for source in ctx.pictures():
+        target = ctx.asset.path("outputs", f"{_base(source)}-gimp-text.png")
+        info = gimp.text(
+            source, target,
+            text=str(ctx.params.get("text") or ""),
+            color=str(ctx.params.get("color") or "#ffffff"),
+            size=int(ctx.params.get("size") or 48),
+            x=int(ctx.params.get("x") or 0),
+            y=int(ctx.params.get("y") or 0),
+            font=str(ctx.params.get("font") or ""),
+            shadow=bool(ctx.params.get("shadow") or False),
+        )
+        ctx.artifact(target, role, "text overlay")
+        ctx.validation.append({"artifact": target.name, "id": "GIMP-TEXT", "status": "PASS",
+                               "detail": f"text layer {info.get('layer_name')!r} "
+                                         f"({info.get('text_width')}x{info.get('text_height')} px) "
+                                         f"at {ctx.params.get('x')},{ctx.params.get('y')}"})
+        statuses.append("PASS")
+        made.append(target)
+    ctx.set_pictures(made)
+    ctx.validation.append({"artifact": made[0].name, "id": "GIMP-TEXT-VISUAL", "status": "NOT_TESTED",
+                           "detail": "the text was not looked at; check the font, size and position"})
+    return {"status": _worst(statuses), "detail": f"{len(made)} picture(s) with text added through GIMP"}
+
+
 def _image_pixelate(ctx: Context) -> dict:
     palette_file = ctx.copied.get("palette")
     palette = str(palette_file) if palette_file is not None else str(ctx.params.get("palette") or "").strip()
@@ -1869,6 +1927,8 @@ HANDLERS = {
     "image.tileable": _image_tileable,
     "image.pbr": _image_pbr,
     "image.cutout": _image_cutout,
+    "gimp.cutout": _gimp_cutout,
+    "gimp.text": _gimp_text,
     "image.pixelate": _image_pixelate,
     "image.slice": _image_slice,
     "glb.inspect": _glb_inspect,
@@ -1929,6 +1989,7 @@ STEP_PROVIDERS = {
     "image.convert": lambda params: ["pillow"] + (["imagemagick"] if params.get("format") == "dds" else []),
     "image.pack_orm": ["pillow"], "image.atlas": ["pillow"],
     "image.tileable": ["pillow"], "image.pbr": ["pillow"], "image.cutout": ["pillow"],
+    "gimp.cutout": ["gimp"], "gimp.text": ["gimp"],
     "image.pixelate": ["pillow"], "image.slice": ["pillow"],
     "glb.inspect": [], "glb.validate": ["gltf-validator"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
     "blender.sample": ["blender"], "blender.gameready": ["blender"], "blender.convert": ["blender"],
@@ -2013,7 +2074,7 @@ def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: di
         asset.save()
         job.finish("SUCCEEDED")
         return job, asset, ctx
-    except (RunFailed, StoreError, RecipeError, images.ImageError, adapters.AdapterError, GlbError, OSError) as exc:
+    except (RunFailed, StoreError, RecipeError, images.ImageError, adapters.AdapterError, gimp.GimpError, GlbError, OSError) as exc:
         message = str(exc) or type(exc).__name__
         _mark_failed(asset)
         job.step("failed", "FAIL", message)
