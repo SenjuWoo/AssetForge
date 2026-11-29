@@ -449,6 +449,33 @@ A prompt becomes a cut-out sprite: comfy-forge render on a plain background, the
 
 Writes `<name>-cutout.png` and `<name>-cutout.json` (size, anchor, offset in the source, background colour).
 
+### `gimp-cutout`
+
+Removes a flat background with GIMP's contiguous (fuzzy) select instead of Pillow's flood fill: the colour is sampled along the border, selected inwards, grown and feathered, then cleared. Keeps the source size (no trim) and writes a PNG with alpha.
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `threshold` | 0-255 | `15` |
+| `grow` | px | `2` |
+| `feather` | px | `1` |
+
+Needs GIMP 3 with the gimp-mcp plug-in and its server started (Tools > MCP > Start MCP Server).
+
+### `gimp-text`
+
+Adds a text layer with GIMP's font handling and exports a PNG at the source size.
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `text` | string, required | - |
+| `color` | CSS colour or `#rrggbb` | `#ffffff` |
+| `size` | px | `48` |
+| `x`, `y` | top-left of the text layer | `0`, `0` |
+| `font` | installed font family | GIMP's `Sans-serif` |
+| `shadow` | boolean (drop shadow) | `false` |
+
+Needs GIMP 3 with the gimp-mcp plug-in and its server started.
+
 ### `pixel-art`
 
 | Parameter | Type | Default |

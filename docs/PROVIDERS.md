@@ -178,6 +178,17 @@ npx playwright install chromium
 - Evidence: import and load. Rendering, materials on screen, animation playback and physics are not tested and the report says so.
 - Godot is MIT software and remains independently installed.
 
+## GIMP 3 (gimp-mcp plug-in)
+
+- Kind: external application, driven through its own plug-in server.
+- Detect: `GIMP_EXE`, `PATH` (`gimp-3.2.exe`, `gimp-3.exe`, `gimp.exe`), `%LOCALAPPDATA%\Programs\GIMP 3\bin`, `%ProgramFiles%\GIMP 3\bin`, `%ProgramFiles%\GIMP 3\GIMP 3\bin`. The probe runs `gimp-console-<version>.exe --version` (the same binary without a window) and requires `3.2` or newer. The plug-in is looked for in every `%APPDATA%\GIMP\3.x` folder (newest first, the one that has `plug-ins/gimp-mcp-plugin/gimp-mcp-plugin.py` wins).
+- Used by: `gimp-cutout` and `gimp-text`. The plug-in listens on `127.0.0.1:9877` by default; `GIMP_MCP_PORT` and `gimp-mcp.json` in the config folder change it, and `GIMP_MCP_TIMEOUT` (seconds, default 300) bounds each command.
+- **GIMP must be running with the server started**: Tools > MCP > Start MCP Server, or tick "Start MCP server when GIMP launches" once. A closed GIMP is reported with that command, not treated as a missing install.
+- `gimp-cutout` uses GIMP's contiguous (fuzzy) select from the border, grows and feathers the edge, clears it and exports PNG with alpha. `gimp-text` adds a text layer (any installed font), optionally with a drop shadow, and exports. Both keep the source size and close only the image they opened.
+- Install the plug-in with `uvx gimp-mcp-plugin@latest install-plugin`, then restart GIMP. After a GIMP minor upgrade the plug-ins folder moves; re-run the command.
+- Evidence: both recipes ran against GIMP 3.2.6 on Windows with the gimp-mcp 0.6.0 plug-in; the cut-out edge and the text pixels were checked from the exported PNG.
+- GIMP is GPL software and remains independently installed and maintained.
+
 ## FFmpeg
 
 - Kind: command-line tool. Detect: `FFMPEG_EXE`, `FFMPEG`, `PATH`, the winget links and package folders, `%ProgramFiles%\ffmpeg\bin`.

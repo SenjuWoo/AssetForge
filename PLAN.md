@@ -1,5 +1,30 @@
 # Plan
 
+## 0.9.2 - GIMP provider through gimp-mcp (2026-11-29)
+
+Goal: AssetForge can delegate raster edits to GIMP 3 through the gimp-mcp plug-in's local
+server, with two recipes (`gimp-cutout`, `gimp-text`), a detected provider, tests and a release.
+
+| ID | Task | Status | Depends on | Verify | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| G1 | `gimp.py`: TCP client for the plug-in protocol, config/port discovery, `cutout()` and `text()` op sequences, alpha stats | complete | - | cmd:python -m unittest tests.test_gimp | cmd:python -m unittest discover -s tests -p "test_gimp.py" (local 2026-11-29): 12 OK |
+| G2 | `providers.py`: GIMP exe + version + plug-in + live-server detection | complete | G1 | cmd:assetforge doctor | cmd:assetforge doctor (local 2026-11-29): gimp PASS 3.2.6, plug-in found, server running |
+| G3 | `runner.py`: `gimp.cutout`, `gimp.text` handlers, HANDLERS/STEP_PROVIDERS, GimpError in the failed-job tuple | complete | G1 | cmd:python -m unittest tests.test_gimp | same 12-test run; both recipes SUCCEEDED through the CLI |
+| G4 | Recipes `gimp-cutout`, `gimp-text`; STEP_NAMES; recipe schema enum | complete | G3 | cmd:python -m unittest tests.test_recipes | cmd:python -m unittest discover -s tests -p "test_recipes.py" (local): 5 OK; test_schemas 4 OK |
+| G5 | `tests/test_gimp.py`: stub plug-in server, wire format, detection, both recipes, live tests skipped without GIMP | complete | G1-G4 | cmd:python -m unittest tests.test_gimp | 12 OK, live tests ran against GIMP 3.2.6 |
+| G6 | Docs, CHANGELOG, version 0.9.2 (VERSION, pyproject, `__init__`), STATE, VALIDATION | complete | G1-G5 | cmd:assetforge --version | cmd:assetforge --version (local): 0.9.2; wheel + sdist 0.9.2 built |
+| G7 | Full local suite + live runs of both recipes against GIMP 3.2.6 | complete | G6 | cmd:python -m unittest discover -s tests | cmd:python -m unittest discover -s tests (local 2026-11-29): 382 OK, 2 skipped; gimp-cutout and gimp-text SUCCEEDED, outputs inspected from the pixels and looked at |
+| G8 | Push, CI green on the exact SHA, alerts, tag v0.9.2, zip, publish, re-download and compare | pending | G7 | cmd:gh run list --commit <sha> | - |
+
+### Decisions
+
+- Talk to the plug-in's TCP protocol directly instead of spawning the MCP stdio server: the
+  protocol is documented in the plug-in itself and adds no MCP client dependency.
+- `available` means GIMP + plug-in installed; the live server is a `details.server_running`
+  flag, because a closed GIMP is a start-it message, not an install problem.
+- Cutout keeps the source size (no trim) and always exports PNG with alpha (`flatten=false`).
+- Never close images the recipe did not open.
+
 ## 0.9.1 - field reports and presentation (2026-11-25)
 
 | ID | Task | Status | Depends on | Verify | Evidence |

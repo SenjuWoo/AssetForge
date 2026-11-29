@@ -20,6 +20,8 @@ STEP_NAMES = {
     "image.tileable",
     "image.pbr",
     "image.cutout",
+    "gimp.cutout",
+    "gimp.text",
     "image.pixelate",
     "image.slice",
     "glb.inspect",

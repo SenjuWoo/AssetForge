@@ -4,6 +4,17 @@ Verified working tree: 0.3.0 release candidate based on `9027141dc5680a29ed4d7d4
 
 Environment: Windows 11, Python 3.14.10, Node 26.13.0, Pillow 13.0.0, jsonschema 4.x, glTF-Transform 4.5.1, Khronos glTF Validator installed locally in `.tools`, current Blender reports 5.3.0. The project works without any optional provider.
 
+## 0.9.2 GIMP through gimp-mcp — 2026-11-29
+
+Environment: Windows 11, Python 3.14.10, Pillow 13.0.0, GIMP 3.2.6 with gimp-mcp plug-in 0.6.0 (autostart, port 9877), Blender 5.3.0, Godot 4.7.2, ImageMagick 7.1.2-34, FFmpeg 9.0.2, Node 26.13.1, the three audio runtimes present.
+
+- Full suite: **382 OK, 2 skipped** with every provider present (the skips are the Godot-only engine tests; `doctor` finds Godot 4.7.2 through the bundle shim, the test's own detection path does not). `doctor` exit 0; `assetforge --version` 0.9.2.
+- Provider detection on this machine: `gimp` PASS 3.2.6 at `C:\Users\karlo\AppData\Local\Programs\GIMP 3\bin\gimp-3.2.exe`; plug-in present in `%APPDATA%\GIMP\3.2`; port 9877; server running.
+- `gimp-cutout` through the CLI on a 96x72 test picture (white background, blue ellipse): SUCCEEDED; 96x72 PNG; corner alpha 0, centre alpha 255, 79.8% of the picture transparent; looked at — clean edge, no white rim.
+- `gimp-text` through the CLI (`text=LEVEL 2`, `color=#ffcc00`, `size=18`, `x=6`, `y=8`, `shadow=true`): SUCCEEDED; 96x72 PNG; 123 yellow pixels in the text zone; looked at — readable "LEVEL 2" with a shadow.
+- Stub plug-in tests (12): wire format, command order (`check_server` → `open_image` → `list_images` → `call_api` → `export_image` → `close_image`), text parameters, shadow after `add_text`, a closed GIMP's start message, detection with 3.2 / 3.0 / missing plug-in, both recipes in-process, text required. The live tests run against the real GIMP when its server is listening and skip otherwise.
+- Not run this release: the showcase generator SHA-256 check; GIMP on macOS/Linux; fonts other than this machine's.
+
 ## 0.9.1 sound batches that share a GPU — 2026-11-25
 
 Environment: Windows 11, Python 3.14.10, Pillow 13.0.0, Blender 5.3.0, Godot 4.7.2, ImageMagick 7.1.2-34, FFmpeg 9.0.2, Node 26.13.1, the three audio runtimes present.

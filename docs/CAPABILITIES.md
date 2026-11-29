@@ -12,6 +12,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Sprite atlases | VERIFIED | Deterministic grid, frames copied into the asset, JSON frame rectangles; the JSON ships with the export |
 | Seamless textures and PBR sets | VERIFIED | `texture-generate` ran through a real SwarmUI render; seam measured; derived maps stay `TEX-DERIVED` `NOT_TESTED` |
 | Cut-outs, pixel art, sheet slicing | VERIFIED | Unit and recipe tests; colour-key cut-out needs a plain background |
+| GIMP raster edits | VERIFIED | `gimp-cutout` and `gimp-text` ran through a real GIMP 3.2.6 with the gimp-mcp 0.6.0 plug-in; the exported pixels were inspected (transparent corners, opaque subject, rendered text) |
 | Sprites from a GLB | VERIFIED | `sprite-render` on real Blender 5.3: facing directions, anchors, animations and one shared scale checked from the pixels |
 | Image to 3D | IMPLEMENTED | `comfy-3d` drives comfy-forge 0.11.0's `model3d.py`; tested against a stand-in, the collapse step on a real Pixal3D mesh |
 | Texture-only export | VERIFIED packaging | Generic/Godot/Roblox packages contain PNGs and no mesh; engine import `NOT_TESTED` |
@@ -62,6 +63,7 @@ AssetForge detects providers without installing or reconfiguring them.
 | comfy-forge (formerly comfy-kit) | Images, textures and sprites through SwarmUI; ACE-Step music and image to 3D through ComfyUI | The generating recipes exit with code `4` |
 | img2threejs | Technical image probe and spec-to-Three.js codegen | `img2threejs-probe` / `img2threejs-codegen` exit with code `4` |
 | teardown | Offline simulator pages and their films | `teardown-build` / `teardown-film` exit with code `4` |
+| GIMP 3 + gimp-mcp plug-in | Fuzzy-select cut-outs and text layers through GIMP's own engine | The GIMP recipes exit with code `4`; a closed GIMP names the Start MCP Server command |
 | audio-speech / audio-sfx / audio-kokoro | Local voice and sound-effect models, installed by `assetforge audio-setup` | `audio-voice` / `audio-sfx` exit with code `4` and name the setup command |
 | FFmpeg | Audio finishing and measurement, video encoding | Audio recipes exit with code `4` |
 | ImageMagick | DDS output | `image-prep format=dds` exits with code `4` |

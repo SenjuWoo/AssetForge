@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.2 — 2026-11-29
+
+GIMP 3 through the gimp-mcp plug-in: the two edits Pillow does not do well, text with real fonts and a fuzzy-select cut-out.
+
+New recipes:
+
+- `gimp-cutout`: a subject on a flat background is cut out with GIMP's contiguous (fuzzy) select — the colour is sampled along the border, selected inwards, grown and feathered, then cleared. Unlike `image-cutout`, which flood-fills in Pillow, the selection runs in GIMP's engine; the source size is kept (no trim) and the result is a PNG with alpha.
+- `gimp-text`: a text layer in any installed font, size, colour and position, optionally with a drop shadow, exported as PNG.
+
+Provider:
+
+- `gimp` (GIMP 3.2 or newer with the gimp-mcp plug-in): detection reads `gimp-console-<version>.exe --version`, finds the plug-in in the newest `%APPDATA%\GIMP\3.x` folder, and reports the port and whether the server is listening. AssetForge talks to the plug-in's local JSON protocol directly, so no MCP client is needed.
+- A closed GIMP is reported with the command that starts the server (Tools > MCP > Start MCP Server, or the autostart setting); a missing plug-in names `uvx gimp-mcp-plugin@latest install-plugin`. The recipes exit with code `4` when GIMP or the plug-in is absent.
+- New checks `GIMP-CUT`, `GIMP-CUT-VISUAL`, `GIMP-TEXT`, `GIMP-TEXT-VISUAL`; the visual ones stay `NOT_TESTED` until someone looks.
+
+Verified: both recipes ran through the CLI against GIMP 3.2.6 and gimp-mcp 0.6.0 on Windows; the exported PNGs were inspected from the pixels (transparent corners, opaque subject, rendered text) and looked at.
+
 ## 0.9.1 — 2026-11-25
 
 Two field reports from long sound batches, plus a new README.
