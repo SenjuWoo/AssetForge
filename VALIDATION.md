@@ -14,6 +14,7 @@ Environment: Windows 11, Python 3.14.10, Pillow 13.0.0, GIMP 3.2.6 with gimp-mcp
 - `gimp-text` through the CLI (`text=LEVEL 2`, `color=#ffcc00`, `size=18`, `x=6`, `y=8`, `shadow=true`): SUCCEEDED; 96x72 PNG; 123 yellow pixels in the text zone; looked at — readable "LEVEL 2" with a shadow.
 - Stub plug-in tests (12): wire format, command order (`check_server` → `open_image` → `list_images` → `call_api` → `export_image` → `close_image`), text parameters, shadow after `add_text`, a closed GIMP's start message, detection with 3.2 / 3.0 / missing plug-in, both recipes in-process, text required. The live tests run against the real GIMP when its server is listening and skip otherwise.
 - Not run this release: the showcase generator SHA-256 check; GIMP on macOS/Linux; fonts other than this machine's.
+- Release `v0.9.2`: tag → `a053502`; CI 11/11 success on that SHA; 0 Dependabot / code-scanning / secret-scanning alerts; asset SHA-256 `8c88d1c55891c3e3532881efd0300908b5fd205206b138772cb364cbe9fba6a1` re-downloaded and matched; extracted, `Install.ps1 -WithImages`, `assetforge.cmd --version` 0.9.2, `doctor` exit 0 with `gimp` PASS.
 
 ## 0.9.1 sound batches that share a GPU — 2026-11-25
 

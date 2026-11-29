@@ -14,7 +14,7 @@ server, with two recipes (`gimp-cutout`, `gimp-text`), a detected provider, test
 | G5 | `tests/test_gimp.py`: stub plug-in server, wire format, detection, both recipes, live tests skipped without GIMP | complete | G1-G4 | cmd:python -m unittest tests.test_gimp | 12 OK, live tests ran against GIMP 3.2.6 |
 | G6 | Docs, CHANGELOG, version 0.9.2 (VERSION, pyproject, `__init__`), STATE, VALIDATION | complete | G1-G5 | cmd:assetforge --version | cmd:assetforge --version (local): 0.9.2; wheel + sdist 0.9.2 built |
 | G7 | Full local suite + live runs of both recipes against GIMP 3.2.6 | complete | G6 | cmd:python -m unittest discover -s tests | cmd:python -m unittest discover -s tests (local 2026-11-29): 382 OK, 2 skipped; gimp-cutout and gimp-text SUCCEEDED, outputs inspected from the pixels and looked at |
-| G8 | Push, CI green on the exact SHA, alerts, tag v0.9.2, zip, publish, re-download and compare | pending | G7 | cmd:gh run list --commit <sha> | - |
+| G8 | Push, CI green on the exact SHA, alerts, tag v0.9.2, zip, publish, re-download and compare | complete | G7 | cmd:gh run list --commit <sha> | cmd:gh api commits/a053502/check-runs @ a053502: 11/11 success; 0 Dependabot / 0 code-scanning / 0 secret-scanning; asset SHA-256 `8c88d1c5…fba6a1` re-downloaded and matched; extracted, `Install.ps1 -WithImages`, `assetforge.cmd --version` 0.9.2, doctor exit 0 |
 
 ### Decisions
 
