@@ -55,7 +55,7 @@ When absent, validation reports `GLB-014 NOT_TESTED`; when present, the official
 
 - Kind: optional external skill owner.
 - Upstream: [EL4CTEO/blender-skills](https://github.com/EL4CTEO/blender-skills), MIT License, Copyright (c) 2026 EL4CTEO.
-- Tested release: **v1.3.1**, revision `b1b21dfb73bc40b874ebf2aa12645931bfed3523`, with Blender 5.3.0 on Windows (2026-11-13). Upstream `validate_skills.py` passed and its 72 headless tests passed with Blender 5.3.0; AssetForge's full suite and its real-Blender runner tests (LODs, auto-retopo, UV pack, texel density, mesh stats) passed against it. v1.3.1 makes auto-retopo try voxel remesh first, adds a review grid to `review_shots.py` and warns about seams in `uv_pack.py`; the command lines AssetForge passes are unchanged. v1.3.0 (`3e481ad`) and v1.2.0 (`389f28a`) remain compatible.
+- Tested release: **v1.4.0** (`main` at `e21818b`, 2026-12-01; v1.3.5 `f3b63e5` is the latest tagged release), with Blender 5.3.0 on Windows. 1.3.5 makes `run_in_blender.py` undo Git Bash path conversion whenever `MSYSTEM` is set; 1.4.0 adds an npm installer (`npx @el4cteo/blender-skills`) and changes no skill script. AssetForge starts the runner from a native argument list, so it clears `MSYSTEM` for that call: an inherited value would otherwise turn an argument such as `/Root` into `//Root`. Earlier, v1.3.1 (`b1b21df`, 2026-11-13): Upstream `validate_skills.py` passed and its 72 headless tests passed with Blender 5.3.0; AssetForge's full suite and its real-Blender runner tests (LODs, auto-retopo, UV pack, texel density, mesh stats) passed against it. v1.3.1 makes auto-retopo try voxel remesh first, adds a review grid to `review_shots.py` and warns about seams in `uv_pack.py`; the command lines AssetForge passes are unchanged. v1.3.0 (`3e481ad`) and v1.2.0 (`389f28a`) remain compatible.
 - Detect: `BLENDER_SKILLS_ROOT`, project `integrations.blender_skills`, `~/blender-skills`, `~/.claude/skills`, `~/.agents/skills`, then a checkout under a declared tool root (same bounded search as comfy-kit). Both a checkout (`<root>/skills/<name>/SKILL.md`) and an installed folder (`<root>/<name>/SKILL.md`) are accepted. Required markers are `blender-core` and `blender-asset-qa`. A set variable that points at the wrong folder is reported, never bypassed.
 - Version: the release number comes from upstream `.claude-plugin/plugin.json`; the per-skill metadata version, which can lag a release, is reported as `details.skill_version`.
 - All 28 discovered skills are exposed in the catalog. The verified surface executes six upstream skills: `blender-core` (headless runner), `blender-pbr-materials`, `blender-asset-qa`, `blender-export-pipelines`, `blender-game-optimization` (`mesh_stats.py`, `make_lods.py`) and `blender-retopology-uv` (`auto_retopo.py`, `uv_pack.py`, `texel_density.py`). Other skills are cataloged and tested upstream, not claimed as executed by AssetForge.
@@ -92,12 +92,13 @@ Then restart the Hermes session. External dirs are scanned alongside the local p
 A plain clone is enough for AssetForge. Put it in a declared tool root, or anywhere and set `BLENDER_SKILLS_ROOT`:
 
 ```bash
-git clone --branch v1.3.1 https://github.com/EL4CTEO/blender-skills
+git clone --branch v1.3.5 https://github.com/EL4CTEO/blender-skills
 ```
 
-To also load the skills into your agents, run the upstream installer; AssetForge does not duplicate it:
+To also load the skills into your agents, run an upstream installer; AssetForge does not duplicate it:
 
 ```bash
+npx @el4cteo/blender-skills                  # 1.4.0+: Claude Code, Codex, OpenCode, Gemini CLI, Copilot, Cursor
 ./blender-skills/install/install.sh          # macOS / Linux
 .\blender-skills\install\install.ps1          # Windows
 ```

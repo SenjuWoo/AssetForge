@@ -133,5 +133,31 @@ class BlenderSkillsTests(unittest.TestCase):
         self.assertEqual(payload["skills"], [])
 
 
+class ExecEnvironmentTests(unittest.TestCase):
+    def test_git_bash_path_unmangling_is_switched_off(self):
+        # blender-skills 1.3.5+ rewrites "/name" arguments when MSYSTEM is set,
+        # undoing Git Bash path conversion. AssetForge starts the runner from a
+        # native argument list, so nothing was converted; MSYSTEM inherited from a
+        # Git Bash shell must not rewrite an argument that starts with "/".
+        from assetforge import adapters
+        with tempfile.TemporaryDirectory() as tmp:
+            skills = Path(tmp) / "skills"
+            runner = skills / "blender-core" / "scripts" / "run_in_blender.py"
+            runner.parent.mkdir(parents=True)
+            runner.write_text("", encoding="utf-8")
+            script = Path(tmp) / "x.py"
+            script.write_text("", encoding="utf-8")
+            seen = {}
+
+            def fake_run(command, **kwargs):
+                seen.update(kwargs)
+                return {"returncode": 0, "stdout": '{"ok": true}', "stderr": ""}
+
+            with mock.patch.dict(os.environ, {"MSYSTEM": "UCRT64"}),                  mock.patch("assetforge.adapters.run", side_effect=fake_run):
+                adapters.blender_skills_exec({"details": {"skills_dir": str(skills)}}, {"path": "blender"}, script, ["/Root"])
+            self.assertEqual(seen["env"]["MSYSTEM"], "")
+            self.assertEqual(seen["env"]["BLENDER_EXE"], "blender")
+
+
 if __name__ == "__main__":
     unittest.main()

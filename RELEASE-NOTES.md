@@ -1,18 +1,19 @@
-# AssetForge 0.9.4 — img2threejs 2.x blocked specs and stale skill pointers
+# AssetForge 0.9.5 — blender-skills 1.3.5 and 1.4.0
 
-A maintenance release for the img2threejs integration, tested against img2threejs 2.0.1, its latest release.
+A compatibility release for the newest blender-skills.
 
-## Changed
+## Fixed
 
-- `img2threejs-codegen`: img2threejs 2.x refuses an ObjectSculptSpec that fails its strict-quality gate. The job now names how many problems there are, the first three, and upstream's next action, and keeps the full BLOCKED report in the asset's `work` folder. Before, it failed with the cut-off tail of a JSON dump.
-- `img2threejs-codegen` takes `pass`, a build pass id such as `blockout-pass`; left empty, the spec's current unlocked pass is generated. Flags an older generator does not declare are not passed to it.
-- Detection picks the newest valid img2threejs across the agent-host skill folders and the per-commit releases `npx img2threejs install` keeps, instead of the first folder in a fixed order.
-- `doctor` warns (`img2threejs-notice`) about a pointer skill — a `SKILL.md` without the tool — that is older than the installed img2threejs, and names its folder: an agent host that loads it reads outdated instructions.
+- blender-skills 1.3.5 makes its headless runner undo Git Bash path conversion whenever `MSYSTEM` is set. AssetForge calls that runner with a native argument list that Git Bash never touched, so when AssetForge was itself started from Git Bash, an argument beginning with `/` reached Blender with an extra slash (`/Root` became `//Root`). AssetForge now clears `MSYSTEM` for that call, and the argument arrives as written.
 
 ## Verified
 
-Windows 11, Python 3.14, img2threejs 2.0.1: a valid upstream fixture spec generates its factory; a fixture that fails the quality gate fails the job with 17 problems summarised and the report kept; `img2threejs-probe` succeeds on a PNG. The full local suite passes.
+Windows 11, Python 3.14, Blender 5.3.0, blender-skills 1.4.0 (`main`; 1.3.5 is the latest tag):
+
+- Through the real runner with `MSYSTEM` set, `/Root` arrived as `//Root`. With `MSYSTEM` cleared, it arrived as `/Root`.
+- Upstream checks pass: `validate_skills.py` OK, and 80 of 80 headless tests pass.
+- The full AssetForge suite passes, including the real-Blender blender-skills runner tests.
 
 ## Not verified
 
-No other recipe changed. A full image-to-model reconstruction remains an agent-driven img2threejs workflow and is not automated by AssetForge.
+No recipe changed behaviour on Linux or macOS, where `MSYSTEM` is not set.
