@@ -596,7 +596,10 @@ def blender_skills_exec(provider: dict, blender: dict, script: Path, args: list[
     if blend:
         command += ["--blend", str(blend)]
     command += [str(script), "--"] + [str(item) for item in args]
-    result = run(command, timeout=timeout, cwd=cwd, env={"BLENDER_EXE": str(blender["path"])})
+    # blender-skills 1.3.5+ undoes Git Bash path conversion when MSYSTEM is set. This
+    # argument list never went through MSYS, so an inherited MSYSTEM would only
+    # rewrite a genuine "/name" argument; an empty value switches that off.
+    result = run(command, timeout=timeout, cwd=cwd, env={"BLENDER_EXE": str(blender["path"]), "MSYSTEM": ""})
     result["command"] = command
     if result.get("timed_out"):
         raise AdapterError(f"blender-skills script timed out after {timeout:g}s")

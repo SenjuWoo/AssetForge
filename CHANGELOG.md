@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.5 — 2026-12-01
+
+blender-skills 1.3.5 and 1.4.0.
+
+- blender-skills 1.3.5 makes its headless runner undo Git Bash path conversion whenever `MSYSTEM` is set. AssetForge calls the runner with a native argument list, which Git Bash never converted, so when AssetForge itself was started from Git Bash an argument beginning with `/` reached Blender with an extra slash (`/Root` became `//Root`, checked with real Blender). AssetForge now clears `MSYSTEM` for that call.
+- Tested against blender-skills 1.4.0 (`main`) and 1.3.5 (latest tag); `docs/PROVIDERS.md` names the new npm installer.
+
 ## 0.9.4 — 2026-12-01
 
 img2threejs 2.x: a spec its quality gate refuses now says why, and `doctor` finds the current install and the stale skill folders beside it.
