@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.4 — 2026-12-01
+
+img2threejs 2.x: a spec its quality gate refuses now says why, and `doctor` finds the current install and the stale skill folders beside it.
+
+- `img2threejs-codegen`: img2threejs 2.x refuses an ObjectSculptSpec that fails its strict-quality gate. The job used to fail with the cut-off tail of a JSON dump; it now names the number of problems, the first three, upstream's next action, and the BLOCKED report it keeps in the asset's `work` folder.
+- `img2threejs-codegen` takes `pass` (a build pass id such as `blockout-pass`); empty generates the spec's current unlocked pass. The generator is asked which flags it declares, so an older img2threejs is called without the ones it lacks and `pass` is refused there with a message.
+- Detection takes the newest valid img2threejs among the agent-host skill folders and the releases `npx img2threejs install` keeps under `~/.img2threejs/releases`, instead of the first folder in a fixed order.
+- A pointer skill (a `SKILL.md` without the tool) older than the installed img2threejs, in any agent host's skill folder, is a `doctor` WARNING `img2threejs-notice` with its path: an agent that loads it reads old instructions. `providers --json` lists every pointer under `details.pointers`.
+
 ## 0.9.3 — 2026-11-30
 
 `mesh-gameready` no longer tears a UV-seamed mesh into shards when it collapses it.

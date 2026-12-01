@@ -5,6 +5,7 @@
   "description": "Runs the upstream deterministic ObjectSculptSpec-to-Three.js generator and stores the editable TypeScript. This consumes a spec; it does not perform image reconstruction.",
   "input": {"name": "spec", "kind": "file", "required": true},
   "params": {
+    "pass": {"type": "string", "default": "", "description": "Build pass to generate, e.g. blockout-pass. Empty: the spec's current unlocked pass."},
     "timeout": {"type": "integer", "default": 120}
   },
   "steps": ["img2threejs.codegen", "asset.record"]

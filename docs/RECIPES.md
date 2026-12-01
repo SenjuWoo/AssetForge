@@ -277,13 +277,15 @@ Run the upstream deterministic ObjectSculptSpec-to-Three.js generator and store 
 
 | Parameter | Type | Default |
 | --- | --- | --- |
+| `pass` | string | `""` (the spec's current unlocked build pass) |
 | `timeout` | integer | `120` |
 
 ```bash
 assetforge run img2threejs-codegen --input object-sculpt-spec.json
+assetforge run img2threejs-codegen --input object-sculpt-spec.json --set pass=blockout-pass
 ```
 
-Requires an installed img2threejs owner with `forge/stage3_build/generate_threejs_factory.py`. Missing provider exits `4`; a generator failure is a failed job, not a partial success.
+Requires an installed img2threejs owner with `forge/stage3_build/generate_threejs_factory.py`. Missing provider exits `4`; a generator failure is a failed job, not a partial success. A spec that img2threejs 2.x refuses at its strict-quality gate fails with the number of problems, the first three and the next action; the full report is `work/img2threejs-blocked.json` in the asset.
 
 ## `teardown-build`
 

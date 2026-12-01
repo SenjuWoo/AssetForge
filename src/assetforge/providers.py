@@ -131,6 +131,61 @@ def _version_file(root: Path) -> str | None:
     return None
 
 
+def _version_key(text: str | None) -> tuple:
+    """Sort key for a release number such as 2.0.1 or 2.1.0-beta.1; unknown sorts first."""
+    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?(-.+)?", text or "")
+    if not match:
+        return (-1,)
+    major, minor, patch, pre = match.groups()
+    # A prerelease sorts before its release.
+    return (int(major), int(minor), int(patch or 0), 0 if pre else 1)
+
+
+def _img2threejs_homes(home: Path) -> list[Path]:
+    """Where an img2threejs install can be. `npx img2threejs install` keeps one
+    checkout per commit under ~/.img2threejs/releases and links it into each
+    agent host; a host may hold only a pointer skill without the tool."""
+    homes = [
+        home / ".hermes" / "skills" / "img2threejs",
+        home / ".agents" / "skills" / "img2threejs",
+        home / ".claude" / "skills" / "img2threejs",
+        home / ".img2",
+    ]
+    releases = home / ".img2threejs" / "releases"
+    try:
+        homes += sorted(child / "img2threejs" for child in releases.iterdir() if child.is_dir())
+    except OSError:
+        pass
+    return homes
+
+
+def _newest_first(candidates: list[Path], name: str) -> tuple[Path, ...]:
+    """Valid installs, newest release first, so an old copy in one agent host
+    does not win over the current one in another."""
+    valid = [path for path in candidates if _looks_like(path, name)]
+    # sorted() is stable: equal versions keep the host order above.
+    return tuple(sorted(valid, key=lambda path: _version_key(_version_file(path)), reverse=True))
+
+
+def _skill_pointers(candidates: list[Path], name: str) -> list[dict]:
+    """Skill folders that carry SKILL.md but not the tool. An agent host that
+    loads one of these gets instructions without the pipeline behind them."""
+    found = []
+    for path in candidates:
+        if (path / "SKILL.md").is_file() and not _looks_like(path, name):
+            found.append({"path": str(path), "version": _version_file(path)})
+    return found
+
+
+def _pointer_note(pointers: list[dict], current: str | None) -> str:
+    stale = [item for item in pointers if current and item["version"] and _version_key(item["version"]) < _version_key(current)]
+    if not stale:
+        return ""
+    names = ", ".join(f"{item['path']} ({item['version']})" for item in stale)
+    return (f"a pointer skill older than the installed {current} is in an agent host: {names}. "
+            "An agent that loads it reads old instructions; refresh it from its owner, or link the host to the installed release")
+
+
 def _is_profile_wrapper(path: Path) -> bool:
     """A `blender.bat` that starts a Hermes profile is not Blender.
 
@@ -545,17 +600,9 @@ def _detect(project=None) -> list[dict]:
                + ("" if model3d or not comfy else " (this comfy-forge has no TOOLS/model3d.py; comfy-3d needs 0.11.0 or later)"),
     })
 
-    img2 = find_owner(
-        "img2threejs",
-        project,
-        defaults=(
-            home / ".hermes" / "skills" / "img2threejs",
-            home / ".agents" / "skills" / "img2threejs",
-            home / ".claude" / "skills" / "img2threejs",
-            home / ".img2",
-        ),
-        env="IMG2THREEJS_ROOT",
-    )
+    img2_homes = _img2threejs_homes(home)
+    img2 = find_owner("img2threejs", project, defaults=_newest_first(img2_homes, "img2threejs"), env="IMG2THREEJS_ROOT")
+    img2_pointers = _skill_pointers(img2_homes, "img2threejs")
     providers.append({
         "id": "img2threejs",
         "title": "img2threejs skill",
@@ -569,6 +616,9 @@ def _detect(project=None) -> list[dict]:
             "run `npx img2threejs install`, or set IMG2THREEJS_ROOT"
         ),
         "capabilities": ["image.probe", "image.reconstruct.agent"],
+        "details": {"pointers": img2_pointers},
+        "use": "img2threejs-probe reads a reference image; img2threejs-codegen turns an ObjectSculptSpec into a Three.js factory",
+        "notice": _pointer_note(img2_pointers, _version_file(img2) if img2 else None),
     })
 
     godot_path, godot_version = _probe_version(godot_candidates(project), ["--version"], r"(\d+\.\d+(?:\.\d+)?)")
