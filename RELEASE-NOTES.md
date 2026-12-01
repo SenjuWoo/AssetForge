@@ -1,23 +1,16 @@
-# AssetForge 0.9.2 — GIMP through gimp-mcp
+# AssetForge 0.9.3 — mesh-gameready keeps UV-seamed meshes closed
 
-A provider release: AssetForge can now delegate two raster edits to GIMP 3 through the gimp-mcp plug-in, without an MCP client.
+A fix release for one recipe. `mesh-gameready` no longer tears a textured mesh into shards when it collapses it to the triangle budget.
 
-## New recipes
+## Fixed
 
-- **`gimp-cutout`** cuts a subject off a flat background with GIMP's contiguous (fuzzy) select. The colour is sampled along the border, selected inwards, grown and feathered, then cleared; the source size is kept and the result is a PNG with alpha. This is GIMP's engine doing the selection, not Pillow's flood fill, so anti-aliased edges behave differently — compare both on your picture.
-- **`gimp-text`** adds a text layer in any installed font, size, colour and position, optionally with a drop shadow, and exports a PNG.
-
-## Provider
-
-- **`gimp`** detects GIMP 3.2+ (`GIMP_EXE`, PATH, the usual install folders), reads its version from the console build, finds the gimp-mcp plug-in in the newest `%APPDATA%\GIMP\3.x` folder, and reports the port and whether the plug-in's server is listening.
-- AssetForge speaks the plug-in's local JSON protocol directly (`127.0.0.1:9877` by default; `GIMP_MCP_PORT` / `gimp-mcp.json` change it, `GIMP_MCP_TIMEOUT` bounds a command). No MCP client is involved.
-- A closed GIMP is reported with the command that starts the server — Tools > MCP > Start MCP Server, or the autostart setting. A missing plug-in names `uvx gimp-mcp-plugin@latest install-plugin`. Both recipes exit with code `4` when the provider is absent.
-- New checks: `GIMP-CUT` and `GIMP-TEXT` pass on the exported pixels; `GIMP-CUT-VISUAL` and `GIMP-TEXT-VISUAL` stay `NOT_TESTED` until someone looks.
+- A textured GLB has its vertices split along every UV seam — that is how glTF stores a texture, and Blender's importer keeps the splits. When `mesh-gameready` collapsed such a mesh it moved each side of a seam independently, so the surface cracked open and rendered as shattered shards: 460 open edges in a local reproduction, 9,186 in the field report that prompted this release.
+- The recipe now welds coincident vertices at 1e-4 before the collapse. Blender keeps UVs per loop, so every loop keeps its own UV and the seam stays where it belongs while the crack does not. The reproduction's output went from 460 open edges to 0.
 
 ## Verified
 
-Windows 11, Python 3.14, GIMP 3.2.6, gimp-mcp plug-in 0.6.0: both recipes ran through the CLI on a test picture; the exported PNGs were checked from the pixels (transparent corners, opaque subject, rendered text) and inspected visually. The full local suite passes with every provider present, and the new tests run the client and both recipes against a stub plug-in that speaks the same protocol.
+Windows 11, Python 3.14, Blender 5.3.0: the reproduction (a closed, UV-seamed icosphere collapsed to 1,500 triangles) writes a closed surface after the fix. The new test `test_collapse_keeps_a_uv_seamed_mesh_closed` fails on 0.9.2 with 460 open edges and passes on 0.9.3 with 0. The full local suite passes (382 tests, 3 skipped — the Godot engine tests and one symlink test skip on this host).
 
 ## Not verified
 
-GIMP on macOS and Linux, fonts other than the installed set on this machine, and text layout beyond top-left placement (no wrapping or centring).
+The exact Pixal3D 700k source mesh from the field report was not re-run; the fix was proven on an equivalent UV-seamed closed mesh. No other recipe changed.
