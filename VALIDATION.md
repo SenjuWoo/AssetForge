@@ -4,6 +4,15 @@ Verified working tree: 0.3.0 release candidate based on `9027141dc5680a29ed4d7d4
 
 Environment: Windows 11, Python 3.14.10, Node 26.13.0, Pillow 13.0.0, jsonschema 4.x, glTF-Transform 4.5.1, Khronos glTF Validator installed locally in `.tools`, current Blender reports 5.3.0. The project works without any optional provider.
 
+## 0.9.3 mesh-gameready UV-seam weld — 2026-11-30
+
+Environment: Windows 11, Python 3.14.10, Blender 5.3.0 (Steam), Node 26.13.1, Pillow 13.0.0.
+
+- Reproduction (closed icosphere, `smart_project` UV, exported GLB, collapsed to 1,500 tris): the source is closed (0 open edges at 1e-4); the 0.9.2 output had **460 open edges** at both 1e-4 and 5e-4. After the weld the same run writes **0 open edges** at both tolerances.
+- New test `test_collapse_keeps_a_uv_seamed_mesh_closed`: fails on 0.9.2 (`460 != 0`), passes on 0.9.3. The weld is the only change between the two runs (verified by stashing `data/blender/gameready.py`).
+- Full suite: **382 OK, 3 skipped** (Godot engine tests and one symlink test skip on this host).
+- Not run this release: the release asset build, tag and download check (pending publication); a live Pixal3D 700k file (the field report's own repro was not re-run against the exact source mesh).
+
 ## 0.9.2 GIMP through gimp-mcp — 2026-11-29
 
 Environment: Windows 11, Python 3.14.10, Pillow 13.0.0, GIMP 3.2.6 with gimp-mcp plug-in 0.6.0 (autostart, port 9877), Blender 5.3.0, Godot 4.7.2, ImageMagick 7.1.2-34, FFmpeg 9.0.2, Node 26.13.1, the three audio runtimes present.

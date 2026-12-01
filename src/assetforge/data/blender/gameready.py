@@ -51,6 +51,23 @@ def _faces(obj) -> int:
     return len(obj.data.polygons)
 
 
+def _weld(obj, threshold: float = 1e-4) -> None:
+    """Merge coincident vertices so a collapse cannot tear UV seams apart.
+
+    glTF stores a separate vertex per UV seam, and the importer keeps those
+    splits, so the mesh is topologically open along every seam. A collapse
+    then moves each side of a seam independently and the surface cracks into
+    shards. Blender keeps UVs per loop, so merging the vertices closes the
+    surface while every loop keeps its own UV: the seam stays, the crack does
+    not. 1e-4 is the distance the source welds to zero open edges at.
+    """
+    with _activate(obj):
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.remove_doubles(threshold=threshold)
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
 def _decimate(obj, ratio: float) -> None:
     mod = obj.modifiers.new("AF_Decimate", "DECIMATE")
     mod.decimate_type = "COLLAPSE"
@@ -89,6 +106,9 @@ def main() -> int:
     before = sum(_faces(obj) for obj in meshes)
     ratio = 1.0 if before <= args.tris else max(args.tris / before, 1.0 / before)
     if ratio < 1.0:
+        # Weld the UV-seam splits first, or the collapse tears the surface open.
+        for obj in list(meshes):
+            _weld(obj)
         for obj in list(meshes):
             if _faces(obj) <= 1:
                 continue
