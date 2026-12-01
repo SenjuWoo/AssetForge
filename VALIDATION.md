@@ -11,7 +11,8 @@ Environment: Windows 11, Python 3.14.10, Blender 5.3.0 (Steam), Node 26.13.1, Pi
 - Reproduction (closed icosphere, `smart_project` UV, exported GLB, collapsed to 1,500 tris): the source is closed (0 open edges at 1e-4); the 0.9.2 output had **460 open edges** at both 1e-4 and 5e-4. After the weld the same run writes **0 open edges** at both tolerances.
 - New test `test_collapse_keeps_a_uv_seamed_mesh_closed`: fails on 0.9.2 (`460 != 0`), passes on 0.9.3. The weld is the only change between the two runs (verified by stashing `data/blender/gameready.py`).
 - Full suite: **382 OK, 3 skipped** (Godot engine tests and one symlink test skip on this host).
-- Not run this release: the release asset build, tag and download check (pending publication); a live Pixal3D 700k file (the field report's own repro was not re-run against the exact source mesh).
+- Release `v0.9.3`: tag → `85fff58`; CI 10/10 success on that SHA; 0 Dependabot / code-scanning / secret-scanning alerts; asset SHA-256 `28ba0fc5452a06c0bd992d004a5664094daa59f0ce906d570a660eef5a70f57c` re-downloaded and matched; extracted, `Install.ps1`, `assetforge.cmd --version` 0.9.3, doctor exit 0.
+- Not run this release: the showcase generator SHA-256 check; a live Pixal3D 700k file (the field report's own repro was not re-run against the exact source mesh).
 
 ## 0.9.2 GIMP through gimp-mcp — 2026-11-29
 
