@@ -1,13 +1,15 @@
 # State
 
-- **Version:** 0.9.3
-- **Milestone:** 0.9.3: `mesh-gameready` welds UV seams before the collapse
+- **Version:** 0.9.4
+- **Milestone:** 0.9.4: img2threejs 2.x blocked specs, build pass, newest install, stale pointer notice
 - **Active task:** none
-- **Current revision:** `v0.9.3` = `85fff58` on main (released)
-- **Last known-good:** tag `v0.9.3`
+- **Current revision:** `v0.9.4` = `ca24075` on main (released)
+- **Last known-good:** tag `v0.9.4`
 - **Build/run:** `python -m unittest discover -s tests`; `assetforge doctor`; installer `Install.ps1`. Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
 ## Completed
+
+- img2threejs 2.x maintenance (0.9.4, 2026-12-01). Installed img2threejs 2.0.1 = upstream latest release (`0c0c49b`). `img2threejs-codegen` summarises a strict-quality BLOCKED spec (count, first three causes, nextAction) and keeps `work/img2threejs-blocked.json`; new `pass` param → `--pass-id`; generator flags probed from the script, not pinned. Detection picks the newest valid install across host skill folders and `~/.img2threejs/releases`; a pointer skill older than the install is a doctor WARNING `img2threejs-notice`. The stale v1.5.1 pointer in `~/.agents/skills` was the bundle's; field report filed to the bundle, and the bundle removed the pointer the same day (doctor notice gone). Live: valid upstream fixture generated; failing fixture → 17 problems summarised; probe OK. Suite 393 OK / 3 skipped. CI 11/11 success on `ca24075`; 0 Dependabot / code-scanning / secret-scanning alerts; asset SHA-256 `ce738c7c…044a16` re-downloaded and matched; zip `Install.ps1` exit 0, `--version` 0.9.4, doctor exit 0; PATH `assetforge` 0.9.4, doctor exit 0.
 
 - `mesh-gameready` UV-seam shatter (0.9.3, 2026-11-30), from a field report: a textured GLB (every glTF import splits vertices per UV seam) collapsed into a surface with open edges — 460 in the local reproduction, 9,186 in the report — because the collapse moved each side of a seam independently and the cracks rendered as shards. The Blender pass now welds coincident vertices at 1e-4 before the collapse (`_weld` in `data/blender/gameready.py`); Blender keeps UVs per loop, so the seam stays and the crack does not. Reproduction output went 460 → 0 open edges; new test `test_collapse_keeps_a_uv_seamed_mesh_closed` fails without the weld (460) and passes with it (0). Full suite 382 OK / 3 skipped. Field report cleared. Released 2026-11-30: tag `v0.9.3` → `85fff58`; CI 10/10 success on that SHA; 0 open Dependabot / code-scanning / secret-scanning alerts; asset SHA-256 `28ba0fc5…a70f57c` re-downloaded and matched; extracted, `Install.ps1`, `assetforge.cmd --version` 0.9.3, doctor exit 0.
 
