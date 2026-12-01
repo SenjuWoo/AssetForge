@@ -99,6 +99,9 @@ def cmd_doctor(args) -> int:
             if item["available"]
             else item.get("reason", "not available"),
         })
+        if item.get("notice"):
+            # Something beside the provider will mislead an agent, e.g. a stale pointer skill.
+            checks.append({"id": f"{item['id']}-notice", "status": "WARNING", "detail": item["notice"]})
     failed = any(item["status"] == "FAIL" for item in checks)
     degraded = any(item["status"] == "WARNING" for item in checks)
     report = {

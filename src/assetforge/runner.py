@@ -895,7 +895,9 @@ def _img2threejs_codegen(ctx: Context) -> dict:
     provider = _provider(ctx, "img2threejs")
     spec = ctx.input("spec")
     target = ctx.asset.path("outputs", f"{Path(spec).stem}.ts")
-    adapters.img2threejs_codegen(Path(provider["path"]), spec, target, timeout=float(ctx.params.get("timeout") or 120))
+    report = ctx.asset.path("work", "img2threejs-blocked.json")
+    adapters.img2threejs_codegen(Path(provider["path"]), spec, target, timeout=float(ctx.params.get("timeout") or 120),
+                                 pass_id=str(ctx.params.get("pass") or "").strip(), blocked_report=report)
     ctx.artifact(target, "source", "threejs-factory")
     return {"status": "PASS", "detail": f"generated {human_bytes(target.stat().st_size)} of TypeScript"}
 

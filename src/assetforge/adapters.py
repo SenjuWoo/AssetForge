@@ -482,23 +482,77 @@ def img2threejs_probe(root: Path, image: Path, out_json: Path, timeout: float = 
     return data
 
 
-def img2threejs_codegen(root: Path, spec: Path, out_path: Path, timeout: float = 120) -> dict:
+PASS_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def img2threejs_codegen(root: Path, spec: Path, out_path: Path, timeout: float = 120,
+                        pass_id: str = "", blocked_report: Path | None = None) -> dict:
     """Run the upstream deterministic spec-to-Three.js generator. This consumes
-    an ObjectSculptSpec; it does not perform image reconstruction."""
+    an ObjectSculptSpec; it does not perform image reconstruction.
+
+    img2threejs 2.x refuses a spec that fails its strict-quality gate (exit 2)
+    and writes a BLOCKED report; that report is kept and summarised here so the
+    agent sees what to refine instead of the tail of a JSON dump."""
     script = root / "forge" / "stage3_build" / "generate_threejs_factory.py"
     if not script.exists():
         raise AdapterError(f"img2threejs code generator is missing: {script}")
+    if pass_id and not PASS_ID.match(pass_id):
+        raise AdapterError(f"pass must be a build pass id such as blockout-pass, not {pass_id!r}")
+    # Older releases lack some flags; ask the script instead of pinning a version.
+    try:
+        declared = script.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        declared = ""
+    if pass_id and "--pass-id" not in declared:
+        raise AdapterError("this img2threejs has no --pass-id; update it to 2.0 or later, or leave pass empty")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     command = [sys.executable, str(script), str(spec), "--out", str(out_path)]
+    if "--force" in declared:
+        command.append("--force")
+    if pass_id:
+        command += ["--pass-id", pass_id]
+    if blocked_report is not None and "--blocked-report" in declared:
+        blocked_report.parent.mkdir(parents=True, exist_ok=True)
+        if blocked_report.exists():
+            blocked_report.unlink()
+        command += ["--blocked-report", str(blocked_report)]
     result = run(command, timeout=timeout, cwd=root)
     result["command"] = command
     if result.get("timed_out"):
         raise AdapterError(f"img2threejs codegen timed out after {timeout:g}s")
     if result["returncode"] != 0:
+        blocked = _img2threejs_blocked(blocked_report, result.get("stdout") or "")
+        if blocked:
+            raise AdapterError(blocked)
         raise AdapterError(f"img2threejs codegen exited {result['returncode']}: {(result['stderr'] or result['stdout'])[-800:]}")
     if not out_path.exists() or out_path.stat().st_size < 500:
         raise AdapterError("img2threejs codegen reported success but wrote no usable TypeScript")
     return result
+
+
+def _img2threejs_blocked(report: Path | None, stdout: str) -> str:
+    """One readable line from a strict-quality BLOCKED report, or ''."""
+    data = None
+    if report is not None and report.is_file():
+        try:
+            data = read_json(report)
+        except ValueError:
+            data = None
+    if data is None:
+        try:
+            data = _json_tail(stdout)
+        except Exception:
+            return ""
+    if not isinstance(data, dict):
+        return ""
+    failures = [str(item) for item in (data.get("cause") or data.get("failures") or []) if item]
+    if not failures and str(data.get("status", "")).upper() != "BLOCKED":
+        return ""
+    shown = "; ".join(failures[:3]) + (f"; and {len(failures) - 3} more" if len(failures) > 3 else "")
+    where = f" Report: {report}." if report is not None and report.is_file() else ""
+    step = data.get("nextAction") or "refine the spec and run again"
+    return (f"img2threejs blocked the spec at its strict-quality gate ({len(failures)} problem"
+            f"{'' if len(failures) == 1 else 's'}): {shown or 'see the report'}. Next: {step}.{where}")
 
 
 def _json_tail(text: str) -> dict:

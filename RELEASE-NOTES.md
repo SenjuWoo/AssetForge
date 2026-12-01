@@ -1,16 +1,18 @@
-# AssetForge 0.9.3 — mesh-gameready keeps UV-seamed meshes closed
+# AssetForge 0.9.4 — img2threejs 2.x blocked specs and stale skill pointers
 
-A fix release for one recipe. `mesh-gameready` no longer tears a textured mesh into shards when it collapses it to the triangle budget.
+A maintenance release for the img2threejs integration, tested against img2threejs 2.0.1, its latest release.
 
-## Fixed
+## Changed
 
-- A textured GLB has its vertices split along every UV seam — that is how glTF stores a texture, and Blender's importer keeps the splits. When `mesh-gameready` collapsed such a mesh it moved each side of a seam independently, so the surface cracked open and rendered as shattered shards: 460 open edges in a local reproduction, 9,186 in the field report that prompted this release.
-- The recipe now welds coincident vertices at 1e-4 before the collapse. Blender keeps UVs per loop, so every loop keeps its own UV and the seam stays where it belongs while the crack does not. The reproduction's output went from 460 open edges to 0.
+- `img2threejs-codegen`: img2threejs 2.x refuses an ObjectSculptSpec that fails its strict-quality gate. The job now names how many problems there are, the first three, and upstream's next action, and keeps the full BLOCKED report in the asset's `work` folder. Before, it failed with the cut-off tail of a JSON dump.
+- `img2threejs-codegen` takes `pass`, a build pass id such as `blockout-pass`; left empty, the spec's current unlocked pass is generated. Flags an older generator does not declare are not passed to it.
+- Detection picks the newest valid img2threejs across the agent-host skill folders and the per-commit releases `npx img2threejs install` keeps, instead of the first folder in a fixed order.
+- `doctor` warns (`img2threejs-notice`) about a pointer skill — a `SKILL.md` without the tool — that is older than the installed img2threejs, and names its folder: an agent host that loads it reads outdated instructions.
 
 ## Verified
 
-Windows 11, Python 3.14, Blender 5.3.0: the reproduction (a closed, UV-seamed icosphere collapsed to 1,500 triangles) writes a closed surface after the fix. The new test `test_collapse_keeps_a_uv_seamed_mesh_closed` fails on 0.9.2 with 460 open edges and passes on 0.9.3 with 0. The full local suite passes (382 tests, 3 skipped — the Godot engine tests and one symlink test skip on this host).
+Windows 11, Python 3.14, img2threejs 2.0.1: a valid upstream fixture spec generates its factory; a fixture that fails the quality gate fails the job with 17 problems summarised and the report kept; `img2threejs-probe` succeeds on a PNG. The full local suite passes.
 
 ## Not verified
 
-The exact Pixal3D 700k source mesh from the field report was not re-run; the fix was proven on an equivalent UV-seamed closed mesh. No other recipe changed.
+No other recipe changed. A full image-to-model reconstruction remains an agent-driven img2threejs workflow and is not automated by AssetForge.
