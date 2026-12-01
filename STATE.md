@@ -1,13 +1,15 @@
 # State
 
-- **Version:** 0.9.4
-- **Milestone:** 0.9.4: img2threejs 2.x blocked specs, build pass, newest install, stale pointer notice
+- **Version:** 0.9.5
+- **Milestone:** 0.9.5: blender-skills 1.3.5/1.4.0 compatibility (MSYSTEM cleared for the headless runner)
 - **Active task:** none
-- **Current revision:** `v0.9.4` = `ca24075` on main (released)
-- **Last known-good:** tag `v0.9.4`
+- **Current revision:** `v0.9.5` = `d55f31c` on main (released)
+- **Last known-good:** tag `v0.9.5`
 - **Build/run:** `python -m unittest discover -s tests`; `assetforge doctor`; installer `Install.ps1`. Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
 ## Completed
+
+- blender-skills 1.3.5/1.4.0 (0.9.5, 2026-12-01). Local checkout fast-forwarded 1.3.4 → `e21818b` (1.4.0 main; 1.3.5 = latest tag). 1.3.5's `run_in_blender.py` rewrites `/x` args when `MSYSTEM` is set; proven with real Blender that an inherited MSYSTEM turned `/Root` into `//Root`. `blender_skills_exec` now passes `MSYSTEM=""`; test `test_git_bash_path_unmangling_is_switched_off`. Upstream `validate_skills.py` OK, `run_tests.py` 80/80. AssetForge suite 394 run: one failure was VERSION bumped mid-run (import saw 0.9.4); schemas/blenderskills/img2threejs/providers rerun 32 OK. CI 11/11 success on `d55f31c`; 0 Dependabot / code-scanning / secret-scanning alerts; asset SHA-256 `20b144a4…215dfa11` re-downloaded and matched; zip install exit 0, `--version` 0.9.5, doctor exit 0; PATH `assetforge` 0.9.5, doctor exit 0, blender-skills 1.4.0 PASS.
 
 - img2threejs 2.x maintenance (0.9.4, 2026-12-01). Installed img2threejs 2.0.1 = upstream latest release (`0c0c49b`). `img2threejs-codegen` summarises a strict-quality BLOCKED spec (count, first three causes, nextAction) and keeps `work/img2threejs-blocked.json`; new `pass` param → `--pass-id`; generator flags probed from the script, not pinned. Detection picks the newest valid install across host skill folders and `~/.img2threejs/releases`; a pointer skill older than the install is a doctor WARNING `img2threejs-notice`. The stale v1.5.1 pointer in `~/.agents/skills` was the bundle's; field report filed to the bundle, and the bundle removed the pointer the same day (doctor notice gone). Live: valid upstream fixture generated; failing fixture → 17 problems summarised; probe OK. Suite 393 OK / 3 skipped. CI 11/11 success on `ca24075`; 0 Dependabot / code-scanning / secret-scanning alerts; asset SHA-256 `ce738c7c…044a16` re-downloaded and matched; zip `Install.ps1` exit 0, `--version` 0.9.4, doctor exit 0; PATH `assetforge` 0.9.4, doctor exit 0.
 
