@@ -3,7 +3,7 @@
 - **Version:** 0.9.3
 - **Milestone:** 0.9.3: `mesh-gameready` welds UV seams before the collapse
 - **Active task:** none
-- **Current revision:** `v0.9.3` = `caf8b06` on main (pending release)
+- **Current revision:** `v0.9.3` = `1dc98ea` on main
 - **Last known-good:** tag `v0.9.2`
 - **Build/run:** `python -m unittest discover -s tests`; `assetforge doctor`; installer `Install.ps1`. Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
