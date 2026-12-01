@@ -15,8 +15,42 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from assetforge import providers  # noqa: E402
 from assetforge.gameready import fit_size, reject_over_cap, resolve_budget  # noqa: E402
-from assetforge.glb import inspect_glb  # noqa: E402
+from assetforge.glb import _parse, _read_accessor, _read_indices, inspect_glb  # noqa: E402
 from assetforge.store import Project  # noqa: E402
+
+
+def _open_edges(path: Path, eps: float = 1e-4) -> int:
+    """Count boundary edges after welding coincident vertices at `eps`.
+
+    This is the field-report metric: a closed mesh has 0, a surface torn along
+    UV seams has one open edge per crack. Welding is position-only, so it reads
+    the exported GLB the way an engine sees the surface, not the seam splits.
+    """
+    doc, binary, _ = _parse(path)
+    weld: dict = {}
+    open_count = 0
+    for mesh in doc.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            if prim.get("mode", 4) != 4:
+                continue
+            pos = _read_accessor(doc, binary, (prim.get("attributes") or {}).get("POSITION"))
+            idx = _read_indices(doc, binary, prim.get("indices")) if prim.get("indices") is not None else None
+            if pos is None or idx is None:
+                continue
+            welded = []
+            for row in pos:
+                key = (int(round(row[0] / eps)), int(round(row[1] / eps)), int(round(row[2] / eps)))
+                welded.append(weld.setdefault(key, len(weld)))
+            edges: dict = {}
+            for i in range(0, len(idx) - 2, 3):
+                a, b, c = welded[idx[i]], welded[idx[i + 1]], welded[idx[i + 2]]
+                if a == b or b == c or a == c:
+                    continue
+                for u, v in ((a, b), (b, c), (c, a)):
+                    edge = (u, v) if u < v else (v, u)
+                    edges[edge] = edges.get(edge, 0) + 1
+            open_count += sum(1 for count in edges.values() if count == 1)
+    return open_count
 
 
 class BudgetTests(unittest.TestCase):
@@ -135,3 +169,51 @@ class BlenderGameReadyTests(unittest.TestCase):
             sizes = _png_sizes(primary.read_bytes())
             self.assertTrue(sizes, "exported GLB has no PNG to prove the texture cap")
             self.assertTrue(all(max(w, h) <= 128 for w, h in sizes), sizes)
+
+    def test_collapse_keeps_a_uv_seamed_mesh_closed(self):
+        """A closed, UV-seamed source must stay closed after the collapse.
+
+        glTF splits a vertex per UV seam; without a weld the collapse moves each
+        side of a seam independently and the surface tears into shards (the
+        field report's 9,186 open edges). The weld closes the surface while
+        every loop keeps its UV, so the output has zero boundary edges.
+        """
+        blender = providers.get("blender")
+        if not blender.get("available"):
+            self.skipTest("Blender is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            source = tmp_path / "seamed.glb"
+            script = tmp_path / "make_seamed.py"
+            script.write_text(textwrap.dedent(f"""
+                import bpy
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=5, radius=1)
+                obj = bpy.context.active_object
+                bpy.ops.object.mode_set(mode="EDIT")
+                bpy.ops.mesh.select_all(action="SELECT")
+                bpy.ops.uv.smart_project()
+                bpy.ops.object.mode_set(mode="OBJECT")
+                bpy.ops.export_scene.gltf(filepath=r"{source.as_posix()}", export_format="GLB", export_apply=True)
+            """).strip(), encoding="utf-8")
+            made = subprocess.run(
+                [blender["path"], "-b", "--factory-startup", "--python", str(script)],
+                capture_output=True, text=True, errors="replace", timeout=180,
+            )
+            self.assertEqual(made.returncode, 0, made.stderr[-800:] or made.stdout[-800:])
+            # The source is closed once its seam splits are welded.
+            self.assertEqual(_open_edges(source), 0)
+
+            project = Project.init(tmp_path / "project", "Seam collapse")
+            ran = run_cli(
+                ["run", "mesh-gameready", "--input", str(source), "--set", "tris=1500", "--set", "texture=128", "--json"],
+                project.root,
+            )
+            self.assertEqual(ran.returncode, 0, ran.stdout[-1500:] + ran.stderr[-1500:])
+            report = json.loads(ran.stdout)
+            self.assertEqual(report["job"]["status"], "SUCCEEDED", report)
+            primary = project.root / report["asset"]["primary"]["mesh"]
+            after = inspect_glb(primary)
+            self.assertLess(after["triangles"], 10000)
+            # The collapse must not crack the surface: zero open edges.
+            self.assertEqual(_open_edges(primary), 0)

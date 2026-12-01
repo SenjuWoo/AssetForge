@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.3 — 2026-11-30
+
+`mesh-gameready` no longer tears a UV-seamed mesh into shards when it collapses it.
+
+Fixes:
+
+- A textured GLB whose vertices are split along UV seams (every glTF import) collapsed into a surface with open edges — 460 in the reproduction, 9,186 in the field report — because the collapse moved each side of a seam independently and the cracks rendered as shattered shards. The recipe now welds coincident vertices (1e-4, the distance the source is closed at) before the collapse. Blender keeps UVs per loop, so every loop keeps its own UV and the seam stays while the crack does not. The reproduction's output went from 460 open edges to 0; the new test `test_collapse_keeps_a_uv_seamed_mesh_closed` fails without the weld and passes with it. Field report cleared.
+
 ## 0.9.2 — 2026-11-29
 
 GIMP 3 through the gimp-mcp plug-in: the two edits Pillow does not do well, text with real fonts and a fuzzy-select cut-out.

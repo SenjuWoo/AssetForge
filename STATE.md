@@ -1,13 +1,15 @@
 # State
 
-- **Version:** 0.9.2
-- **Milestone:** 0.9.2: GIMP through gimp-mcp (`gimp-cutout`, `gimp-text`)
+- **Version:** 0.9.3
+- **Milestone:** 0.9.3: `mesh-gameready` welds UV seams before the collapse
 - **Active task:** none
-- **Current revision:** `v0.9.2` = `a053502` on main
+- **Current revision:** `v0.9.3` = `caf8b06` on main (pending release)
 - **Last known-good:** tag `v0.9.2`
 - **Build/run:** `python -m unittest discover -s tests`; `assetforge doctor`; installer `Install.ps1`. Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
 ## Completed
+
+- `mesh-gameready` UV-seam shatter (0.9.3, 2026-11-30), from a field report: a textured GLB (every glTF import splits vertices per UV seam) collapsed into a surface with open edges — 460 in the local reproduction, 9,186 in the report — because the collapse moved each side of a seam independently and the cracks rendered as shards. The Blender pass now welds coincident vertices at 1e-4 before the collapse (`_weld` in `data/blender/gameready.py`); Blender keeps UVs per loop, so the seam stays and the crack does not. Reproduction output went 460 → 0 open edges; new test `test_collapse_keeps_a_uv_seamed_mesh_closed` fails without the weld (460) and passes with it (0). Full suite 382 OK / 3 skipped. Field report cleared. Not yet released.
 
 - GIMP through gimp-mcp (0.9.2, 2026-11-29). New provider `gimp` (GIMP 3.2+; plug-in found in the newest `%APPDATA%\GIMP\3.x`; port and live-server state reported) and recipes `gimp-cutout` (contiguous fuzzy select sampled from the border, grow/feather, clear; keeps the source size) and `gimp-text` (text layer, any installed font, optional drop shadow). AssetForge speaks the plug-in's local JSON protocol directly, no MCP client. A closed GIMP names Tools > MCP > Start MCP Server; a missing plug-in names `install-plugin`. Checks `GIMP-CUT`/`GIMP-TEXT` PASS on the exported pixels; `GIMP-CUT-VISUAL`/`GIMP-TEXT-VISUAL` stay `NOT_TESTED`. Full suite 382 OK / 2 skipped with every provider present; real CLI runs against GIMP 3.2.6 + gimp-mcp 0.6.0, outputs inspected from the pixels and looked at. Docs updated: README, AGENTS, PROVIDERS, RECIPES, CAPABILITIES, CHANGELOG, RELEASE, RELEASE-NOTES. Released 2026-11-29: CI 11/11 success on `a053502` (7 CI jobs + 3 CodeQL analyses + Dependency Graph); 0 open Dependabot / code-scanning / secret-scanning alerts; release asset SHA-256 `8c88d1c5…fba6a1` re-downloaded and matched; extracted, `Install.ps1 -WithImages`, `assetforge.cmd --version` 0.9.2, doctor exit 0 with `gimp` PASS.
 
