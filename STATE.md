@@ -1,13 +1,15 @@
 # State
 
-- **Version:** 0.9.5
-- **Milestone:** 0.9.5: blender-skills 1.3.5/1.4.0 compatibility (MSYSTEM cleared for the headless runner)
+- **Version:** 0.9.6
+- **Milestone:** 0.9.6: audio runtimes share one PyTorch (uv hardlinks, `audio-setup --link`); cached models run offline
 - **Active task:** none
-- **Current revision:** `v0.9.5` = `d55f31c` on main (released)
-- **Last known-good:** tag `v0.9.5`
+- **Current revision:** `v0.9.6` = `6e4db00` on main (released)
+- **Last known-good:** tag `v0.9.6`
 - **Build/run:** `python -m unittest discover -s tests`; `assetforge doctor`; installer `Install.ps1`. Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
 ## Completed
+
+- Audio disk sharing (0.9.6, 2026-12-01), from a field report (cleared). The report's 6.5 GB duplicate claim counted hardlinks: the runtimes were already uv-hardlinked (torch_cuda.dll link count 3; 14.39 GiB listed, 5.49 GiB on disk, 0 true duplicate content). Made it durable: setup runs uv with UV_LINK_MODE=hardlink and a cache inside the audio home when uv's cache is on another volume; `audio-setup --link` hardlinks byte-identical files >=64 KiB in envs and hf in place; `--list` shows on-disk vs listed. Found during the real sfx run: workers resolved `main` online and MOSS-SoundEffect re-downloaded an 11 GB snapshot for a README-only upstream change. Jobs whose runtime models are cached now run HF_HUB_OFFLINE=1 with one online retry for a missing file; Qwen3-TTS loads its local snapshot path (qwen_tts calls the Hub API even offline). Disk: audio home 43.74 -> 33.28 GiB on disk (10.46 GiB identical MOSS snapshot, 0.66 GiB shared Qwen speech tokenizer and others); runtimes 5.47 GiB on disk. Real runs from cache, 0 hf files changed: kokoro 26 s, moss-sfx 72 s (176 s when it went online), qwen3-tts 81 s ASR 100%, dia 41 s (that take said only 'Ow!': AUDIO-ASR FAIL, take quality). Gate 411: 410 OK + teardown failure from a stale session PATH after WinGet upgraded FFmpeg 9.0.2 -> 9.1; teardown 13/13 OK on the current PATH. CI 11/11 success on `6e4db00`; 0 alerts; asset SHA-256 `cd3cfa94…56b5a5` = download = GitHub digest; zip install exit 0, doctor exit 0; PATH `assetforge` 0.9.6, doctor exit 0 (only WARNING: no project in cwd). GPU-Forge reviewed for speed: tensor unlock not installed (experimental tier on this card), measured presets exist; not applied (system-level, GPU-Forge's owner decision).
 
 - blender-skills 1.3.5/1.4.0 (0.9.5, 2026-12-01). Local checkout fast-forwarded 1.3.4 → `e21818b` (1.4.0 main; 1.3.5 = latest tag). 1.3.5's `run_in_blender.py` rewrites `/x` args when `MSYSTEM` is set; proven with real Blender that an inherited MSYSTEM turned `/Root` into `//Root`. `blender_skills_exec` now passes `MSYSTEM=""`; test `test_git_bash_path_unmangling_is_switched_off`. Upstream `validate_skills.py` OK, `run_tests.py` 80/80. AssetForge suite 394 run: one failure was VERSION bumped mid-run (import saw 0.9.4); schemas/blenderskills/img2threejs/providers rerun 32 OK. CI 11/11 success on `d55f31c`; 0 Dependabot / code-scanning / secret-scanning alerts; asset SHA-256 `20b144a4…215dfa11` re-downloaded and matched; zip install exit 0, `--version` 0.9.5, doctor exit 0; PATH `assetforge` 0.9.5, doctor exit 0, blender-skills 1.4.0 PASS.
 
