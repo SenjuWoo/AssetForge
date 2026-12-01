@@ -42,6 +42,20 @@ MODELS = {
 NONVERBAL = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 
 
+def cached(repo: str) -> str:
+    """The local snapshot folder of `repo` when running offline. qwen_tts asks
+    the Hub API about a repository id on every load, even with HF_HUB_OFFLINE
+    set; a folder path skips that question."""
+    if os.environ.get("HF_HUB_OFFLINE") != "1":
+        return repo
+    try:
+        from huggingface_hub import snapshot_download
+
+        return snapshot_download(repo, local_files_only=True)
+    except Exception:
+        return repo
+
+
 def log(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
@@ -238,7 +252,7 @@ class QwenTTS:
             kwargs["attn_implementation"] = "flash_attention_2"
         except ImportError:
             kwargs["attn_implementation"] = "sdpa"
-        self.model = Qwen3TTSModel.from_pretrained(repo, **kwargs)
+        self.model = Qwen3TTSModel.from_pretrained(cached(repo), **kwargs)
         self.kind = kind
         return self.model
 

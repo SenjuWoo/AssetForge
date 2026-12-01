@@ -16,12 +16,17 @@ AssetForge makes voice lines, sound effects and music with local open-weight mod
 ```bat
 assetforge.cmd audio-setup            :: all three runtimes
 assetforge.cmd audio-setup speech     :: or one: speech, sfx, kokoro
-assetforge.cmd audio-setup --list     :: what is installed; changes nothing
+assetforge.cmd audio-setup --list     :: what is installed and its size on disk; changes nothing
+assetforge.cmd audio-setup --link     :: turn identical files into hardlinks to one copy; downloads nothing
 ```
 
 `audio-setup` uses [uv](https://docs.astral.sh/uv/) to build one isolated Python environment per runtime under `~/.assetforge/audio/envs/` (or the folder in `ASSETFORGE_AUDIO_HOME`). It uses the Python AssetForge itself runs on and does not download another one. It installs the exact package set that was proven together (`src/assetforge/data/audio/*.txt` on Windows) and PyTorch from the PyTorch index (CUDA when `nvidia-smi` works, otherwise CPU; force it with `--device`). Then it runs a smoke test in each runtime, and only a runtime that passes counts as installed.
 
-Model weights download on first use into `~/.assetforge/audio/hf`. Expect about 4 GB per Qwen3-TTS model, 3 GB for Dia, 1.6 GB for Whisper, 5 GB for MOSS-SoundEffect v2 and its text encoder, and 0.3 GB for Kokoro.
+The three runtimes pin the same PyTorch and CUDA wheels, about 4.4 GB each, and share one copy on disk. uv installs a package by hardlinking it from its cache. AssetForge runs uv with `UV_LINK_MODE=hardlink`, and when uv's cache is on another volume than the audio home, where hardlinks are impossible and uv would copy, it gives uv a cache inside the audio home (`uv-cache`). After setup, any identical runtime files that are still separate copies are linked.
+
+`audio-setup --link` does that for an existing install in place: byte-identical files of 64 KB or more in the runtimes and the model cache become hardlinks to one copy. Nothing is reinstalled or downloaded. uv, pip and the Hugging Face hub replace a file rather than write into it, so updating one runtime never changes another. `--list` shows both numbers: the size on disk, and the larger total that a tool adding up every file reports when it counts each hardlink again.
+
+Model weights download on first use into `~/.assetforge/audio/hf`. Once a runtime's models are cached, its jobs run with `HF_HUB_OFFLINE=1` and use the cached revision. Without that, a model repository that moves `main`, even for a README edit, makes the next run download its whole snapshot again beside the old one (11 GB for MOSS-SoundEffect). A file the cache lacks, such as a Kokoro voice not used before, is fetched by one online retry. Set `HF_HUB_OFFLINE=0` yourself to pick up new model revisions. Expect about 4 GB per Qwen3-TTS model, 3 GB for Dia, 1.6 GB for Whisper, 5 GB for MOSS-SoundEffect v2 and its text encoder, and 0.3 GB for Kokoro.
 
 The home sits outside `AppData` on purpose. Sandboxed hosts, such as an MSIX-packaged desktop app, redirect writes to `AppData`, and a runtime written there would be invisible to every other shell.
 

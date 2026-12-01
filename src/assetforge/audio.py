@@ -11,6 +11,7 @@ measuring use FFmpeg. AssetForge's own environment stays dependency-free.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -240,6 +241,31 @@ def gpu_lock(wait: float | None = None):
         handle.close()
 
 
+# Hugging Face reaches the hub on every load to resolve `main`. When a model's
+# repository moves `main` (even for a README edit) the whole snapshot is
+# downloaded again beside the old one: 11 GB for MOSS-SoundEffect. A runtime
+# whose models are all cached therefore runs offline and uses the cached
+# revision; a model that is missing is fetched by one online retry.
+OFFLINE_MISS = re.compile(
+    r"offline|LocalEntryNotFound|outgoing traffic has been disabled|cannot find the requested files|"
+    r"not (?:find|found) .{0,40}(?:cache|snapshot)|couldn't connect",
+    re.I,
+)
+
+
+def model_cached(repo: str) -> bool:
+    folder = hf_home() / "hub" / ("models--" + repo.replace("/", "--"))
+    snapshots = folder / "snapshots"
+    try:
+        return (folder / "refs" / "main").is_file() and any(child.is_dir() for child in snapshots.iterdir())
+    except OSError:
+        return False
+
+
+def models_cached(name: str) -> bool:
+    return all(model_cached(repo) for repo in RUNTIMES[name]["models"])
+
+
 def run_worker(name: str, request: dict, work_dir: Path, timeout: float) -> dict:
     """Run one worker job in runtime `name`; return its result or raise with
     the worker's own error and the tail of its log."""
@@ -249,8 +275,6 @@ def run_worker(name: str, request: dict, work_dir: Path, timeout: float) -> dict
     work_dir.mkdir(parents=True, exist_ok=True)
     request_path = work_dir / "request.json"
     result_path = work_dir / "result.json"
-    if result_path.exists():
-        result_path.unlink()
     request_path.write_text(json.dumps(request, indent=1), encoding="utf-8")
     env = {
         "HF_HOME": str(hf_home()),
@@ -260,15 +284,17 @@ def run_worker(name: str, request: dict, work_dir: Path, timeout: float) -> dict
         "PYTHONIOENCODING": "utf-8",
         "TOKENIZERS_PARALLELISM": "false",
     }
+    smoke = request.get("job") == "smoke"
+    # A value the user set wins; the import smoke test loads no model.
+    offline = not smoke and "HF_HUB_OFFLINE" not in os.environ and models_cached(name)
     argv = [str(python), "-I", str(worker_path()), str(request_path)]
     # The import smoke test of `audio-setup` loads no model; it does not queue.
-    with contextlib.nullcontext() if request.get("job") == "smoke" else gpu_lock():
-        proc = run(argv, timeout=timeout, cwd=work_dir, env=env)
-    (work_dir / "worker.log").write_text((proc.get("stdout") or "") + (proc.get("stderr") or ""), encoding="utf-8", errors="replace")
-    try:
-        result = json.loads(result_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        result = None
+    with contextlib.nullcontext() if smoke else gpu_lock():
+        proc, result = _attempt(argv, work_dir, result_path, timeout, dict(env, HF_HUB_OFFLINE="1") if offline else env)
+        if offline and result is not None and not result.get("ok") and not result.get("items") \
+                and OFFLINE_MISS.search(str(result.get("error") or "") + (proc.get("stderr") or "")[-4000:]):
+            # A file the cache lacks (a model this runtime has not used yet).
+            proc, result = _attempt(argv, work_dir, result_path, timeout, env, append=True)
     saved = _saved_takes(result)
     if proc.get("timed_out"):
         raise AudioError(f"audio worker timed out after {timeout:g}s{saved}; see {work_dir / 'worker.log'}")
@@ -283,6 +309,21 @@ def run_worker(name: str, request: dict, work_dir: Path, timeout: float) -> dict
     return result
 
 
+def _attempt(argv: list, work_dir: Path, result_path: Path, timeout: float, env: dict, append: bool = False):
+    if result_path.exists():
+        result_path.unlink()
+    proc = run(argv, timeout=timeout, cwd=work_dir, env=env)
+    log_path = work_dir / "worker.log"
+    # The online retry keeps the offline attempt's log above its own.
+    previous = log_path.read_text(encoding="utf-8", errors="replace") + "\n--- retry online ---\n" if append and log_path.exists() else ""
+    log_path.write_text(previous + (proc.get("stdout") or "") + (proc.get("stderr") or ""), encoding="utf-8", errors="replace")
+    try:
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        result = None
+    return proc, result
+
+
 def _saved_takes(result: dict | None) -> str:
     """The takes a failed run already wrote, and how to finish them."""
     takes = [t for t in (result or {}).get("takes_made") or [] if t.get("path") and Path(t["path"]).is_file()]
@@ -293,6 +334,136 @@ def _saved_takes(result: dict | None) -> str:
             f"`assetforge run audio-process --input \"{folder}\"`")
 
 
+# ------------------------------------------------------------- shared files
+# The three runtimes pin the same torch and CUDA wheels, about 4.4 GB each.
+# uv installs a package by linking it from its cache, so the runtimes share one
+# copy on disk, but only when uv hardlinks: its cache must be on the same volume
+# as the runtimes, or uv silently copies. AssetForge asks for hardlinks and, when
+# uv's cache is on another volume, gives uv a cache inside the audio home.
+LINK_MIN_BYTES = 64 * 1024
+
+
+def _volume(path: Path):
+    """st_dev of the nearest existing folder, so a path not yet created can be compared."""
+    for candidate in (path, *path.parents):
+        try:
+            return os.stat(candidate).st_dev
+        except OSError:
+            continue
+    return None
+
+
+def _uv_cache_default(uv: str) -> Path | None:
+    configured = os.environ.get("UV_CACHE_DIR", "").strip()
+    if configured:
+        return Path(os.path.expanduser(configured))
+    proc = run([uv, "cache", "dir"], timeout=60)
+    text = (proc.get("stdout") or "").strip()
+    return Path(text.splitlines()[-1]) if proc.get("returncode") == 0 and text else None
+
+
+def uv_environment(uv: str) -> dict:
+    """Environment for uv calls that keeps the runtimes on one shared set of files."""
+    env = {"UV_LINK_MODE": "hardlink"}
+    cache = _uv_cache_default(uv)
+    if cache is None or _volume(cache) != _volume(home()):
+        env["UV_CACHE_DIR"] = str(home() / "uv-cache")
+    return env
+
+
+def _digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 22), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _files(roots: list[Path]):
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for folder, _dirs, names in os.walk(root):
+            for name in names:
+                path = Path(folder) / name
+                try:
+                    info = os.lstat(path)
+                except OSError:
+                    continue
+                if path.is_symlink() or not os.path.isfile(path):
+                    continue
+                yield path, info
+
+
+def disk_usage(roots: list[Path]) -> dict:
+    """Bytes as listed (what a per-file scan adds up) and bytes on disk, where a
+    file hardlinked from several runtimes counts once."""
+    listed = 0
+    inodes = {}
+    for _path, info in _files(roots):
+        listed += info.st_size
+        inodes[(info.st_dev, info.st_ino)] = info.st_size
+    return {"listed_bytes": listed, "disk_bytes": sum(inodes.values()), "files": len(inodes)}
+
+
+def link_duplicates(roots: list[Path], min_bytes: int = LINK_MIN_BYTES, log=None) -> dict:
+    """Replace identical files under `roots` with hardlinks to one copy.
+
+    This migrates runtimes that uv copied instead of linking (a cache on another
+    volume, an older uv), and model snapshots that ship the same weights, without
+    reinstalling or downloading anything. Only whole, byte-identical files on one
+    volume are linked. uv and the Hugging Face hub replace a file instead of
+    writing into it, so a later update of one runtime does not change another.
+    """
+    by_size: dict = {}
+    for path, info in _files(roots):
+        if info.st_size < min_bytes:
+            continue
+        # One representative per inode: files already linked are one file.
+        by_size.setdefault((info.st_dev, info.st_size), {}).setdefault(info.st_ino, path)
+    linked = saved = failed = 0
+    for (_dev, size), inodes in by_size.items():
+        if len(inodes) < 2:
+            continue
+        groups: dict = {}
+        for path in inodes.values():
+            try:
+                groups.setdefault(_digest(path), []).append(path)
+            except OSError:
+                failed += 1
+        for paths in groups.values():
+            keep = min(paths, key=str)
+            for other in paths:
+                if other == keep:
+                    continue
+                temp = other.with_name(other.name + ".aflink")
+                try:
+                    if temp.exists():
+                        temp.unlink()
+                    os.link(keep, temp)
+                    try:
+                        os.replace(temp, other)
+                    except PermissionError:
+                        # A read-only file cannot be replaced on Windows.
+                        os.chmod(other, 0o666)
+                        os.replace(temp, other)
+                except OSError as exc:
+                    failed += 1
+                    with contextlib.suppress(OSError):
+                        temp.unlink()
+                    if log:
+                        log(f"could not link {other}: {exc}")
+                    continue
+                linked += 1
+                saved += size
+    return {"linked": linked, "saved_bytes": saved, "failed": failed}
+
+
+def shared_roots() -> list[Path]:
+    """Where identical files are linked: the runtimes and the model cache."""
+    return [home() / "envs", hf_home()]
+
+
 def setup(names: list[str], device: str = "auto", log=print) -> list[dict]:
     """Create or update runtimes with uv, then smoke-test each. Idempotent:
     uv only changes what differs from the pins."""
@@ -301,6 +472,7 @@ def setup(names: list[str], device: str = "auto", log=print) -> list[dict]:
         raise AudioError("uv is not on PATH; install uv (https://docs.astral.sh/uv/) and run audio-setup again")
     if device == "auto":
         device = "cuda" if _gpu_present() else "cpu"
+    uv_env = uv_environment(uv)
     results = []
     for name in names:
         spec = RUNTIMES[name]
@@ -322,7 +494,7 @@ def setup(names: list[str], device: str = "auto", log=print) -> list[dict]:
         entry = {"runtime": name, "path": str(folder), "device": device, "ok": False}
         for label, cmd in steps:
             log(f"[{name}] {label}")
-            proc = run(cmd, timeout=3600)
+            proc = run(cmd, timeout=3600, env=uv_env)
             if proc["returncode"] != 0:
                 tail = "\n".join((proc.get("stderr") or proc.get("error") or "").strip().splitlines()[-15:])
                 entry["error"] = f"{label} failed: {tail}"
@@ -338,6 +510,10 @@ def setup(names: list[str], device: str = "auto", log=print) -> list[dict]:
                 (folder / MARKER).write_text(json.dumps(marker, indent=1), encoding="utf-8")
                 entry.update(ok=True, **marker)
         results.append(entry)
+    # Link whatever uv still copied (another volume, an older install).
+    shared = link_duplicates([home() / "envs"], log=log)
+    if shared["linked"]:
+        log(f"linked {shared['linked']} identical runtime files, {shared['saved_bytes'] / 2**30:.2f} GiB freed")
     return results
 
 
