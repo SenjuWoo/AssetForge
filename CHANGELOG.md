@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.6 — 2026-12-01
+
+Audio runtimes share one copy of PyTorch for certain, and a cached model is never downloaded again.
+
+- `audio-setup` runs uv with `UV_LINK_MODE=hardlink`. When uv's cache is on another volume than the audio home, which would make uv copy every wheel, setup gives uv a cache inside the audio home. After setup, any runtime files that are still separate identical copies are hardlinked.
+- `audio-setup --link`: byte-identical files of 64 KB or more in the runtimes and the model cache become hardlinks to one copy, in place, with no reinstall and no download. On the reference machine, the Qwen3-TTS VoiceDesign and Base snapshots share a 651 MB speech tokenizer. A second MOSS-SoundEffect snapshot, fetched because upstream edited its README, is 10.5 GB of identical weights.
+- `audio-setup --list` shows the size on disk next to the total that counts each hardlink again. The runtimes were already hardlinked by uv on that machine: 14.4 GB listed, 5.5 GB on disk.
+- Audio jobs whose models are all cached run with `HF_HUB_OFFLINE=1` and use the cached revision. Before, every load asked the hub for `main`, and a moved `main` meant a full new snapshot. A file the cache lacks is fetched by one online retry, and `HF_HUB_OFFLINE` set by the user is respected. Qwen3-TTS loads from its local snapshot folder offline, because `qwen_tts` queries the Hub API for a repository id even with offline mode set.
+
 ## 0.9.5 — 2026-12-01
 
 blender-skills 1.3.5 and 1.4.0.

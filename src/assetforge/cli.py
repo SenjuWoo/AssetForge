@@ -233,13 +233,29 @@ def cmd_blender_skills(args) -> int:
 
 
 
+def _gib(value: int) -> str:
+    return f"{value / 2**30:.2f} GiB"
+
+
 def cmd_audio_setup(args) -> int:
     names = args.runtime or ["speech", "sfx", "kokoro"]
     unknown = [name for name in names if name not in audio.RUNTIMES]
     if unknown:
         return _fail(f"unknown audio runtime(s) {', '.join(unknown)}; choose from {', '.join(audio.RUNTIMES)}", EXIT_USAGE)
+    if args.link:
+        before = audio.disk_usage(audio.shared_roots())
+        result = audio.link_duplicates(audio.shared_roots(), log=lambda message: print(message, file=sys.stderr))
+        after = audio.disk_usage(audio.shared_roots())
+        payload = {"schema": 1, "home": str(audio.home()), "before": before, "after": after, **result}
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(f"linked {result['linked']} identical files; {_gib(before['disk_bytes'])} -> {_gib(after['disk_bytes'])} on disk"
+                  + (f"; {result['failed']} could not be linked" if result["failed"] else ""))
+        return 0 if not result["failed"] else EXIT_RUN
     if args.list:
-        payload = {"schema": 1, "home": str(audio.home()), "runtimes": [audio.runtime_state(name) for name in names]}
+        usage = {"runtimes": audio.disk_usage([audio.home() / "envs"]), "models": audio.disk_usage([audio.hf_home()])}
+        payload = {"schema": 1, "home": str(audio.home()), "runtimes": [audio.runtime_state(name) for name in names], "disk": usage}
         if args.json:
             print(json.dumps(payload, indent=2))
         else:
@@ -247,6 +263,8 @@ def cmd_audio_setup(args) -> int:
             for item in payload["runtimes"]:
                 state = "ready" if item["available"] else "missing"
                 print(f"  {item['id']:<14} {state:<8} {item['details']['licenses']}  {item.get('reason') or ''}")
+            for label, item in usage.items():
+                print(f"  {label:<14} {_gib(item['disk_bytes'])} on disk ({_gib(item['listed_bytes'])} counting each hardlink)")
         return 0
     log = (lambda message: print(message, file=sys.stderr)) if args.json else print
     try:
@@ -488,7 +506,9 @@ def build_parser() -> argparse.ArgumentParser:
     asetup = sub.add_parser("audio-setup", help="install or check the local audio runtimes (speech, sfx, kokoro) with uv")
     asetup.add_argument("runtime", nargs="*", help="speech, sfx or kokoro; default all")
     asetup.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
-    asetup.add_argument("--list", action="store_true", help="show what is installed without changing anything")
+    asetup.add_argument("--list", action="store_true", help="show what is installed and its size on disk, without changing anything")
+    asetup.add_argument("--link", action="store_true",
+                        help="replace identical files in the runtimes and the model cache with hardlinks to one copy; nothing is downloaded")
     asetup.add_argument("--json", action="store_true")
     asetup.set_defaults(func=cmd_audio_setup)
 
