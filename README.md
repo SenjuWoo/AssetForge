@@ -16,6 +16,7 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 
 ## What you get
 
+- **Video editing.** `assetforge video` cuts, crops, scales, speeds up, reverses and boomerangs clips, makes seamless loops, stretches a loop to an exact length and frame count with motion interpolation, stamps a machine-readable timecode strip (so a shader or script can tell which frame a player shows), and pulls evenly spaced frames for texture atlases. Output is H.264 yuv420p, which every player and Media Foundation decode. No project needed; details in [docs/VIDEO.md](docs/VIDEO.md).
 - **Ask before you act.** `probe` reads any file or folder with no project and no writes: triangles, textures, rig, animations, which export budgets it fits, and the exact recipe command to run next.
 - **Game-ready meshes, enforced.** `mesh-gameready` collapses a sculpt-density GLB in Blender under a hard triangle cap (20,000 by default) and shrinks textures, then validates the result. Over the cap is a failure, not a warning.
 - **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle in 1 to 16 facings, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
@@ -121,6 +122,7 @@ assetforge capabilities [--json]
 assetforge providers [--json]
 assetforge blender-skills [--route NAME] [--json]
 assetforge probe PATH [--json]
+assetforge video info|edit|loop|retime|timecode|timecode-read|frames SRC [OUT] [options]
 assetforge init [path] [--name NAME]
 assetforge recipes [list | RECIPE] [--json]
 assetforge run RECIPE [--input PATH | NAME=PATH] [--set KEY=VALUE] [--asset NAME] [--dry-run] [--json]

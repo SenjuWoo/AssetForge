@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import __version__, adapters, audio, exporters, images, providers
 from . import blenderskills
+from . import video as video_lib
 from . import probe as probe_lib
 from . import recipes as recipe_lib
 from .adapters import AdapterError
@@ -142,6 +143,7 @@ def capabilities_payload(project=None) -> dict:
         {"id": "glb-validate-official", "status": "IMPLEMENTED", "provider": "gltf-validator", "available": now["gltf-validator"]["available"]},
         {"id": "glb-optimize", "status": "IMPLEMENTED", "provider": "gltf-transform", "available": now["gltf-transform"]["available"]},
         {"id": "source-probe", "status": "IMPLEMENTED", "provider": "core", "available": True},
+        {"id": "video-edit", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "assetforge video: info, edit (cut, crop, scale, speed, reverse, boomerang), seamless loop, exact-length motion-interpolated retime, timecode strip stamp/read, frames for atlases; H.264 yuv420p out"},
         {"id": "glb-rig-validation", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "skin, weight and animation data consistency; deformation is not rendered"},
         {"id": "glb-material-validation", "status": "IMPLEMENTED", "provider": "core", "available": True},
         {"id": "mesh-convert", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "formats": list(probe_lib.CONVERTIBLE)},
@@ -306,6 +308,39 @@ def cmd_gimp_mcp(args) -> int:
     except gimp.GimpError as exc:
         print(f"[assetforge gimp-mcp] {exc}", file=sys.stderr)
         return EXIT_PROVIDER
+
+
+def cmd_video(args) -> int:
+    """Video editing through FFmpeg; prints one JSON object."""
+    ff = providers.get("ffmpeg").get("path")
+    if not ff:
+        return _fail("ffmpeg is not available; install it or set FFMPEG_EXE", EXIT_PROVIDER)
+    src = Path(args.src).expanduser().resolve()
+    if not src.exists():
+        return _fail(f"no such file: {src}", EXIT_NOT_FOUND)
+    out = Path(args.out).expanduser().resolve() if getattr(args, "out", None) else None
+    try:
+        if args.op == "info":
+            result = video_lib.info(ff, src, count_frames=args.count_frames)
+        elif args.op == "edit":
+            result = video_lib.edit(ff, src, out, start=args.start, end=args.end, crop=args.crop, scale=args.scale,
+                                    fps=args.fps, speed=args.speed, reverse=args.reverse, boomerang=args.boomerang,
+                                    mute=args.mute, crf=args.crf)
+        elif args.op == "loop":
+            result = video_lib.loop(ff, src, out, fade=args.fade, start=args.start, end=args.end, crf=args.crf)
+        elif args.op == "retime":
+            result = video_lib.retime(ff, src, out, duration=args.duration, fps=args.fps, smooth=not args.no_smooth,
+                                      looped=not args.not_looped, crf=args.crf)
+        elif args.op == "timecode":
+            result = video_lib.timecode_stamp(ff, src, out, crf=args.crf)
+        elif args.op == "timecode-read":
+            result = video_lib.timecode_read(ff, src, args.frame)
+        else:
+            result = video_lib.frames(ff, src, out, args.count, crop=args.crop, scale=args.scale, gray=args.gray)
+    except video_lib.VideoError as exc:
+        return _fail(str(exc), EXIT_RUN)
+    print(json.dumps(result, indent=2))
+    return 0
 
 
 def cmd_engine_check(args) -> int:
@@ -529,6 +564,55 @@ def build_parser() -> argparse.ArgumentParser:
     gmcp.add_argument("--root", help="a gimp-mcp checkout (default GIMP_MCP_ROOT, else the published package "
                                      "at the installed plug-in's version)")
     gmcp.set_defaults(func=cmd_gimp_mcp)
+
+    vid = sub.add_parser("video", help="edit video with FFmpeg: info, edit, loop, retime, timecode, frames (no project needed)")
+    vsub = vid.add_subparsers(dest="op", required=True)
+    v = vsub.add_parser("info", help="size, fps, duration, codec, pixel format")
+    v.add_argument("src")
+    v.add_argument("--count-frames", action="store_true", help="decode to count frames exactly")
+    v = vsub.add_parser("edit", help="cut, crop, scale, speed, reverse, boomerang, frame rate; H.264 yuv420p out")
+    v.add_argument("src")
+    v.add_argument("out")
+    v.add_argument("--start", type=float)
+    v.add_argument("--end", type=float)
+    v.add_argument("--crop", help="W:H:X:Y")
+    v.add_argument("--scale", help="WxH; -2 keeps the aspect (1280x-2)")
+    v.add_argument("--fps", type=float)
+    v.add_argument("--speed", type=float, default=1.0, help="2 = twice as fast (drops audio)")
+    v.add_argument("--reverse", action="store_true")
+    v.add_argument("--boomerang", action="store_true", help="forward then backward; loops seamlessly")
+    v.add_argument("--mute", action="store_true")
+    v.add_argument("--crf", type=int, default=18)
+    v = vsub.add_parser("loop", help="seamless loop: crossfade the tail into the head")
+    v.add_argument("src")
+    v.add_argument("out")
+    v.add_argument("--fade", type=float, default=1.0, help="crossfade seconds (default 1)")
+    v.add_argument("--start", type=float, default=0.0)
+    v.add_argument("--end", type=float)
+    v.add_argument("--crf", type=int, default=18)
+    v = vsub.add_parser("retime", help="exact length and frame count, motion-interpolated by default")
+    v.add_argument("src")
+    v.add_argument("out")
+    v.add_argument("--duration", type=float, required=True, help="target seconds")
+    v.add_argument("--fps", type=float, default=30.0)
+    v.add_argument("--no-smooth", action="store_true", help="repeat/drop frames instead of interpolating")
+    v.add_argument("--not-looped", action="store_true", help="the source is not a seamless loop")
+    v.add_argument("--crf", type=int, default=18)
+    v = vsub.add_parser("timecode", help="stamp a readable timecode strip into the bottom 24 rows")
+    v.add_argument("src")
+    v.add_argument("out")
+    v.add_argument("--crf", type=int, default=17)
+    v = vsub.add_parser("timecode-read", help="decode the timecode strip of one frame")
+    v.add_argument("src")
+    v.add_argument("--frame", type=int, default=0)
+    v = vsub.add_parser("frames", help="N evenly spaced frames as PNG (for atlases)")
+    v.add_argument("src")
+    v.add_argument("out", help="output folder")
+    v.add_argument("--count", type=int, default=64)
+    v.add_argument("--crop", help="W:H:X:Y")
+    v.add_argument("--scale", help="WxH")
+    v.add_argument("--gray", action="store_true")
+    vid.set_defaults(func=cmd_video)
 
     engine = sub.add_parser("engine-check", help="import a GLB into a real engine (Godot, headless) and load it")
     engine.add_argument("path")

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 — 2026-12-03
+
+Video editing.
+
+- New `assetforge video` (FFmpeg, no project needed, one JSON object out): `info` (with `--count-frames` for an exact count), `edit` (cut, crop, scale, speed, reverse, boomerang, frame rate), `loop` (seamless crossfade of the tail into the head), `retime` (exact length and frame count, motion-interpolated, a looped source read twice so the last frames blend back), `timecode` / `timecode-read` (a four-block strip in the bottom 24 rows: black and white references, coarse and fine phase; decoding normalises by the references so the colour range does not matter), and `frames` (evenly spaced PNGs for atlases).
+- Output is H.264 yuv420p mp4 with faststart; `info` reports `media_foundation_safe`.
+- Capability `video-edit`; docs `docs/VIDEO.md`.
+
 ## 0.9.8 — 2026-12-03
 
 gimp-mcp's tools reach every AI chat with GIMP running headless.

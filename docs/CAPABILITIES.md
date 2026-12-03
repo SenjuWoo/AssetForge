@@ -18,6 +18,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Texture-only export | VERIFIED packaging | Generic/Godot/Roblox packages contain PNGs and no mesh; engine import `NOT_TESTED` |
 | GLB inspection | VERIFIED | Standard-library container and accessor reader |
 | Source probe | VERIFIED | `probe` on files and folders; read-only, no project needed |
+| Video editing | VERIFIED | `assetforge video` ran on a real 720x1280 clip: loop seam below the clip's own frame-to-frame change, 300-frame retime exact, timecode read back within 0.02 frame |
 | Structural GLB validation | VERIFIED | Container, accessors, materials, UV sets, node transforms; not a conformance claim |
 | Rig and animation validation | VERIFIED | Joints, inverse bind matrices, skin weights and animation channels are consistent; deformation is not rendered |
 | Embedded texture budgets | VERIFIED | Sizes read from PNG, JPEG, WebP and KTX2 headers inside the GLB |
