@@ -196,6 +196,18 @@ class DetectionTests(unittest.TestCase):
             self.assertTrue(item["details"]["plugin_installed"])
             self.assertTrue(item["details"]["server_running"])
             self.assertEqual(item["details"]["port"], 9877)
+            self.assertIsNone(item["details"]["plugin_version"])
+
+    def test_plugin_version_is_read_from_the_installed_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "3.2"
+            plugin = folder / "plug-ins" / "gimp-mcp-plugin" / "gimp-mcp-plugin.py"
+            plugin.parent.mkdir(parents=True)
+            plugin.write_text('import gi\nPLUGIN_VERSION = "0.8.0"\n', encoding="utf-8")
+            self.assertEqual(gimp.plugin_version(folder), "0.8.0")
+            plugin.write_text("# 0.5 had no constant\n", encoding="utf-8")
+            self.assertIsNone(gimp.plugin_version(folder))
+            self.assertIsNone(gimp.plugin_version(Path(tmp) / "missing"))
 
     def test_a_missing_plugin_names_install_plugin(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -230,6 +242,110 @@ class DetectionTests(unittest.TestCase):
             item = providers.get("gimp")
         self.assertFalse(item["available"])
         self.assertIn("GIMP 3 was not found", item["reason"])
+
+
+class _FakeProc:
+    def __init__(self, exit_code=None):
+        self.pid = 4242
+        self.returncode = exit_code
+        self.stopped = False
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.stopped = True
+        self.returncode = 0
+
+    def kill(self):
+        self.terminate()
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+class HeadlessSessionTests(unittest.TestCase):
+    """A job starts GIMP headless when no server is up and ends it afterwards,
+    so nobody has to open GIMP or answer a dialog."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.gui = Path(self.tmp.name) / "gimp-3.2.exe"
+        self.console = Path(self.tmp.name) / "gimp-console-3.2.exe"
+        self.gui.write_bytes(b"")
+        self.console.write_bytes(b"")
+        env = {k: v for k, v in os.environ.items() if k not in ("ASSETFORGE_GIMP_AUTOSTART", "GIMP_MCP_PORT")}
+        self.env = mock.patch.dict(os.environ, env, clear=True)
+        self.env.start()
+        self.stopped = []
+        self.stop = mock.patch("assetforge.gimp._stop", side_effect=self.stopped.append)
+        self.stop.start()
+
+    def tearDown(self):
+        self.stop.stop()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_console_build_is_found_beside_the_gui_binary(self):
+        self.assertEqual(gimp.console_exe(self.gui), self.console)
+        self.assertEqual(gimp.console_exe(self.console), self.console)
+        self.assertIsNone(gimp.console_exe(Path(self.tmp.name) / "other" / "gimp-3.2.exe"))
+
+    def test_a_running_server_is_used_and_left_alone(self):
+        with mock.patch("assetforge.gimp.server_running", return_value=True), \
+             mock.patch("assetforge.gimp.subprocess.Popen") as popen:
+            with gimp.session(self.gui) as info:
+                self.assertFalse(info["started"])
+        popen.assert_not_called()
+        self.assertEqual(self.stopped, [])
+
+    def test_no_server_starts_headless_gimp_and_ends_it(self):
+        proc = _FakeProc()
+        with mock.patch("assetforge.gimp.server_running", side_effect=[False, False, True]), \
+             mock.patch("assetforge.gimp.time.sleep"), \
+             mock.patch("assetforge.gimp.subprocess.Popen", return_value=proc) as popen:
+            with gimp.session(self.gui) as info:
+                self.assertTrue(info["started"])
+                self.assertEqual(self.stopped, [])
+        argv = popen.call_args.args[0]
+        self.assertEqual(argv[0], str(self.console))
+        self.assertIn("--no-interface", argv)
+        self.assertIn("(plug-in-mcp-server RUN-NONINTERACTIVE)", argv)
+        self.assertEqual(popen.call_args.kwargs["stdin"], gimp.subprocess.DEVNULL)
+        self.assertEqual(self.stopped, [proc])
+
+    def test_headless_gimp_is_ended_when_the_job_fails(self):
+        proc = _FakeProc()
+        with mock.patch("assetforge.gimp.server_running", side_effect=[False, True]), \
+             mock.patch("assetforge.gimp.subprocess.Popen", return_value=proc):
+            with self.assertRaises(gimp.GimpError):
+                with gimp.session(self.gui):
+                    raise gimp.GimpError("job failed")
+        self.assertEqual(self.stopped, [proc])
+
+    def test_gimp_that_exits_early_is_reported(self):
+        with mock.patch("assetforge.gimp.server_running", return_value=False), \
+             mock.patch("assetforge.gimp.subprocess.Popen", return_value=_FakeProc(exit_code=3)):
+            with self.assertRaises(gimp.GimpError) as caught:
+                with gimp.session(self.gui):
+                    pass
+        self.assertIn("exited with code 3", str(caught.exception))
+
+    def test_autostart_can_be_switched_off(self):
+        with mock.patch.dict(os.environ, {"ASSETFORGE_GIMP_AUTOSTART": "0"}), \
+             mock.patch("assetforge.gimp.server_running", return_value=False), \
+             mock.patch("assetforge.gimp.subprocess.Popen") as popen:
+            with gimp.session(self.gui) as info:
+                self.assertFalse(info["started"])
+        popen.assert_not_called()
+
+    def test_missing_console_build_names_the_fix(self):
+        self.console.unlink()
+        with mock.patch("assetforge.gimp.server_running", return_value=False):
+            with self.assertRaises(gimp.GimpError) as caught:
+                with gimp.session(self.gui):
+                    pass
+        self.assertIn("gimp-console", str(caught.exception))
 
 
 @unittest.skipUnless(PIL_OK, "Pillow is not installed")
@@ -284,14 +400,24 @@ class RecipeTests(unittest.TestCase):
 
 
 class LiveTests(unittest.TestCase):
-    """Runs only where GIMP is open with its MCP server started."""
+    """Runs against a real GIMP: the one that is open with its server started,
+    or a headless GIMP the session starts and ends. Skipped without GIMP."""
 
     @classmethod
     def setUpClass(cls):
         if not PIL_OK:
             raise unittest.SkipTest("Pillow is not installed")
-        if not gimp.server_running():
-            raise unittest.SkipTest("GIMP's MCP server is not running")
+        item = providers.get("gimp")
+        if not item.get("available"):
+            raise unittest.SkipTest(f"GIMP is unavailable: {item.get('reason')}")
+        if not gimp.server_running() and not gimp.console_exe(item.get("path")):
+            raise unittest.SkipTest("GIMP's MCP server is not running and gimp-console is absent")
+        cls.session = gimp.session(item.get("path"))
+        cls.session.__enter__()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.session.__exit__(None, None, None)
 
     def test_live_cutout_and_text(self):
         with tempfile.TemporaryDirectory() as tmp:

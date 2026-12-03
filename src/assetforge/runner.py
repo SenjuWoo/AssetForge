@@ -1685,7 +1685,12 @@ def load_size(path: Path) -> tuple[int, int]:
 
 
 def _gimp_cutout(ctx: Context) -> dict:
-    _provider(ctx, "gimp")
+    item = _provider(ctx, "gimp")
+    with gimp.session(item.get("path")):
+        return _gimp_cutout_run(ctx)
+
+
+def _gimp_cutout_run(ctx: Context) -> dict:
     role = ctx.role("gimp.cutout", "image")
     made, statuses = [], []
     for source in ctx.pictures():
@@ -1713,7 +1718,12 @@ def _gimp_cutout(ctx: Context) -> dict:
 
 
 def _gimp_text(ctx: Context) -> dict:
-    _provider(ctx, "gimp")
+    item = _provider(ctx, "gimp")
+    with gimp.session(item.get("path")):
+        return _gimp_text_run(ctx)
+
+
+def _gimp_text_run(ctx: Context) -> dict:
     role = ctx.role("gimp.text", "image")
     made, statuses = [], []
     for source in ctx.pictures():

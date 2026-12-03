@@ -23,7 +23,7 @@ Route with `probe` before choosing a recipe. Its `recommend` list holds complete
 | a sprite from words | `sprite-generate --set "prompt=..."`, then `pixel-art` for a pixel game |
 | a seamless or PBR version of a picture | `texture-tileable`, `texture-pbr` |
 | a sprite from a picture on a plain background | `image-cutout` |
-| text on a picture, or a fuzzy-select cut-out in GIMP | `gimp-text`, `gimp-cutout` (GIMP 3 with the gimp-mcp plug-in, server started) |
+| text on a picture, or a fuzzy-select cut-out in GIMP | `gimp-text`, `gimp-cutout` (GIMP 3 with the gimp-mcp plug-in; GIMP is started headless when it is closed) |
 | sprites of a 3D model at the game's camera | `sprite-render` (8 facings, every animation, anchors) |
 | a 3D model from a picture | `comfy-3d` |
 | voice, sound effects, music | `audio-voice`, `audio-sfx`, `audio-music` |
@@ -60,7 +60,7 @@ Exit codes: `0` ok, `2` usage or recipe error, `3` missing project/asset/job, `4
 | uv (`uv`) | `audio-setup` builds the audio runtimes with it | any isolated Python environment | ask to install uv |
 | Audio runtimes (`~/.assetforge/audio`) | `audio-voice`, `audio-sfx`: Qwen3-TTS, Dia, Kokoro, MOSS-SoundEffect v2, Whisper and CLAP checks | voice lines, grunts, sound effects for any game | run `assetforge audio-setup` yourself; it needs uv and about 35 GB: 5.5 GB of runtimes sharing one PyTorch, the rest model weights. `audio-setup --link` links identical files of an existing install |
 | comfy-forge (`COMFY_FORGE_ROOT`) | `comfy-generate`, `texture-generate`, `sprite-generate` through its SwarmUI (started for the job when it is down); `audio-music` (ACE-Step 1.5) and `comfy-3d` (its `model3d.py`) through its ComfyUI | anything ComfyUI does: its own `TOOLS/image-stack.ps1` and `TOOLS/music.ps1` | ask to install comfy-forge, or set `COMFY_FORGE_ROOT` |
-| GIMP 3 + gimp-mcp plug-in (`GIMP_EXE`) | `gimp-cutout` and `gimp-text` through the plug-in's local server | use GIMP's own editor for text and fuzzy-select work | GIMP must be open with Tools > MCP > Start MCP Server; a missing plug-in names `install-plugin` |
+| GIMP 3 + gimp-mcp plug-in (`GIMP_EXE`) | `gimp-cutout` and `gimp-text` through the plug-in's local server | use GIMP's own editor for text and fuzzy-select work | nothing to open: a closed GIMP is started headless for the job and ended after it; a missing plug-in names `install-plugin` |
 | Node.js | glTF-Transform, the Khronos validator | | `Install.ps1` reports it |
 | Pillow 10.3+ | image recipes, atlases, PBR sets, cut-outs, pixel art | | installed with AssetForge |
 

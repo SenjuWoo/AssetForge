@@ -12,10 +12,13 @@ with the command that starts the server, never worked around.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import socket
+import subprocess
+import time
 from pathlib import Path
 
 from .util import read_json
@@ -23,6 +26,7 @@ from .util import read_json
 HOST = "127.0.0.1"
 DEFAULT_PORT = 9877
 DEFAULT_TIMEOUT = 300.0
+START_TIMEOUT = 120.0
 PLUGIN_RELATIVE = Path("plug-ins") / "gimp-mcp-plugin" / "gimp-mcp-plugin.py"
 
 
@@ -77,6 +81,22 @@ def plugin_installed(folder: Path | None = None) -> bool:
     return bool(folder and (folder / PLUGIN_RELATIVE).is_file())
 
 
+PLUGIN_VERSION_RE = re.compile(r'^PLUGIN_VERSION\s*=\s*["\']([^"\']+)["\']', re.M)
+
+
+def plugin_version(folder: Path | None = None) -> str | None:
+    """The installed plug-in's own PLUGIN_VERSION constant, or None when the file
+    is absent or predates the constant. Read as text; never imported."""
+    folder = folder if folder is not None else config_dir()
+    if not folder:
+        return None
+    try:
+        match = PLUGIN_VERSION_RE.search((folder / PLUGIN_RELATIVE).read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return None
+    return match.group(1) if match else None
+
+
 def configured_port(folder: Path | None = None) -> int:
     """The port the plug-in will listen on: GIMP_MCP_PORT, then gimp-mcp.json."""
     port = _valid_port(os.environ.get("GIMP_MCP_PORT"))
@@ -102,6 +122,88 @@ def server_running(port: int | None = None, timeout: float = 0.5) -> bool:
             return True
     except OSError:
         return False
+
+
+def console_exe(gimp_exe: Path | str | None) -> Path | None:
+    """`gimp-console-<version>.exe` beside the GUI binary: the same GIMP with no
+    window, no splash and no dialogs. None when there is no console build."""
+    if not gimp_exe:
+        return None
+    path = Path(gimp_exe)
+    if "console" in path.name.lower():
+        return path if path.is_file() else None
+    for name in (path.name.replace("gimp-3.", "gimp-console-3.").replace("gimp.exe", "gimp-console.exe"),
+                 "gimp-console.exe", "gimp-console"):
+        candidate = path.with_name(name)
+        if candidate != path and candidate.is_file():
+            return candidate
+    return None
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    """End a GIMP that AssetForge started, with its plug-in processes. Every
+    image it opened was closed unsaved first, so there is nothing to save."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
+    else:
+        proc.terminate()
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=15)
+
+
+@contextlib.contextmanager
+def session(gimp_exe: Path | str | None = None, log=None):
+    """Make sure the plug-in's server is reachable for the duration of a job.
+
+    A GIMP the user has open with the server started is used as it is and left
+    open. Otherwise AssetForge starts GIMP's console build headless (no window,
+    no dialogs to answer), asks the plug-in to start its server non-interactively,
+    and ends that GIMP when the job is over, failed or not. Set
+    ASSETFORGE_GIMP_AUTOSTART=0 to require a GIMP you started yourself.
+    """
+    port = configured_port()
+    if server_running(port):
+        yield {"started": False, "port": port}
+        return
+    if os.environ.get("ASSETFORGE_GIMP_AUTOSTART", "1").strip().lower() in ("0", "false", "no", "off"):
+        yield {"started": False, "port": port}
+        return
+    console = console_exe(gimp_exe)
+    if console is None:
+        raise GimpError(
+            f"GIMP's MCP server is not running on {HOST}:{port} and no gimp-console build was found "
+            f"beside {gimp_exe or 'GIMP'} to start it headless. Open GIMP and use Tools > MCP > "
+            "Start MCP Server, or set GIMP_EXE to a GIMP 3.2 install that has gimp-console.")
+    # The Start procedure blocks inside the plug-in while it serves, which keeps
+    # this GIMP alive; with autostart on, the plug-in is already serving and
+    # the batch call only reports that and returns.
+    argv = [str(console), "--no-interface", "--new-instance", "--no-splash",
+            "--batch-interpreter=plug-in-script-fu-eval",
+            "--batch", "(plug-in-mcp-server RUN-NONINTERACTIVE)"]
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, creationflags=flags)
+    try:
+        limit = float(os.environ.get("GIMP_MCP_START_TIMEOUT") or START_TIMEOUT)
+        deadline = time.monotonic() + limit
+        while not server_running(port):
+            if proc.poll() is not None:
+                raise GimpError(f"headless GIMP ({console.name}) exited with code {proc.returncode} "
+                                f"before its MCP server listened on {HOST}:{port}")
+            if time.monotonic() > deadline:
+                raise GimpError(f"headless GIMP ({console.name}) did not start its MCP server on "
+                                f"{HOST}:{port} within {limit:g}s (GIMP_MCP_START_TIMEOUT)")
+            time.sleep(0.5)
+        if log:
+            log(f"started headless GIMP ({console.name}, pid {proc.pid}) for this job")
+        yield {"started": True, "port": port, "pid": proc.pid}
+    finally:
+        _stop(proc)
 
 
 class Client:

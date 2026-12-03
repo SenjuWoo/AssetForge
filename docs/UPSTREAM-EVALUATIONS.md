@@ -1,6 +1,6 @@
 # Upstream evaluations
 
-Checked against upstream repository metadata on **2026-11-08**; integrated providers and companion tools rechecked on **2026-11-13** (see the last section). Licenses marked *not auto-detected* returned SPDX `NOASSERTION`; their LICENSE files must be reviewed before any redistribution. AssetForge does not vendor upstream source, binaries or model weights.
+Checked against upstream repository metadata on **2026-11-08**; integrated providers and companion tools rechecked on **2026-11-13** and **2026-12-03** (see the last sections). Licenses marked *not auto-detected* returned SPDX `NOASSERTION`; their LICENSE files must be reviewed before any redistribution. AssetForge does not vendor upstream source, binaries or model weights.
 
 | Project | License | Status | Decision |
 | --- | --- | --- | --- |
@@ -94,10 +94,23 @@ Companion tools reviewed for AssetForge. Upstream versions were read from each p
 | [CLI-Anything](https://github.com/HKUDS/CLI-Anything) | Apache-2.0 | v0.4.0 (head 2026-09-22) | Agent CLIs per desktop app (Blender, GIMP, Audacity, ComfyUI, ...) | **Not integrated.** AssetForge already calls Blender, ImageMagick and FFmpeg directly with argument lists; a harness would add a second path to the same programs. Agents may use a harness for apps AssetForge does not cover. |
 | [MCP for Unity](https://github.com/CoplayDev/unity-mcp) | MIT | v10.3.0 | Live Unity Editor control over MCP | **Documented.** Candidate for a future Unity import check alongside `engine-check` (Godot). AssetForge has no Unity export target yet, so nothing is wired. |
 | [AI Game Developer / Unity-MCP](https://github.com/IvanMurzak/Unity-MCP) | Apache-2.0 | server 9.3.2, CLI release 1.11.1 | One MCP server for Unity, Unreal and Godot editors | **Documented.** Same future role as above; editor sessions are live state, which AssetForge's headless recipes deliberately avoid. |
-| [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | Apache-2.0 | v2.0.0 | 79 engine skills for 12 engines | **Documented companion.** Engine-side skills; AssetForge hands them validated assets and does not vendor skills. |
+| [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | Apache-2.0 | v2.0.0; main `93d39af` on 2026-12-03 | 79 engine skills for 12 engines | **Documented companion.** Engine-side skills; AssetForge hands them validated assets and does not vendor skills. |
 | [OBS MCP](https://github.com/Tom-R-Main/OBS-MCP) | MIT (package) | 1.1.1 | OBS Studio scene and recording control | **Not integrated.** Turntable and preview video come from rendered frames through FFmpeg; screen capture adds nothing to an asset. |
 | [context-mode](https://github.com/mksglu/context-mode) | Elastic-2.0 (package) | v2.1.10 | Agent context-window management plugin | **Out of scope.** Agent tooling, not asset production. |
 | [REA](https://github.com/morluto/rea) | MIT | 6.9.0 | Reverse-engineering MCP | **Out of scope.** |
 | Blender portable 5.2.3 | GPL-2.0-or-later | 5.2.3 | A second Blender | **Not needed.** Detection prefers the installed Blender; blender-skills v1.3.0 recommends 5.3. |
 
-Not reviewed as asset tooling: general web build tools (Nx, Turborepo, Vite, webpack), a gallery of code-animated video prompts, and ClibDT 6.0.0 (a GPL-3.0 Skyrim mod-development toolkit; no public repository was found to compare its version against).
+## 2026-12-03 recheck: providers and companion tools
+
+Each project was compared with its upstream repository on 2026-12-03.
+
+| Project | License | Was | Now | Evidence | Decision |
+| --- | --- | --- | --- | --- | --- |
+| [blender-skills](https://github.com/EL4CTEO/blender-skills) | MIT | v1.4.0 `e21818b` | v1.4.0 `e21818b` | clone is level with upstream | **Up to date.** Integrated; 0.9.5 turned off Git Bash path unmangling for the headless runner. |
+| [img2threejs](https://github.com/img2threejs/img2threejs) | Apache-2.0 | v2.0.1 `0c0c49b` | v2.0.1 `0c0c49b` | clone is level with upstream | **Up to date.** Integrated; 0.9.4 added `--pass-id` and the strict-quality BLOCKED report. Upstream's Windows CLI install still fails at its symlink step without Developer Mode; that is upstream's to fix. |
+| [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) | GPL-3.0 | 0.6.0 (unreleased main snapshot) | **v0.8.0** | plug-in 0.8.0 installed into GIMP 3.2.6; AssetForge GIMP tests and real `gimp-cutout` and `gimp-text` runs pass, exported pixels checked | **Updated; integrated.** 0.7.0 adds live (non-destructive) filters: `add_filter`, `edit_filter`, `remove_filter`, `merge_filters`, `list_filters`, `describe_filter`. 0.8.0 moves the server to MCP SDK 2.x and reports its version. AssetForge's recipes keep destructive edits on a copy, so live filters are not wired; agents can call them through the gimp-mcp server. `providers` now reports the plug-in version. |
+| [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | Apache-2.0 | v2.0.0 | main `93d39af` (2026-11-30) | 126 files changed upstream, no local-only files; still 79 skills | **Updated reference copy; documented companion.** Version baselines rechecked upstream (Godot 4.8 RC, Unity 6.3 LTS, PixiJS 8.23). Engine-side skills; nothing to wire into AssetForge. |
+| [awesome-opus5-5-videos](https://github.com/yihui-dev/awesome-opus5-5-videos) | MIT | 703 prompts | 703 prompts (last push 2026-10-13) | local copy matches upstream | **Up to date; documented.** A gallery of prompts for videos animated in code (HTML/Canvas/Three.js). Useful to an agent writing a showcase or a teardown film, not an asset step. |
+| Fyrox MCP Free | MIT | 0.1.0 | 0.1.0 (local source package; no public upstream found) | Node server tests: 3 of 3 cases pass, and the bridge test file is still marked failed because a socket closes after the test ends (`ECONNRESET`, Node 26). The Rust editor plug-in was not built. | **Documented, not integrated.** Live Fyrox editor control over MCP (scenes, nodes, build and run). Like the Unity and Godot editor bridges above, it is live editor state, not a headless asset step; a Fyrox project would take AssetForge's `generic` glTF export; that import was not tested. |
+
+Not reviewed as asset tooling: general web build tools (Nx, Turborepo, Vite, webpack) and ClibDT 6.0.0 (a GPL-3.0 Skyrim mod-development toolkit; no public repository was found to compare its version against).
