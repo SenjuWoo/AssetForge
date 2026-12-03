@@ -86,6 +86,30 @@ Every audio recipe ends with the same step:
 2. Apply one fixed gain to reach `loudness` (voice default -18 LUFS, music -16 LUFS; SFX and processing default `peak`), never passing the `true_peak` ceiling (default -1 dBTP). No compressor or limiter touches the sound. When the ceiling stops the gain early, AUDIO-004 says the file came out quieter.
 3. Convert to `sample_rate` (default 44100) and `channels` (default 1, mono), and encode to `format`: `ogg` (default), `wav`, `mp3` or `flac`.
 
+## Editing a finished clip: `assetforge audio`
+
+`assetforge audio` edits a clip that already exists through FFmpeg. It needs no project, writes only the output
+you name, and prints one JSON object (codec, sample rate, channels, duration) for the result. The output type
+follows the extension: `.ogg`/`.opus` (Opus 96 kb/s), `.wav`, `.flac`, `.mp3`, `.m4a`.
+
+| Command | Does |
+|---|---|
+| `audio info SRC` | Codec, sample rate, channels, duration |
+| `audio trim SRC OUT [--pre 0.04] [--threshold -24]` | Cuts the silence before a hit: starts `pre` seconds before the first sample within `threshold` dB of the peak. Generated hits often begin with 0.3-0.6 s of near silence |
+| `audio loop SRC OUT [--fade 2] [--start S] [--end S]` | Seamless loop: the tail crossfades (equal power) into the head. Length = (end - start) - fade |
+| `audio muffle SRC OUT [--preset sand\|wall\|underwater]` | As if heard through something. `sand` is a chain that worked on generated lines in a finished project; `wall` and `underwater` are starting points nobody has judged by ear |
+| `audio fade SRC OUT [--in S] [--out-fade 1.5]` | Fade in and/or out; a one-shot with a long tail wants about 1.5 s out |
+
+Exit codes: 0 ok, 3 input missing, 4 FFmpeg missing, 6 FFmpeg failed or the request does not fit the clip.
+
+## Working practice
+
+- Gate a voice batch on what Whisper heard, not on the job finishing. A take can be a drone or a loop that Whisper hears as one phrase over and over ("Thank you. Thank you."): AUDIO-ASR fails it and says so, the finished item is marked `usable: false` in `audio.json`, and a batch in which every line fails its transcript fails the job.
+- For soft, breathy or muffled delivery, Qwen3-TTS with a voice description and worded lines passed every transcript check where Dia produced drones. Write the sound as words ("mm, closer") rather than as a bare noise.
+- Make three sound-effect takes and keep the best CLAP score, then listen once.
+- Ask for what should be rare: "distant gulls, occasional" instead of a bare place name, which tends to fill the clip with its most typical sound.
+- Many short clips as Opus at 64-96 kb/s stay small enough to embed as base64.
+
 ## Checks
 
 | ID | Meaning |
@@ -96,7 +120,7 @@ Every audio recipe ends with the same step:
 | AUDIO-004 | Integrated loudness is within 1.5 LU of the target; NOT_TESTED for clips too short to measure |
 | AUDIO-005 | Edge silence: WARNING above 0.25 s before or 0.6 s after |
 | AUDIO-006 | Sample rate and channels are as requested |
-| AUDIO-ASR | Whisper's transcript against the line: PASS from 85% word match, WARNING from 60%, otherwise FAIL. NOT_TESTED for a line with no words |
+| AUDIO-ASR | Whisper's transcript against the line: PASS from 85% word match, WARNING from 60%, otherwise FAIL. NOT_TESTED for a line with no words. A phrase heard over and over is named as a take with no speech. When every line of a voice batch fails, the job fails |
 | AUDIO-CLAP | CLAP similarity between prompt and sound: PASS from 0.30, WARNING from 0.20, otherwise FAIL. In calibration on 2026-11-13, six MOSS takes scored 0.29 to 0.49 against their own prompts and at most 0.26 (mostly under 0.18) against unrelated ones |
 | AUDIO-LENGTH | Music: PASS when the finished take is at least 90% of the asked length (not used for loops) |
 | AUDIO-LOOP | Music with `loop=true`: the bars kept and the intro or outro bars left out. WARNING when quiet bars (more than 6 dB under the median bar) sit inside the loop |

@@ -19,6 +19,8 @@ The detail behind the README: what each capability has proven, which external pr
 | GLB inspection | VERIFIED | Standard-library container and accessor reader |
 | Source probe | VERIFIED | `probe` on files and folders; read-only, no project needed |
 | Video editing | VERIFIED | `assetforge video` ran on a real 720x1280 clip: loop seam below the clip's own frame-to-frame change, 300-frame retime exact, timecode read back within 0.02 frame |
+| Audio clip editing | VERIFIED | `assetforge audio` on generated test clips: a hit with 0.5 s of lead silence trimmed to 40 ms before its onset; an 8 s bed looped with a 2 s crossfade to exactly 6 s, with the end-to-start jump no larger than the clip's own large sample steps. The muffle presets were not judged by ear |
+| Image finishing | VERIFIED | `image-finish` sharpened and curved a test picture (mean change 2.9 of 255) with size and alpha kept; nobody compared it by eye |
 | Structural GLB validation | VERIFIED | Container, accessors, materials, UV sets, node transforms; not a conformance claim |
 | Rig and animation validation | VERIFIED | Joints, inverse bind matrices, skin weights and animation channels are consistent; deformation is not rendered |
 | Embedded texture budgets | VERIFIED | Sizes read from PNG, JPEG, WebP and KTX2 headers inside the GLB |

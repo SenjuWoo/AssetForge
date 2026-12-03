@@ -2,11 +2,14 @@
 
 ## 0.10.0 — 2026-12-03
 
-Video editing.
+Video and audio clip editing, an image finishing pass, and voice batches that fail when no line is spoken.
 
 - New `assetforge video` (FFmpeg, no project needed, one JSON object out): `info` (with `--count-frames` for an exact count), `edit` (cut, crop, scale, speed, reverse, boomerang, frame rate), `loop` (seamless crossfade of the tail into the head), `retime` (exact length and frame count, motion-interpolated, a looped source read twice so the last frames blend back), `timecode` / `timecode-read` (a four-block strip in the bottom 24 rows: black and white references, coarse and fine phase; decoding normalises by the references so the colour range does not matter), and `frames` (evenly spaced PNGs for atlases).
 - Output is H.264 yuv420p mp4 with faststart; `info` reports `media_foundation_safe`.
 - Capability `video-edit`; docs `docs/VIDEO.md`.
+- New `assetforge audio` (FFmpeg, no project needed): `info`, `trim` (start just before the transient), `loop` (equal-power crossfade of the tail into the head), `muffle` (sand, wall, underwater presets), `fade`. Capability `audio-edit`.
+- New recipe `image-finish`: one unsharp mask and tone curve over a picture made from mixed sources; alpha kept. `docs/IMAGE-FINISHING.md` gives the same pass in GIMP and repair techniques.
+- A voice batch in which every line fails its transcript check now fails the job (it reported success while a model produced drones). Each finished item carries `usable` in `audio.json`, and AUDIO-ASR names a phrase heard over and over as a take with no speech.
 
 ## 0.9.8 — 2026-12-03
 

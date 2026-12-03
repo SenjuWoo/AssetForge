@@ -1126,11 +1126,26 @@ def _audio_lines(ctx: Context, input_name: str, text_param: str) -> list[dict]:
         raise RunFailed(str(exc)) from exc
 
 
+def _repeats(heard) -> bool:
+    """Whisper's tell for a take with no speech in it (a drone, a hum, a loop):
+    one short phrase heard over and over ('Thank you. Thank you. Thank you.')."""
+    words = re.findall(r"[a-z']+", str(heard or "").lower())
+    for size in (1, 2, 3):
+        for start in range(0, max(0, len(words) - size * 3) + 1):
+            phrase = words[start:start + size]
+            if phrase and all(words[start + size * k:start + size * (k + 1)] == phrase for k in range(1, 3)):
+                return True
+    return False
+
+
 def _asr_check(name: str, similarity, heard) -> dict:
     if similarity is None:
         return {"artifact": name, "id": "AUDIO-ASR", "status": "NOT_TESTED", "detail": "nonverbal line: no words to compare"}
     status = "PASS" if similarity >= 0.85 else "WARNING" if similarity >= 0.6 else "FAIL"
-    return {"artifact": name, "id": "AUDIO-ASR", "status": status, "detail": f"Whisper heard {heard!r} ({similarity:.0%} word match)"}
+    detail = f"Whisper heard {heard!r} ({similarity:.0%} word match)"
+    if status != "PASS" and _repeats(heard):
+        detail += "; a phrase repeated like this usually means the take holds no speech (a drone or a loop)"
+    return {"artifact": name, "id": "AUDIO-ASR", "status": status, "detail": detail}
 
 
 def _clap_check(name: str, score: float, takes: int, what: str = "prompt match") -> dict:
@@ -1366,6 +1381,7 @@ def _audio_finish(ctx: Context) -> dict:
     trim = bool(ctx.params.get("trim", True))
     work = _audio_work(ctx, "finish")
     summary, failed, first, lost = [], 0, None, []
+    asr_checked = asr_failed = 0
     for item in items:
         target = ctx.asset.path("outputs", f"{item['name']}.{fmt}")
         # One take that cannot be finished must not cost the batch: try the
@@ -1423,12 +1439,17 @@ def _audio_finish(ctx: Context) -> dict:
                                     "; the take ended early and the trailing silence was trimmed (another seed, or trim=false to keep the silence)")})
         ctx.validation.extend(found)
         failed += sum(1 for check in found if check["status"] == "FAIL")
+        transcript = [check["status"] for check in found if check["id"] == "AUDIO-ASR" and check["status"] != "NOT_TESTED"]
+        if transcript:
+            asr_checked += 1
+            asr_failed += transcript[-1] == "FAIL"
         ctx.artifact(target, "audio", item["name"])
         first = first or target
         summary.append({"name": item["name"], "file": target.name, "kind": item.get("kind"), "text": item.get("text"),
                         "source": Path(used["path"]).name, "seed": used.get("seed"), "score": used.get("score"), "seconds": info.get("seconds"), "lufs": info.get("lufs"),
                         "true_peak": info.get("true_peak"), "gain_db": applied["gain_db"], "mode": applied["mode"],
-                        "checks": {check["id"]: check["status"] for check in found}})
+                        "checks": {check["id"]: check["status"] for check in found},
+                        "usable": not any(check["status"] == "FAIL" for check in found)})
     shutil.rmtree(work, ignore_errors=True)
     if first is None:
         raise RunFailed("no sound could be finished: " + "; ".join(f"{s['name']}: {s['error']}" for s in summary))
@@ -1441,6 +1462,12 @@ def _audio_finish(ctx: Context) -> dict:
     failed += len(lost)
     status = "WARNING" if failed else "PASS"
     made = len(summary) - len(lost)
+    if asr_checked and asr_failed == asr_checked:
+        # Every line failed its transcript: the files exist but none says its
+        # line, so the job must not report success (a drone batch from Dia did).
+        return {"status": "FAIL", "detail": f"every one of {asr_checked} line(s) failed its transcript check (AUDIO-ASR), "
+                                            "so no file says its line; the files are kept for inspection. Try more takes, "
+                                            "another seed, or engine=qwen3-tts with a voice description"}
     return {"status": status, "detail": f"{made} {fmt} file(s)" + (f"; not finished: {', '.join(lost)}" if lost else "")
             + (f"; {failed} failed check(s), see validation" if failed else "")}
 
@@ -1677,6 +1704,27 @@ def _image_cutout(ctx: Context) -> dict:
                            "detail": "the edge was not looked at; check for a rim or a missing part"})
     first = load_size(made[0])
     return {"status": _worst(statuses), "detail": f"{len(made)} sprite(s); first {first[0]}x{first[1]}"}
+
+
+def _image_finish(ctx: Context) -> dict:
+    role = ctx.role("image.finish", "image")
+    made, changes = [], []
+    try:
+        radius, amount = (float(v) for v in str(ctx.params.get("sharpen") or "1.1:0.32").split(":", 1))
+    except ValueError as exc:
+        raise RunFailed("sharpen must be RADIUS:AMOUNT, such as 1.1:0.32 (0:0 turns it off)") from exc
+    curve = str(ctx.params.get("curve") or "gentle-s")
+    for source in ctx.pictures():
+        target = ctx.asset.path("outputs", f"{_base(source)}-finished.png")
+        info = images.finish(source, target, radius=radius, amount=amount, curve=curve)
+        ctx.artifact(target, role, "finished picture")
+        changes.append(info["mean_change"])
+        made.append(target)
+    ctx.set_pictures(made)
+    ctx.validation.append({"artifact": made[0].name, "id": "FINISH-VISUAL", "status": "NOT_TESTED",
+                           "detail": "nobody compared it with the source; a finishing pass unifies, it does not repair a bad region"})
+    return {"status": "PASS", "detail": f"{len(made)} picture(s): unsharp {radius:g} px x {amount:g}, curve {curve}; "
+                                        f"mean change {', '.join(f'{c:.1f}' for c in changes)} of 255"}
 
 
 def load_size(path: Path) -> tuple[int, int]:
@@ -1939,6 +1987,7 @@ HANDLERS = {
     "image.tileable": _image_tileable,
     "image.pbr": _image_pbr,
     "image.cutout": _image_cutout,
+    "image.finish": _image_finish,
     "gimp.cutout": _gimp_cutout,
     "gimp.text": _gimp_text,
     "image.pixelate": _image_pixelate,
@@ -2000,7 +2049,7 @@ STEP_PROVIDERS = {
     "image.inspect": ["pillow"], "image.thumbnail": ["pillow"],
     "image.convert": lambda params: ["pillow"] + (["imagemagick"] if params.get("format") == "dds" else []),
     "image.pack_orm": ["pillow"], "image.atlas": ["pillow"],
-    "image.tileable": ["pillow"], "image.pbr": ["pillow"], "image.cutout": ["pillow"],
+    "image.tileable": ["pillow"], "image.pbr": ["pillow"], "image.cutout": ["pillow"], "image.finish": ["pillow"],
     "gimp.cutout": ["gimp"], "gimp.text": ["gimp"],
     "image.pixelate": ["pillow"], "image.slice": ["pillow"],
     "glb.inspect": [], "glb.validate": ["gltf-validator"], "glb.optimize": ["gltf-transform"], "glb.compare": [],

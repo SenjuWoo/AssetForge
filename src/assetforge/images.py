@@ -365,3 +365,62 @@ def compare_images(first: Path, second: Path) -> dict:
         "identical": mean_abs == 0,
     }
 
+
+
+# A gentle S-curve: lifts the upper mids a little and lowers the lower mids, as a GIMP curves pass would.
+CURVES = {
+    "none": None,
+    "gentle-s": [(0.0, 0.0), (0.25, 0.235), (0.75, 0.765), (1.0, 1.0)],
+    "s": [(0.0, 0.0), (0.25, 0.21), (0.75, 0.79), (1.0, 1.0)],
+}
+
+
+def curve_lut(points: list[tuple[float, float]]) -> list[int]:
+    """A 256-entry table through `points` with a monotone cubic (Fritsch-Carlson), so the curve never overshoots."""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    n = len(points)
+    slopes = [(ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]) for i in range(n - 1)]
+    tangents = [slopes[0]] + [0.0 if slopes[i - 1] * slopes[i] <= 0 else (slopes[i - 1] + slopes[i]) / 2
+                              for i in range(1, n - 1)] + [slopes[-1]]
+    for i, slope in enumerate(slopes):
+        if slope == 0:
+            tangents[i] = tangents[i + 1] = 0.0
+            continue
+        a, b = tangents[i] / slope, tangents[i + 1] / slope
+        if a * a + b * b > 9:
+            t = 3 / (a * a + b * b) ** 0.5
+            tangents[i], tangents[i + 1] = t * a * slope, t * b * slope
+    table = []
+    for value in range(256):
+        x = value / 255
+        i = max(0, min(n - 2, next((k for k in range(n - 1) if x <= xs[k + 1]), n - 2)))
+        h = xs[i + 1] - xs[i]
+        t = (x - xs[i]) / h
+        y = ((2 * t ** 3 - 3 * t ** 2 + 1) * ys[i] + (t ** 3 - 2 * t ** 2 + t) * h * tangents[i]
+             + (-2 * t ** 3 + 3 * t ** 2) * ys[i + 1] + (t ** 3 - t ** 2) * h * tangents[i + 1])
+        table.append(max(0, min(255, round(y * 255))))
+    return table
+
+
+def finish(source: Path, target: Path, radius: float = 1.1, amount: float = 0.32, curve: str = "gentle-s") -> dict:
+    """One shared finishing pass so pixels from different hands (painted, generated, repaired) read as one
+    picture: an unsharp mask (Gaussian radius in pixels, amount as a fraction) and a tone curve on the colour
+    channels. Alpha is kept. Returns the size and how much the picture changed."""
+    from PIL import ImageChops, ImageFilter, ImageStat
+
+    if curve not in CURVES:
+        raise ImageError(f"curve must be one of {', '.join(CURVES)}")
+    image = open_image(source)
+    alpha = image.getchannel("A") if "A" in image.getbands() else None
+    rgb = image.convert("RGB")
+    out = rgb
+    if radius > 0 and amount > 0:
+        out = out.filter(ImageFilter.UnsharpMask(radius=radius, percent=int(round(amount * 100)), threshold=0))
+    if CURVES[curve]:
+        out = out.point(curve_lut(CURVES[curve]) * 3)
+    change = sum(ImageStat.Stat(ImageChops.difference(rgb, out)).mean) / 3
+    if alpha is not None:
+        out = out.convert("RGBA")
+        out.putalpha(alpha)
+    save_image(out, target)
+    return {"width": out.width, "height": out.height, "mean_change": round(change, 3), "alpha": alpha is not None}

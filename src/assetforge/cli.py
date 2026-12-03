@@ -16,6 +16,7 @@ from pathlib import Path
 from . import __version__, adapters, audio, exporters, images, providers
 from . import blenderskills
 from . import video as video_lib
+from . import audioedit
 from . import probe as probe_lib
 from . import recipes as recipe_lib
 from .adapters import AdapterError
@@ -143,6 +144,7 @@ def capabilities_payload(project=None) -> dict:
         {"id": "glb-validate-official", "status": "IMPLEMENTED", "provider": "gltf-validator", "available": now["gltf-validator"]["available"]},
         {"id": "glb-optimize", "status": "IMPLEMENTED", "provider": "gltf-transform", "available": now["gltf-transform"]["available"]},
         {"id": "source-probe", "status": "IMPLEMENTED", "provider": "core", "available": True},
+        {"id": "audio-edit", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "assetforge audio: info, trim a hit to its transient, seamless crossfade loop, muffle presets (sand, wall, underwater), fade"},
         {"id": "video-edit", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "assetforge video: info, edit (cut, crop, scale, speed, reverse, boomerang), seamless loop, exact-length motion-interpolated retime, timecode strip stamp/read, frames for atlases; H.264 yuv420p out"},
         {"id": "glb-rig-validation", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "skin, weight and animation data consistency; deformation is not rendered"},
         {"id": "glb-material-validation", "status": "IMPLEMENTED", "provider": "core", "available": True},
@@ -338,6 +340,32 @@ def cmd_video(args) -> int:
         else:
             result = video_lib.frames(ff, src, out, args.count, crop=args.crop, scale=args.scale, gray=args.gray)
     except video_lib.VideoError as exc:
+        return _fail(str(exc), EXIT_RUN)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_audio(args) -> int:
+    """Small audio edits through FFmpeg; prints one JSON object."""
+    ff = providers.get("ffmpeg").get("path")
+    if not ff:
+        return _fail("ffmpeg is not available; install it or set FFMPEG_EXE", EXIT_PROVIDER)
+    src = Path(args.src).expanduser().resolve()
+    if not src.is_file():
+        return _fail(f"no such file: {src}", EXIT_NOT_FOUND)
+    out = Path(args.out).expanduser().resolve() if getattr(args, "out", None) else None
+    try:
+        if args.op == "info":
+            result = audioedit.info(ff, src)
+        elif args.op == "trim":
+            result = audioedit.trim(ff, src, out, pre=args.pre, threshold_db=args.threshold)
+        elif args.op == "loop":
+            result = audioedit.loop(ff, src, out, fade=args.fade, start=args.start, end=args.end)
+        elif args.op == "muffle":
+            result = audioedit.muffle(ff, src, out, preset=args.preset)
+        else:
+            result = audioedit.fade(ff, src, out, fade_in=args.fade_in, fade_out=args.fade_out)
+    except audioedit.AudioEditError as exc:
         return _fail(str(exc), EXIT_RUN)
     print(json.dumps(result, indent=2))
     return 0
@@ -564,6 +592,32 @@ def build_parser() -> argparse.ArgumentParser:
     gmcp.add_argument("--root", help="a gimp-mcp checkout (default GIMP_MCP_ROOT, else the published package "
                                      "at the installed plug-in's version)")
     gmcp.set_defaults(func=cmd_gimp_mcp)
+
+    aud = sub.add_parser("audio", help="edit an audio clip with FFmpeg: info, trim to the hit, seamless loop, muffle, fade (no project needed)")
+    asub = aud.add_subparsers(dest="op", required=True)
+    a = asub.add_parser("info", help="codec, sample rate, channels, duration")
+    a.add_argument("src")
+    a = asub.add_parser("trim", help="cut the silence before a hit (start just before its transient)")
+    a.add_argument("src")
+    a.add_argument("out")
+    a.add_argument("--pre", type=float, default=0.04, help="seconds kept before the transient (default 0.04)")
+    a.add_argument("--threshold", type=float, default=-24.0, help="dB below the peak that counts as the transient (default -24)")
+    a = asub.add_parser("loop", help="seamless loop: crossfade the tail into the head")
+    a.add_argument("src")
+    a.add_argument("out")
+    a.add_argument("--fade", type=float, default=2.0, help="crossfade seconds (default 2)")
+    a.add_argument("--start", type=float, default=0.0)
+    a.add_argument("--end", type=float)
+    a = asub.add_parser("muffle", help="as if heard through sand, a wall or water")
+    a.add_argument("src")
+    a.add_argument("out")
+    a.add_argument("--preset", choices=sorted(audioedit.MUFFLE), default="sand")
+    a = asub.add_parser("fade", help="fade in and/or out")
+    a.add_argument("src")
+    a.add_argument("out")
+    a.add_argument("--in", dest="fade_in", type=float, default=0.0, help="fade-in seconds")
+    a.add_argument("--out-fade", dest="fade_out", type=float, default=1.5, help="fade-out seconds (default 1.5)")
+    aud.set_defaults(func=cmd_audio)
 
     vid = sub.add_parser("video", help="edit video with FFmpeg: info, edit, loop, retime, timecode, frames (no project needed)")
     vsub = vid.add_subparsers(dest="op", required=True)
