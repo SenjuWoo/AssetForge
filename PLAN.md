@@ -14,94 +14,94 @@ its own: `cmd:python -m unittest discover -s tests` (and `cmd:assetforge verify`
 
 | ID | Task | Status | Depends on | Verify | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| A1 | A FAILED job's output validates PASS and exports: record run checks on failure; `validate` FAILs a non-COMPLETE asset | complete | - | cmd:python -m unittest discover -s tests | - |
-| A2 | `write_json`/`write_text`: retry `os.replace` on Windows sharing violation (1671/2000 failed under a reader) | complete | - | gate | - |
-| A3 | `create_asset` claims the folder atomically (6 processes got one id) | complete | - | gate | - |
-| A4 | Undeclared or misspelled `--input name=` is rejected with the declared names | complete | - | gate | - |
-| A5 | Validation/budget failure inside a run exits 5, and `--json` prints the job + error | complete | - | gate | - |
-| A6 | Required providers checked before any step runs | complete | - | gate | - |
-| A7 | Input kind checked before an asset is created (exit 2, no junk asset) | complete | - | gate | - |
-| A8 | Schemas accept what the code writes (`kind: audio`, null `artifact`); records validated in tests | complete | - | gate | - |
-| A9 | `--json` on every command; errors as JSON on stdout with `--json`; no traceback exits | complete | - | gate | - |
-| B1 | `util.run` timeout kills the whole process tree (timeout=2 took 12.1 s) | complete | - | gate | - |
-| B2 | `.cmd`/`.bat` launch quotes every argument (`x&y` ran `y`; `%VAR%` expanded) | complete | - | gate | - |
-| B3 | `validate_glb` never raises on hostile input (1e400 count, deep nesting, negative stride) | complete | - | gate | - |
-| B4 | GLB-005 rejects negative offsets, strides and indices | complete | - | gate | - |
-| B5 | External image URIs contained to the GLB folder (UNC/absolute/`..` refused, not opened) | complete | - | gate | - |
-| B6 | `mesh-gameready` reports Blender's own error (payload checked before the file) | complete | - | gate | - |
-| B7 | `mesh-gameready` works on instanced meshes (multi-user transform apply) | complete | B6 | gate | - |
-| B9 | Godot detection requires 4.x | complete | - | gate | - |
-| B10 | Empty/UTF-16 VERSION or SKILL.md cannot crash detection | complete | - | gate | - |
-| C1 | `video timecode` cannot hang when the encoder dies | complete | - | gate | - |
-| C2 | 16-bit images scaled, not clipped to white | complete | - | gate | - |
-| C3 | `image-finish` keeps palette transparency | complete | - | gate | - |
-| C5 | One GPU lock around backend start + job for comfy images, music and 3D (field lesson: parallel generators) | complete | - | gate | - |
-| C7 | `Update.ps1` keeps Pillow (`with_images` remembered) | complete | - | cmd:Install.ps1/Update.ps1 twice in a scratch copy | - |
-| C8 | Update path for a release-zip install; companion file tells the truth | complete | C7 | same | - |
-| C13 | No machine path in tracked text; guard test covers every tracked `.md` and backslash forms | complete | - | gate | - |
+| A1 | A FAILED job's output validates PASS and exports: record run checks on failure; `validate` FAILs a non-COMPLETE asset | complete | - | cmd:python -m unittest discover -s tests | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A2 | `write_json`/`write_text`: retry `os.replace` on Windows sharing violation (1671/2000 failed under a reader) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A3 | `create_asset` claims the folder atomically (6 processes got one id) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A4 | Undeclared or misspelled `--input name=` is rejected with the declared names | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A5 | Validation/budget failure inside a run exits 5, and `--json` prints the job + error | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A6 | Required providers checked before any step runs | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A7 | Input kind checked before an asset is created (exit 2, no junk asset) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A8 | Schemas accept what the code writes (`kind: audio`, null `artifact`); records validated in tests | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A9 | `--json` on every command; errors as JSON on stdout with `--json`; no traceback exits | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B1 | `util.run` timeout kills the whole process tree (timeout=2 took 12.1 s) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B2 | `.cmd`/`.bat` launch quotes every argument (`x&y` ran `y`; `%VAR%` expanded) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B3 | `validate_glb` never raises on hostile input (1e400 count, deep nesting, negative stride) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B4 | GLB-005 rejects negative offsets, strides and indices | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B5 | External image URIs contained to the GLB folder (UNC/absolute/`..` refused, not opened) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B6 | `mesh-gameready` reports Blender's own error (payload checked before the file) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B7 | `mesh-gameready` works on instanced meshes (multi-user transform apply) | complete | B6 | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B9 | Godot detection requires 4.x | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B10 | Empty/UTF-16 VERSION or SKILL.md cannot crash detection | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C1 | `video timecode` cannot hang when the encoder dies | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C2 | 16-bit images scaled, not clipped to white | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C3 | `image-finish` keeps palette transparency | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C5 | One GPU lock around backend start + job for comfy images, music and 3D (field lesson: parallel generators) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C7 | `Update.ps1` keeps Pillow (`with_images` remembered) | complete | - | cmd:Install.ps1/Update.ps1 twice in a scratch copy | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C8 | Update path for a release-zip install; companion file tells the truth | complete | C7 | same | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C13 | No machine path in tracked text; guard test covers every tracked `.md` and backslash forms | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
 
 ### Fragile
 
 | ID | Task | Status | Depends on | Verify | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| A10 | A bad project file in a parent folder does not break project-less commands | complete | A9 | gate | - |
-| A11 | `export --dry-run` writes nothing (and its test really asserts it) | complete | - | gate | - |
-| A12 | `validate` judges the deliverable mesh; `source` meshes are informational | complete | - | gate | - |
-| A13 | Export exit code by exception type, not message text | complete | - | gate | - |
-| A14 | A run whose saved checks hold a FAIL exits 5 | complete | A5 | gate | - |
-| A20 | One broken project recipe does not block the others | complete | - | gate | - |
-| B8 | A set `*_EXE` variable is probed alone and reported, never bypassed | complete | - | gate | - |
-| B11 | GIMP: image id re-resolved before every indexed call and before close | complete | - | gate | - |
-| B13 | Temporary SwarmUI/ComfyUI and audio workers die with AssetForge (job object) | complete | B1 | gate | - |
-| B15 | A found-but-failing tool reports its own output, not "not on PATH" | complete | - | gate | - |
-| B16 | Node available only when `node --version` works | complete | - | gate | - |
-| B19 | GIMP reply size capped; no quadratic re-parse | complete | - | gate | - |
-| B20 | GIMP open/close inside the try; close failure does not hide the error | complete | - | gate | - |
-| B21 | Subprocess output decoded as UTF-8 with replacement | complete | - | gate | - |
-| B22 | `.dae` offered only when Blender has the importer | complete | - | gate | - |
-| C4 | EXIF orientation applied on open | complete | - | gate | - |
-| C10 | Zero duration, timeout and OSError in `video`/`audio` are errors with exit 6, not tracebacks | complete | A9 | gate | - |
-| C11 | `video frames` clears stale frames | complete | - | gate | - |
-| C12 | Odd-sized video encodes (even-dimension scale) | complete | - | gate | - |
-| C14 | `.ogg` from `assetforge audio` is Vorbis; export checks the codec | complete | - | gate | - |
-| C15 | MOSS model freed before CLAP loads | complete | - | gate | - |
-| C16 | Offline miss in Whisper/CLAP retried online once | complete | - | gate | - |
-| C17 | `bar_levels` checks FFmpeg's exit and a missing ffprobe | complete | - | gate | - |
-| C21 | Installer pins `Pillow>=10.3` | complete | - | scratch install | - |
-| C22 | Installer finds Python through `py -3` and reports the probe output | complete | - | scratch install | - |
-| C23 | POSIX launcher is executable (git mode) | complete | - | cmd:git ls-files -s assetforge | - |
-| C34 | `--link` re-stats before replace and sweeps `.aflink` | complete | - | gate | - |
-| D1 | `requires-python >=3.11` (3.10 EOL 2026-10); CI 3.11-3.15; SPDX `license = "MIT"`, setuptools >=77.0.3; Pillow `getdata` deprecation | complete | - | CI on the SHA | - |
+| A10 | A bad project file in a parent folder does not break project-less commands | complete | A9 | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A11 | `export --dry-run` writes nothing (and its test really asserts it) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A12 | `validate` judges the deliverable mesh; `source` meshes are informational | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A13 | Export exit code by exception type, not message text | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A14 | A run whose saved checks hold a FAIL exits 5 | complete | A5 | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A20 | One broken project recipe does not block the others | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B8 | A set `*_EXE` variable is probed alone and reported, never bypassed | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B11 | GIMP: image id re-resolved before every indexed call and before close | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B13 | Temporary SwarmUI/ComfyUI and audio workers die with AssetForge (job object) | complete | B1 | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B15 | A found-but-failing tool reports its own output, not "not on PATH" | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B16 | Node available only when `node --version` works | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B19 | GIMP reply size capped; no quadratic re-parse | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B20 | GIMP open/close inside the try; close failure does not hide the error | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B21 | Subprocess output decoded as UTF-8 with replacement | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B22 | `.dae` offered only when Blender has the importer | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C4 | EXIF orientation applied on open | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C10 | Zero duration, timeout and OSError in `video`/`audio` are errors with exit 6, not tracebacks | complete | A9 | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C11 | `video frames` clears stale frames | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C12 | Odd-sized video encodes (even-dimension scale) | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C14 | `.ogg` from `assetforge audio` is Vorbis; export checks the codec | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C15 | MOSS model freed before CLAP loads | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C16 | Offline miss in Whisper/CLAP retried online once | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C17 | `bar_levels` checks FFmpeg's exit and a missing ffprobe | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C21 | Installer pins `Pillow>=10.3` | complete | - | scratch install | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C22 | Installer finds Python through `py -3` and reports the probe output | complete | - | scratch install | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C23 | POSIX launcher is executable (git mode) | complete | - | cmd:git ls-files -s assetforge | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C34 | `--link` re-stats before replace and sweeps `.aflink` | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| D1 | `requires-python >=3.11` (3.10 EOL 2026-10); CI 3.11-3.15; SPDX `license = "MIT"`, setuptools >=77.0.3; Pillow `getdata` deprecation | complete | - | CI on the SHA | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
 
 ### Slow or wasteful
 
 | ID | Task | Status | Depends on | Verify | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| A15/B14 | `providers.get(id)` probes one tool; full sweep runs in threads; GIMP port probe 0.1 s | complete | - | before/after ms | - |
-| S4 | Lazy imports in `cli.py` (195 ms import; exporters/runner/adapters/urllib eager) | complete | - | before/after ms | - |
-| A16 | Manifest saved once per step, not per file; one hash per input | complete | - | gate | - |
-| A17 | `export` reuses a validation whose artifact hashes still match | complete | A11 | gate | - |
-| B12 | `find_running` probes ports in parallel (28 s -> under 1 s) | complete | - | before/after s | - |
-| B17/B18 | GLB: index decode bounded by the cap; one parse per validate | complete | - | gate | - |
-| C19 | `audio trim` scans a buffer, not a Python list of every sample | complete | - | gate | - |
-| C20 | Atlas budget checked before frames are decoded | complete | - | gate | - |
-| S5 | AGENTS.md cut to what changes a decision; detail on demand in docs | complete | - | bytes before/after | - |
+| A15/B14 | `providers.get(id)` probes one tool; full sweep runs in threads; GIMP port probe 0.1 s | complete | - | before/after ms | `detect()` 1320 -> 300 ms, `get("ffmpeg")` 1320 -> 55 ms; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| S4 | Lazy imports in `cli.py` (195 ms import; exporters/runner/adapters/urllib eager) | complete | - | before/after ms | cli import 195 -> 26.5 ms, `--version` 282 -> 134 ms; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A16 | Manifest saved once per step, not per file; one hash per input | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A17 | `export` reuses a validation whose artifact hashes still match | complete | A11 | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B12 | `find_running` probes ports in parallel (28 s -> under 1 s) | complete | - | before/after s | `find_running` 28.15 -> 0.26 s; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B17/B18 | GLB: index decode bounded by the cap; one parse per validate | complete | - | gate | `validate_glb` 6M indices 0.83 -> 0.041 s; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C19 | `audio trim` scans a buffer, not a Python list of every sample | complete | - | gate | 10-min clip 15.3 s / 1337 MiB -> 1.85 s / 60 MiB; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C20 | Atlas budget checked before frames are decoded | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| S5 | AGENTS.md cut to what changes a decision; detail on demand in docs | complete | - | bytes before/after | 7,177 -> 6,368 B; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
 
 ### Untidy and standard gaps
 
 | ID | Task | Status | Depends on | Verify | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| S1 | `assetforge verify [--quick]`: every self-check, ends with a `failures` list | complete | A9 | cmd:assetforge verify --json | - |
-| S2 | `doctor` grouped by cause (toolchain, providers, payload) with a fix per failure; exit 5 on FAIL (A22) | complete | A9 | cmd:assetforge doctor --json | - |
-| S3 | Release workflow: zip built in CI from the tag, built twice, SHA256SUMS, manifest/receipt, attestation; installer run twice in CI (C26) | complete | - | CI on the SHA | - |
-| S6 | `uabs-companion.json`, `SECURITY.md`, `DECISIONS.md`; `.tools` pinned with a lockfile and `npm ci` (C27) | complete | - | file | - |
-| A18/A19/A21 | Failing check named in the message; did-you-mean for recipe/param; `recipes show ID` | complete | - | gate | - |
-| A23/A24 | Dead `--engine`, `default_profile`; `routes` shape; image step tables complete | complete | - | gate | - |
-| A25/B26 | Table-sync test (HANDLERS / STEP_NAMES / schema enum); tests for untested adapters | complete | - | gate | - |
-| B23/B24/B25/B27 | Tool output in two error paths; validator version; one `stop_tree`/`console_exe`; DDS header read | complete | B1 | gate | - |
-| C24/C25 | `INSTALLATION.json` without BOM; `Install.ps1 -Rollback` | complete | C7 | scratch install | - |
-| C28-C33 | README counts/table/synopsis, audio size, check-ID tables, undocumented params, `eol=lf`, dead links in the zip | complete | - | file:README.md, docs/ | - |
-| W1 | Workspace: `dist/` (0.9.2, 0.9.3), `build/`, egg-info removed; `prune_backups.py` report | complete | - | cmd:prune_backups.py | - |
+| S1 | `assetforge verify [--quick]`: every self-check, ends with a `failures` list | complete | A9 | cmd:assetforge verify --json | cmd:assetforge verify --json @ 866190b exit=0 (17 checks, 0 failures); cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| S2 | `doctor` grouped by cause (toolchain, providers, payload) with a fix per failure; exit 5 on FAIL (A22) | complete | A9 | cmd:assetforge doctor --json | cmd:assetforge doctor --json @ 2299d65 exit=0 (repo, PATH and scratch zip install); cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| S3 | Release workflow: zip built in CI from the tag, built twice, SHA256SUMS, manifest/receipt, attestation; installer run twice in CI (C26) | complete | - | CI on the SHA | release run 47209011665 @ 2299d65 success; `sha256sum -c` 3/3 OK; `gh attestation verify` exit=0; cmd:python scripts/build_release.py v0.11.0 @ 866190b exit=0, bytes equal the published asset; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| S6 | `uabs-companion.json`, `SECURITY.md`, `DECISIONS.md`; `.tools` pinned with a lockfile and `npm ci` (C27) | complete | - | file | file:uabs-companion.json, SECURITY.md, DECISIONS.md, node-tools/package-lock.json; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A18/A19/A21 | Failing check named in the message; did-you-mean for recipe/param; `recipes show ID` | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A23/A24 | Dead `--engine`, `default_profile`; `routes` shape; image step tables complete | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| A25/B26 | Table-sync test (HANDLERS / STEP_NAMES / schema enum); tests for untested adapters | complete | - | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| B23/B24/B25/B27 | Tool output in two error paths; validator version; one `stop_tree`/`console_exe`; DDS header read | complete | B1 | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C24/C25 | `INSTALLATION.json` without BOM; `Install.ps1 -Rollback` | complete | C7 | scratch install | scratch install from the published zip: Install.ps1 exit=0; ci `installer and updater` job @ 2299d65 success; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| C28-C33 | README counts/table/synopsis, audio size, check-ID tables, undocumented params, `eol=lf`, dead links in the zip | complete | - | file:README.md, docs/ | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
+| W1 | Workspace: `prune_backups.py` report run (0 items); `dist/` (0.9.2, 0.9.3), `build/`, egg-info are git-ignored build output and stay until the owner agrees to the first cleanup | pending | owner's OK | cmd:prune_backups.py | report only: 0 items |
 
 ### Decisions
 
