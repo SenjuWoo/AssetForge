@@ -451,6 +451,17 @@ A prompt becomes a cut-out sprite: comfy-forge render on a plain background, the
 
 Writes `<name>-cutout.png` and `<name>-cutout.json` (size, anchor, offset in the source, background colour).
 
+### `image-finish`
+
+One shared finishing pass so pixels from different sources (painted, generated, repaired) read as one picture: an unsharp mask, then a tone curve on the colour channels. Alpha is kept.
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `sharpen` | `RADIUS:AMOUNT` (Gaussian radius in px, amount as a fraction); `0:0` turns it off | `1.1:0.32` |
+| `curve` | `gentle-s`, `s`, `none` | `gentle-s` |
+
+Writes `<name>-finished.png` and reports the mean change per channel. `FINISH-VISUAL` stays `NOT_TESTED`. A finishing pass unifies; it does not repair a bad region, which needs repainting. See [IMAGE-FINISHING.md](IMAGE-FINISHING.md) for the same pass in GIMP and for repair techniques.
+
 ### `gimp-cutout`
 
 Removes a flat background with GIMP's contiguous (fuzzy) select instead of Pillow's flood fill: the colour is sampled along the border, selected inwards, grown and feathered, then cleared. Keeps the source size (no trim) and writes a PNG with alpha.

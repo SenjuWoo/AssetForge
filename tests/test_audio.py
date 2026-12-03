@@ -84,6 +84,9 @@ elif job in ("speech", "sfx"):
         entry = {"name": item["name"], "text": item["text"], "best": takes[-1]["path"], "seed": takes[-1]["seed"], "score": 1.0, "takes": takes}
         if job == "speech" and req.get("asr"):
             entry.update(asr_text=item["text"], asr_similarity=None if item["text"].startswith("(") else 0.95)
+            if "drone" in item["name"]:
+                # What Dia gave for a batch of breathy lines: a drone Whisper hears as a loop.
+                entry.update(asr_text="Thank you. Thank you. Thank you. Thank you.", asr_similarity=0.0)
         if job == "sfx" and req.get("clap"):
             entry["clap"] = 0.42
         res["items"].append(entry)
@@ -480,13 +483,38 @@ class Recipes(unittest.TestCase):
         self.assertEqual(result.returncode, 6)
         self.assertIn("ref_text", result.stderr + result.stdout)
 
+    def _only_asset(self):
+        folder = next((self.project / "assets").iterdir())
+        return json.loads((folder / "asset.json").read_text(encoding="utf-8")), folder
+
     def test_kokoro_is_checked_by_the_speech_runtime(self):
-        result, payload = self.run_recipe("audio-voice", "--set", "engine=kokoro", "--set", "text=Welcome to my village.", "--set", "name=welcome")
+        result, _ = self.run_recipe("audio-voice", "--set", "engine=kokoro", "--set", "text=Welcome to my village.", "--set", "name=welcome")
+        # The stub transcriber hears other words, and the only line failing its transcript fails the job.
+        self.assertEqual(result.returncode, 6, result.stderr)
+        self.assertIn("transcript", result.stderr + result.stdout)
+        manifest, folder = self._only_asset()
+        self.assertEqual(manifest["status"], "FAILED")
+        self.assertTrue((folder / "work" / "voice" / "asr" / "result.json").is_file())
+        self.assertTrue((folder / "outputs" / "welcome.ogg").is_file())  # kept for inspection
+
+    def test_one_line_failing_its_transcript_is_flagged_and_the_batch_succeeds(self):
+        lines = self.root / "lines.txt"
+        lines.write_text("greet1: Hello there.\ndrone1: Please come closer.\n", encoding="utf-8")
+        result, payload = self.run_recipe("audio-voice", "--input", str(lines), "--set", "voice=soft", "--set", "takes=1")
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest, folder = self.manifest(payload)
-        asr = [c for c in manifest["validation"] if c["id"] == "AUDIO-ASR"]
-        self.assertEqual(asr[0]["status"], "FAIL")  # the stub transcriber hears other words
-        self.assertTrue((folder / "work" / "voice" / "asr" / "result.json").is_file())
+        asr = {c["artifact"]: c for c in manifest["validation"] if c["id"] == "AUDIO-ASR"}
+        self.assertEqual(asr["drone1.ogg"]["status"], "FAIL")
+        self.assertIn("no speech", asr["drone1.ogg"]["detail"])
+        report = json.loads(next(folder.rglob("audio.json")).read_text(encoding="utf-8"))
+        self.assertEqual({i["name"]: i["usable"] for i in report["items"]}, {"greet1": True, "drone1": False})
+
+    def test_every_line_failing_its_transcript_fails_the_job(self):
+        lines = self.root / "lines.txt"
+        lines.write_text("drone1: Please come closer.\ndrone2: Stay with me.\n", encoding="utf-8")
+        result, _ = self.run_recipe("audio-voice", "--input", str(lines), "--set", "voice=soft", "--set", "takes=1")
+        self.assertEqual(result.returncode, 6, result.stderr)
+        self.assertIn("every one of 2 line(s) failed its transcript check", result.stderr + result.stdout)
 
     def test_sfx_records_prompt_match(self):
         result, payload = self.run_recipe("audio-sfx", "--set", "prompt=a wooden door creaks open", "--set", "name=door", "--set", "format=wav")
@@ -791,6 +819,15 @@ def _real(runtime: str) -> bool:
 
 @unittest.skipUnless(_real("kokoro"), "kokoro runtime is not installed (assetforge audio-setup kokoro)")
 class RealKokoro(unittest.TestCase):
+    def setUp(self):
+        # A real audio job elsewhere on this machine holds the GPU for minutes;
+        # waiting for it would only time the test out.
+        try:
+            with audio.gpu_lock(wait=2):
+                pass
+        except audio.AudioError:
+            self.skipTest("another AssetForge audio job holds the GPU")
+
     def test_kokoro_speaks_a_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "p"

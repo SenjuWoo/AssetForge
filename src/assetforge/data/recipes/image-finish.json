@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "image-finish",
+  "title": "One finishing pass over a picture",
+  "description": "Gives a picture one shared finish so pixels from different sources (painted, generated, repaired) read as one hand: an unsharp mask and a gentle tone curve on the colour channels; alpha is kept. It unifies; it does not repair a bad region, which needs repainting. The same pass can run inside GIMP through gimp-mcp's live filters (gegl:unsharp-mask, then curves) when GIMP's own engine is wanted.",
+  "input": {
+    "name": "image",
+    "kind": "image",
+    "required": true
+  },
+  "params": {
+    "sharpen": {
+      "type": "string",
+      "default": "1.1:0.32",
+      "description": "unsharp RADIUS:AMOUNT in pixels and as a fraction; 0:0 turns it off"
+    },
+    "curve": {
+      "type": "string",
+      "default": "gentle-s",
+      "choices": [
+        "gentle-s",
+        "s",
+        "none"
+      ]
+    },
+    "thumbnail": {
+      "type": "integer",
+      "default": 256
+    }
+  },
+  "steps": [
+    "image.inspect",
+    "image.finish",
+    "image.thumbnail",
+    "asset.record"
+  ]
+}

@@ -1,7 +1,7 @@
 # State
 
-- **Version:** 0.10.0 (local commit, not pushed or released; last release 0.9.8)
-- **Milestone:** 0.10.0: `assetforge video` (FFmpeg video editing)
+- **Version:** 0.10.0
+- **Milestone:** 0.10.0: `assetforge video`, `assetforge audio`, `image-finish`, voice-batch transcript gate
 - **Active task:** none
 - **Current revision:** `v0.9.8` = `7379f11` on main (released)
 - **Last known-good:** tag `v0.9.8`

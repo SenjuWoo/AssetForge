@@ -11,6 +11,8 @@ assetforge probe PATH --json      what a file or folder is, and the recipe comma
 assetforge recipes --json         every recipe with its inputs and parameters
 assetforge engine-check FILE.glb  Godot imports and loads the file (needs Godot 4)
 assetforge audio-setup --list     audio runtimes (speech, sfx, kokoro); `audio-setup` installs them
+assetforge audio trim|loop|muffle|fade SRC OUT   edit a finished clip (no project)
+assetforge video edit|loop|retime|frames SRC OUT  edit a clip (no project)
 assetforge gimp-mcp              gimp-mcp's MCP server on stdio with a headless GIMP behind it; register it as the GIMP MCP server
 ```
 
@@ -24,6 +26,7 @@ Route with `probe` before choosing a recipe. Its `recommend` list holds complete
 | a sprite from words | `sprite-generate --set "prompt=..."`, then `pixel-art` for a pixel game |
 | a seamless or PBR version of a picture | `texture-tileable`, `texture-pbr` |
 | a sprite from a picture on a plain background | `image-cutout` |
+| one shared finish over a picture made from mixed sources | `image-finish` |
 | text on a picture, or a fuzzy-select cut-out in GIMP | `gimp-text`, `gimp-cutout` (GIMP 3 with the gimp-mcp plug-in; GIMP is started headless when it is closed) |
 | sprites of a 3D model at the game's camera | `sprite-render` (8 facings, every animation, anchors) |
 | a 3D model from a picture | `comfy-3d` |
