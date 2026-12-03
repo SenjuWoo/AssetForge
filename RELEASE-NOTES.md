@@ -1,28 +1,34 @@
-# AssetForge 0.9.7 — GIMP recipes run headless; gimp-mcp 0.8.0 verified
+# AssetForge 0.9.8 — gimp-mcp for every AI chat, with GIMP headless
 
-The GIMP recipes no longer need GIMP open or any click in it. gimp-mcp 0.8.0 is verified, AssetForge reports which plug-in version is installed, and the companion tools are rechecked against upstream.
+`assetforge gimp-mcp` gives any AI chat gimp-mcp's GIMP tools without anyone opening GIMP.
+
+## New
+
+- `assetforge gimp-mcp`: register it as the gimp-mcp MCP server. It runs gimp-mcp's own server on stdio, with all 86 of its tools in gimp-mcp 0.8.0, and keeps a GIMP behind it:
+  - A GIMP you already have open with its server running is used and left open.
+  - Otherwise GIMP starts headless, with no window and no dialog, and stops when the server stops.
+  - `--root <checkout>` or `GIMP_MCP_ROOT` picks a gimp-mcp checkout. Without either, the published package matching your installed plug-in is used.
 
 ## Changed
 
-- `gimp-cutout` and `gimp-text` start GIMP headless when its server is not running: GIMP's console build with no window and no dialogs. The plug-in's server is started non-interactively, and that GIMP and its plug-in processes are ended when the job finishes or fails. A GIMP you already have open with its server running is used and left open. `ASSETFORGE_GIMP_AUTOSTART=0` turns this off.
-- `assetforge providers` and `assetforge doctor` report the installed gimp-mcp plug-in version as `details.plugin_version`.
+- A headless GIMP that AssetForge starts, for a recipe or for the MCP server, now ends with AssetForge even when AssetForge is killed or the chat closes. This also ends GIMP's plug-in process, which used to keep the port open on its own.
 
 ## Verified
 
-Windows 11, GIMP 3.2.6, gimp-mcp plug-in 0.8.0:
+Windows 11, GIMP 3.2.6, gimp-mcp 0.8.0:
 
-- `gimp-cutout` cleared the background to transparent and kept the subject opaque.
-- With GIMP closed, both recipes started a headless GIMP and finished (a cut-out took about 12 s), and no GIMP process and no open port were left afterwards. This held with the plug-in's autostart setting on and off.
-- `gimp-text` rendered its text into the exported PNG.
-- The GIMP tests and the full local suite pass.
+- From a cold start, an MCP client connected through `assetforge gimp-mcp` in 7 s and listed 86 tools. `get_gimp_info` and `list_images` answered.
+- After the client disconnected, no GIMP process and no open port were left.
+- Killing the launcher alone ended its child and grandchild processes.
+- A second MCP client connected through the same launcher: 86 tools.
+- The full local suite passes.
 
-## Upstream recheck
+## Registering
 
-- blender-skills v1.4.0 and img2threejs v2.0.1 are the latest releases, and AssetForge already uses them.
-- gimp-mcp 0.7.0 and 0.8.0 add live, non-destructive filters and move the server to MCP SDK 2.x. AssetForge's recipes do not need them; agents can call them through the gimp-mcp server.
-- awesome-gamedev-agent-skills and awesome-opus5-5-videos are documented as companion references.
-- Fyrox MCP Free, a live Fyrox editor bridge, is documented and not integrated. Importing AssetForge's generic glTF export into Fyrox was not tested.
+Use the Python that has AssetForge installed:
 
-## Upgrading gimp-mcp
+```text
+python -m assetforge gimp-mcp --root <path to a gimp-mcp checkout>
+```
 
-Run `uvx gimp-mcp-plugin@latest install-plugin`, then restart GIMP. Any MCP client that runs the gimp-mcp server must restart it too, because the plug-in and the server must have the same version.
+Leave out `--root` to use the published `gimp-mcp-plugin` package.

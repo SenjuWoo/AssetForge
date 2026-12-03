@@ -264,6 +264,103 @@ class _FakeProc:
         return self.returncode
 
 
+class McpLauncherTests(unittest.TestCase):
+    """`assetforge gimp-mcp`: gimp-mcp's server on stdio with a headless GIMP behind it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "gimp-mcp"
+        self.root.mkdir()
+        (self.root / "gimp_mcp_server.py").write_text("# server\n", encoding="utf-8")
+        (self.root / "pyproject.toml").write_text('[project]\nversion = "0.8.0"\n', encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k != "GIMP_MCP_ROOT"}
+        self.env = mock.patch.dict(os.environ, env, clear=True)
+        self.env.start()
+        self.which = mock.patch("shutil.which", return_value="uv")
+        self.which.start()
+
+    def tearDown(self):
+        self.which.stop()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_a_checkout_runs_through_uv_run(self):
+        argv = gimp.mcp_server_command(self.root)
+        self.assertEqual(argv[:2], ["uv", "run"])
+        self.assertIn(str(self.root), argv)
+        self.assertEqual(argv[-1], "gimp_mcp_server.py")
+
+    def test_without_a_checkout_the_package_matches_the_installed_plugin(self):
+        with mock.patch("assetforge.gimp.plugin_version", return_value="0.8.0"):
+            self.assertEqual(gimp.mcp_server_command()[-1], "gimp-mcp-plugin@0.8.0")
+        with mock.patch("assetforge.gimp.plugin_version", return_value=None):
+            self.assertEqual(gimp.mcp_server_command()[-1], "gimp-mcp-plugin@latest")
+
+    def test_a_folder_without_the_server_is_refused(self):
+        with self.assertRaises(gimp.GimpError):
+            gimp.mcp_server_command(Path(self.tmp.name))
+
+    def test_missing_uv_is_named(self):
+        with mock.patch("shutil.which", return_value=None):
+            with self.assertRaises(gimp.GimpError) as caught:
+                gimp.mcp_server_command(self.root)
+        self.assertIn("uv", str(caught.exception))
+
+    def _session(self, started=True, error=None):
+        import contextlib
+
+        @contextlib.contextmanager
+        def fake(*_args, **_kwargs):
+            if error:
+                raise error
+            yield {"started": started, "port": 9877}
+        return fake
+
+    def test_server_runs_inside_the_gimp_session_and_its_exit_code_is_returned(self):
+        proc = _FakeProc()
+        proc.wait = lambda timeout=None: 0
+        with mock.patch("assetforge.gimp.session", self._session()), \
+             mock.patch("assetforge.gimp.plugin_version", return_value="0.8.0"), \
+             mock.patch("assetforge.gimp.subprocess.Popen", return_value=proc) as popen:
+            self.assertEqual(gimp.serve_mcp(self.root, log=lambda *_: None), 0)
+        self.assertEqual(popen.call_args.args[0][-1], "gimp_mcp_server.py")
+        # stdin and stdout are inherited: they are the MCP channel.
+        self.assertNotIn("stdout", popen.call_args.kwargs)
+
+    def test_server_still_starts_when_gimp_cannot(self):
+        proc = _FakeProc()
+        proc.wait = lambda timeout=None: 0
+        messages = []
+        with mock.patch("assetforge.gimp.session", self._session(error=gimp.GimpError("no gimp-console"))), \
+             mock.patch("assetforge.gimp.plugin_version", return_value="0.8.0"), \
+             mock.patch("assetforge.gimp.subprocess.Popen", return_value=proc) as popen:
+            self.assertEqual(gimp.serve_mcp(self.root, log=messages.append), 0)
+        popen.assert_called_once()
+        self.assertIn("no gimp-console", messages[-1])
+
+    def test_version_mismatch_is_reported(self):
+        proc = _FakeProc()
+        proc.wait = lambda timeout=None: 0
+        messages = []
+        with mock.patch("assetforge.gimp.session", self._session()), \
+             mock.patch("assetforge.gimp.plugin_version", return_value="0.6.0"), \
+             mock.patch("assetforge.gimp.subprocess.Popen", return_value=proc):
+            gimp.serve_mcp(self.root, log=messages.append)
+        self.assertTrue(any("install-plugin" in m for m in messages))
+
+    def test_kill_on_close_ignores_a_process_without_a_handle(self):
+        job = gimp._KillOnClose()
+        try:
+            self.assertFalse(job.add(_FakeProc()))
+        finally:
+            job.close()
+
+    def test_cli_has_the_command(self):
+        from assetforge import cli
+        args = cli.build_parser().parse_args(["gimp-mcp", "--root", str(self.root)])
+        self.assertEqual(args.root, str(self.root))
+
+
 class HeadlessSessionTests(unittest.TestCase):
     """A job starts GIMP headless when no server is up and ends it afterwards,
     so nobody has to open GIMP or answer a dialog."""

@@ -140,6 +140,67 @@ def console_exe(gimp_exe: Path | str | None) -> Path | None:
     return None
 
 
+class _KillOnClose:
+    """A Windows job object that ends every process in it, children included,
+    when AssetForge exits for any reason (closed chat, killed process). Without
+    it a killed AssetForge would leave a headless GIMP and its plug-in serving.
+    Does nothing elsewhere or when Windows refuses the job."""
+
+    def __init__(self):
+        self.handle = None
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _Basic(ctypes.Structure):
+                _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                            ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                            ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                            ("SchedulingClass", wintypes.DWORD)]
+
+            class _Io(ctypes.Structure):
+                _fields_ = [(name, ctypes.c_uint64) for name in (
+                    "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                    "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+            class _Extended(ctypes.Structure):
+                _fields_ = [("BasicLimitInformation", _Basic), ("IoInfo", _Io),
+                            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+            kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+            kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+            kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = kernel32.CreateJobObjectW(None, None)
+            if not handle:
+                return
+            info = _Extended()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not kernel32.SetInformationJobObject(handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                kernel32.CloseHandle(handle)
+                return
+            self._kernel32, self.handle = kernel32, handle
+        except (OSError, AttributeError, ValueError):
+            self.handle = None
+
+    def add(self, proc) -> bool:
+        process = getattr(proc, "_handle", None)
+        if not self.handle or process is None:
+            return False
+        return bool(self._kernel32.AssignProcessToJobObject(self.handle, int(process)))
+
+    def close(self) -> None:
+        if self.handle:
+            self._kernel32.CloseHandle(self.handle)
+            self.handle = None
+
+
 def _stop(proc: subprocess.Popen) -> None:
     """End a GIMP that AssetForge started, with its plug-in processes. Every
     image it opened was closed unsaved first, so there is nothing to save."""
@@ -188,6 +249,8 @@ def session(gimp_exe: Path | str | None = None, log=None):
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, creationflags=flags)
+    job = _KillOnClose()
+    job.add(proc)
     try:
         limit = float(os.environ.get("GIMP_MCP_START_TIMEOUT") or START_TIMEOUT)
         deadline = time.monotonic() + limit
@@ -203,7 +266,80 @@ def session(gimp_exe: Path | str | None = None, log=None):
             log(f"started headless GIMP ({console.name}, pid {proc.pid}) for this job")
         yield {"started": True, "port": port, "pid": proc.pid}
     finally:
-        _stop(proc)
+        try:
+            _stop(proc)
+        finally:
+            job.close()
+
+
+SERVER_SCRIPT = "gimp_mcp_server.py"
+
+
+def mcp_server_command(root: Path | str | None = None) -> list[str]:
+    """How to run gimp-mcp's own MCP server: a checkout given by --root or
+    GIMP_MCP_ROOT (`uv run --directory ROOT gimp_mcp_server.py`), else the
+    published package at the installed plug-in's version, because the server
+    and the plug-in must run the same version."""
+    import shutil
+
+    uv = shutil.which("uv")
+    if not uv:
+        raise GimpError("uv is not on PATH; gimp-mcp's server runs through uv (install uv, or run the "
+                        "server yourself with `uvx gimp-mcp-plugin`)")
+    root = root or os.environ.get("GIMP_MCP_ROOT")
+    if root:
+        folder = Path(root)
+        if not (folder / SERVER_SCRIPT).is_file():
+            raise GimpError(f"{folder} has no {SERVER_SCRIPT}; point --root or GIMP_MCP_ROOT at a gimp-mcp checkout")
+        return [uv, "run", "--quiet", "--directory", str(folder), SERVER_SCRIPT]
+    version = plugin_version()
+    return [uv, "tool", "run", "--quiet", f"gimp-mcp-plugin@{version or 'latest'}"]
+
+
+def _checkout_version(root: Path) -> str | None:
+    try:
+        match = re.search(r'^version\s*=\s*"([^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+    except OSError:
+        return None
+    return match.group(1) if match else None
+
+
+def serve_mcp(root: Path | str | None = None, gimp_exe: Path | str | None = None, log=None) -> int:
+    """Run gimp-mcp's MCP server on this process's stdin/stdout, with a GIMP
+    behind it: the open one when its server answers, else a headless GIMP that
+    lives exactly as long as this process. Nothing but the server writes to
+    stdout, which is the MCP channel."""
+    import sys
+
+    log = log or (lambda message: print(f"[assetforge gimp-mcp] {message}", file=sys.stderr, flush=True))
+    argv = mcp_server_command(root)
+    root = root or os.environ.get("GIMP_MCP_ROOT")
+    if root:
+        server, plugin = _checkout_version(Path(root)), plugin_version()
+        if server and plugin and server != plugin:
+            log(f"gimp-mcp server {server} and the installed GIMP plug-in {plugin} differ; run "
+                f"`uv run --directory \"{root}\" {SERVER_SCRIPT} install-plugin` so they match")
+    job = _KillOnClose()
+    try:
+        with session(gimp_exe, log=log) as info:
+            if not info["started"]:
+                log(f"using the GIMP that is already serving on {HOST}:{info['port']}")
+            server = subprocess.Popen(argv)
+            job.add(server)
+            try:
+                return server.wait()
+            except KeyboardInterrupt:
+                server.terminate()
+                return server.wait()
+    except GimpError as exc:
+        # Still serve: gimp-mcp's own tools then report GIMP as unreachable,
+        # which the agent sees, instead of a server that never starts.
+        log(f"{exc}; starting the gimp-mcp server without a headless GIMP")
+        server = subprocess.Popen(argv)
+        job.add(server)
+        return server.wait()
+    finally:
+        job.close()
 
 
 class Client:

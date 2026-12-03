@@ -296,6 +296,18 @@ def cmd_probe(args) -> int:
     return EXIT_VALIDATION if any(item["status"] == "FAIL" for item in report["findings"]) else 0
 
 
+def cmd_gimp_mcp(args) -> int:
+    """gimp-mcp's MCP server with a headless GIMP behind it, on stdin/stdout."""
+    from . import gimp
+
+    item = providers.get("gimp")
+    try:
+        return gimp.serve_mcp(root=args.root, gimp_exe=item.get("path"))
+    except gimp.GimpError as exc:
+        print(f"[assetforge gimp-mcp] {exc}", file=sys.stderr)
+        return EXIT_PROVIDER
+
+
 def cmd_engine_check(args) -> int:
     source = Path(args.path)
     if not source.is_file():
@@ -511,6 +523,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help="replace identical files in the runtimes and the model cache with hardlinks to one copy; nothing is downloaded")
     asetup.add_argument("--json", action="store_true")
     asetup.set_defaults(func=cmd_audio_setup)
+
+    gmcp = sub.add_parser("gimp-mcp", help="run gimp-mcp's MCP server on stdio with a headless GIMP behind it "
+                                             "(register this as the MCP server; no GIMP window needed)")
+    gmcp.add_argument("--root", help="a gimp-mcp checkout (default GIMP_MCP_ROOT, else the published package "
+                                     "at the installed plug-in's version)")
+    gmcp.set_defaults(func=cmd_gimp_mcp)
 
     engine = sub.add_parser("engine-check", help="import a GLB into a real engine (Godot, headless) and load it")
     engine.add_argument("path")

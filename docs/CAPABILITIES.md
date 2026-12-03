@@ -63,7 +63,7 @@ AssetForge detects providers without installing or reconfiguring them.
 | comfy-forge (formerly comfy-kit) | Images, textures and sprites through SwarmUI; ACE-Step music and image to 3D through ComfyUI | The generating recipes exit with code `4` |
 | img2threejs | Technical image probe and spec-to-Three.js codegen | `img2threejs-probe` / `img2threejs-codegen` exit with code `4` |
 | teardown | Offline simulator pages and their films | `teardown-build` / `teardown-film` exit with code `4` |
-| GIMP 3 + gimp-mcp plug-in | Fuzzy-select cut-outs and text layers through GIMP's own engine | The GIMP recipes exit with code `4`; a closed GIMP is started headless for the job and ended afterwards |
+| GIMP 3 + gimp-mcp plug-in | Fuzzy-select cut-outs and text layers through GIMP's own engine; `assetforge gimp-mcp` serves gimp-mcp's tools to AI chats with GIMP headless | The GIMP recipes exit with code `4`; a closed GIMP is started headless for the job and ended afterwards |
 | audio-speech / audio-sfx / audio-kokoro | Local voice and sound-effect models, installed by `assetforge audio-setup` | `audio-voice` / `audio-sfx` exit with code `4` and name the setup command |
 | FFmpeg | Audio finishing and measurement, video encoding | Audio recipes exit with code `4` |
 | ImageMagick | DDS output | `image-prep format=dds` exits with code `4` |

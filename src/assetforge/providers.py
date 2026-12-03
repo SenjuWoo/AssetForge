@@ -686,6 +686,7 @@ def _detect(project=None) -> list[dict]:
             "port": gimp_port,
             "server_running": gimp_live,
         },
+        "mcp": "assetforge gimp-mcp",
         "use": "gimp-cutout and gimp-text edit a raster through the gimp-mcp plug-in's local server; "
                "a closed GIMP is started headless (gimp-console) for the job and ended afterwards",
     })
