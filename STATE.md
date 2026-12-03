@@ -118,7 +118,6 @@ None queued. Resume points:
 
 - `PLAN.md` "0.11.0 - owner upgrade audit" holds every audited finding with its status and evidence.
 - Left on purpose (see the 0.11.0 entry under Completed): `Update.ps1`'s zip path replaces folders in place (not atomic; re-running finishes it); the "waiting for the GPU" notice goes to stderr even with `--json`; README/CAPABILITIES quote 16,951 triangles for the showcase sword after `mesh-gameready`, Blender 5.3 gives 16,916 (the screenshots show the older run); POSIX process-group kill and the Linux/macOS launcher are untested locally (CI runs the suite on Ubuntu); a POSIX test that stops only a tool's process group would close it. Smaller ones: SwarmUI/ComfyUI started for a job joins the kill-on-close job object just after it starts (a crash in that instant leaves it running); the comfy tests take the real `gpu.lock`, so they wait while a real GPU job runs; an audio batch that loses an item reruns the whole batch on retry. No live GPU generation (image, audio, 3D) was run in the 0.11.0 work: those paths are covered by the mocked tests and the earlier live proofs below.
-- Local leftovers not deleted (git-ignored build output): `dist/` (0.9.2 and 0.9.3 wheels), `build/`, `src/assetforge.egg-info`.
 
 Open items:
 

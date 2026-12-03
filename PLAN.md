@@ -101,7 +101,7 @@ its own: `cmd:python -m unittest discover -s tests` (and `cmd:assetforge verify`
 | B23/B24/B25/B27 | Tool output in two error paths; validator version; one `stop_tree`/`console_exe`; DDS header read | complete | B1 | gate | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
 | C24/C25 | `INSTALLATION.json` without BOM; `Install.ps1 -Rollback` | complete | C7 | scratch install | scratch install from the published zip: Install.ps1 exit=0; ci `installer and updater` job @ 2299d65 success; cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
 | C28-C33 | README counts/table/synopsis, audio size, check-ID tables, undocumented params, `eol=lf`, dead links in the zip | complete | - | file:README.md, docs/ | cmd:python -m unittest discover -s tests @ 866190b exit=0 (539 OK, 2 skipped, 259 s); ci run 47208506703 @ 2299d65 success |
-| W1 | Workspace: `prune_backups.py` report run (0 items); `dist/` (0.9.2, 0.9.3), `build/`, egg-info are git-ignored build output and stay until the owner agrees to the first cleanup | pending | owner's OK | cmd:prune_backups.py | report only: 0 items |
+| W1 | Workspace: `prune_backups.py` report (0 items); `dist/` (0.9.2, 0.9.3), `build/`, egg-info (git-ignored build output) removed after the owner agreed | complete | owner's OK | cmd:prune_backups.py; folders absent | removed 2026-12-03; cmd:assetforge verify --quick --json @ 82c4b38 exit=0 afterwards |
 
 ### Decisions
 
