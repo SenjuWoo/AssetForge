@@ -1,0 +1,38 @@
+# Decisions
+
+Policy choices that outlive one release. Newest first. Task-level decisions stay with their plan in
+`PLAN.md`.
+
+## 2026-12-03 - 0.11.0
+
+- **Python floor is 3.11.** 3.10 reached end of life in October 2026 and was never in CI; Pillow 13
+  needs 3.11. CI covers 3.11 through 3.15 on Windows and Linux.
+- **Exit codes are 0, 2, 3, 4, 5, 6 and nothing else.** `doctor` and `verify` failures are 5. An
+  unexpected error is 6 with one line, not a traceback (`ASSETFORGE_DEBUG=1` shows it).
+- **`--json` is a contract on every command.** Success: one JSON document on stdout, stderr empty.
+  A command that cannot do its job: one `{"error": {...}}` object on stdout plus the plain line on
+  stderr, same exit code. A report command that finds a problem prints its report (status FAIL) and
+  exits 5; the exit code is the first thing to read.
+- **One GPU lock for every generator.** Audio workers and comfy-forge backends (images, music, 3D)
+  queue on the same OS file lock, reentrant inside one process. AssetForge never starts two
+  generators in one invocation; the lock covers two invocations racing each other.
+- **A set provider variable is a decision.** `BLENDER_EXE` and its siblings are probed alone and
+  reported when wrong, never bypassed in favour of another install.
+- **Release bytes come from the tag.** `scripts/build_release.py` archives tracked files with
+  `git archive`, builds twice, and the release workflow publishes with checksums, a manifest, a
+  receipt and an attestation. `.gitattributes` fixes line endings so the machine does not matter.
+- **Node tools are pinned.** `node-tools/package-lock.json` holds exact versions with integrity
+  hashes; `Install.ps1 -WithNodeTools` runs `npm ci`. A pin moves by regenerating that lock and
+  running the suite, not because a newer tag exists.
+- **Release notes are the changelog entry.** There is no separate hand-kept release-notes file.
+
+## Earlier
+
+- **Core has no hard dependency.** Pillow is optional; image math uses Pillow only, no numpy (0.9.0).
+- **Providers are detected and called, never installed or modified** (0.1.0). A missing optional
+  provider is a WARNING with the variable that selects it, not a failure.
+- **Evidence tiers stay separate**: structural validation, official glTF validation, export
+  packaging, engine import. `WARNING` and `NOT_TESTED` are never reported as passed (0.1.0).
+- **Generation stays with comfy-forge.** AssetForge calls its scripts and may start its SwarmUI or
+  ComfyUI for one job; it does not own models or workflows (0.9.0).
+- **GIMP is driven through the plug-in's own protocol**, not an MCP client (0.9.2).

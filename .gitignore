@@ -13,3 +13,6 @@ dist/
 /INSTALLATION.json
 /.scratch*/
 *.log
+
+/release/
+node_modules/

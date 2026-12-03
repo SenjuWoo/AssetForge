@@ -90,7 +90,7 @@ Every audio recipe ends with the same step:
 
 `assetforge audio` edits a clip that already exists through FFmpeg. It needs no project, writes only the output
 you name, and prints one JSON object (codec, sample rate, channels, duration) for the result. The output type
-follows the extension: `.ogg`/`.opus` (Opus 96 kb/s), `.wav`, `.flac`, `.mp3`, `.m4a`.
+follows the extension: `.ogg` (Vorbis q6, what Godot and Minecraft read), `.opus` (Opus 96 kb/s), `.wav`, `.flac`, `.mp3`, `.m4a`.
 
 | Command | Does |
 |---|---|
@@ -108,7 +108,7 @@ Exit codes: 0 ok, 3 input missing, 4 FFmpeg missing, 6 FFmpeg failed or the requ
 - For soft, breathy or muffled delivery, Qwen3-TTS with a voice description and worded lines passed every transcript check where Dia produced drones. Write the sound as words ("mm, closer") rather than as a bare noise.
 - Make three sound-effect takes and keep the best CLAP score, then listen once.
 - Ask for what should be rare: "distant gulls, occasional" instead of a bare place name, which tends to fill the clip with its most typical sound.
-- Many short clips as Opus at 64-96 kb/s stay small enough to embed as base64.
+- Many short clips as Opus (`.opus`) at 64-96 kb/s stay small enough to embed as base64.
 
 ## Checks
 

@@ -1,0 +1,67 @@
+name: release
+
+# Pushing a tag v<VERSION> builds the archive from that tag, twice, and publishes it
+# with checksums, a manifest, a build receipt and a provenance attestation.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Tag matches VERSION and the changelog
+        run: |
+          test "v$(cat VERSION)" = "${GITHUB_REF_NAME}"
+          grep -q "^## $(cat VERSION)" CHANGELOG.md
+      - name: The tagged commit passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The ci workflow run for this exact commit: wait for it if it is still going, then require success.
+          run_id="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow ci --commit "${GITHUB_SHA}" --json databaseId --jq '.[0].databaseId')"
+          test -n "${run_id}" || { echo "no ci run for ${GITHUB_SHA}; push the commit to main first"; exit 1; }
+          gh run watch "${run_id}" --repo "${GITHUB_REPOSITORY}" --exit-status --interval 20 > /dev/null
+          test "$(gh run view "${run_id}" --repo "${GITHUB_REPOSITORY}" --json conclusion --jq .conclusion)" = "success"
+      - name: Build the archive twice
+        run: python scripts/build_release.py "${GITHUB_REF_NAME}" --out release
+      - name: Attest provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            release/AssetForge-*.zip
+            release/SHA256SUMS
+      - name: Release notes from the changelog
+        run: |
+          python - <<'EOF'
+          import pathlib, re
+          version = pathlib.Path("VERSION").read_text(encoding="utf-8").strip()
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(rf"^## {re.escape(version)}[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+          body = match.group(1).strip() if match else ""
+          body += ("\n\nVerify the download: `sha256sum -c SHA256SUMS` (or `Get-FileHash`), and "
+                   f"`gh attestation verify AssetForge-{version}.zip -R SenjuWoo/AssetForge`.\n")
+          pathlib.Path("release-notes.md").write_text(body, encoding="utf-8")
+          EOF
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --verify-tag \
+            --title "AssetForge $(cat VERSION)" --notes-file release-notes.md \
+            release/AssetForge-*.zip release/SHA256SUMS release/MANIFEST.json release/RECEIPT.json

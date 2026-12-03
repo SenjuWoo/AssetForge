@@ -6,7 +6,7 @@ Missing providers produce an actionable reason. Jobs that require one exit with 
 
 ## Detection order
 
-1. Explicit environment variable.
+1. Explicit environment variable. A set `BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE` or `GIMP_EXE` is a decision: only that file is probed, and a missing or wrong one makes the provider unavailable with the reason. It is never bypassed in favour of another install.
 2. Project configuration in `assetforge.json` under `integrations`.
 3. Standard install locations.
 4. Declared tool roots from `ASSETFORGE_ROOTS` and `~/.uabs/profile/TOOL-ROOTS.txt`, searched breadth-first with a small limit.
@@ -23,23 +23,20 @@ Missing providers produce an actionable reason. Jobs that require one exit with 
 - Kind: Node CLI.
 - Used for: conservative GLB optimization.
 - Detect: `gltf-transform` on `PATH`, or `.tools/node_modules/@gltf-transform/cli/bin/cli.js` in the project or AssetForge root.
-- Local developer setup:
+- Setup, pinned by `node-tools/package-lock.json` (exact versions with integrity hashes):
 
-```bash
-npm install --prefix .tools @gltf-transform/cli
+```text
+powershell -ExecutionPolicy Bypass -File Install.ps1 -WithNodeTools     # Windows: npm ci into .tools
+npm ci --prefix node-tools && ln -s node-tools .tools                  # Linux / macOS
 ```
 
-No runtime command installs it. The optimizer runs with simplification, compression, flattening, joining, instancing, palette merging and solid-texture pruning disabled, so hierarchy and textures are preserved.
+No recipe installs it. The optimizer runs with simplification, compression, flattening, joining, instancing, palette merging and solid-texture pruning disabled, so hierarchy and textures are preserved.
 
 ## Khronos glTF Validator
 
 - Kind: Node package plus the packaged `validate_glb.mjs` bridge.
 - Detect: `node` plus `.tools/node_modules/gltf-validator/index.js`.
-- Local developer setup:
-
-```bash
-npm install --prefix .tools gltf-validator
-```
+- Setup: the same `-WithNodeTools` / `npm ci` step as glTF-Transform; both come from one lock file.
 
 When absent, validation reports `GLB-014 NOT_TESTED`; when present, the official report is recorded alongside AssetForge's structural checks.
 

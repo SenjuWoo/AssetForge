@@ -101,14 +101,16 @@ class Asset:
             raise StoreError(f"artifact is missing: {value}")
         return target
 
-    def add_input(self, path: Path, kind: str = "file") -> dict:
+    def add_input(self, path: Path, kind: str = "file", save: bool = True) -> dict:
         path = Path(path).resolve()
         if not path.is_file():
             raise StoreError(f"input is not a file: {path}")
         inputs_dir = self.folder / "inputs"
         inputs_dir.mkdir(parents=True, exist_ok=True)
+        # Hash the source once; the copy is byte-identical, so its hash is the same.
+        digest = sha256_file(path)
         target = inputs_dir / path.name
-        if target.exists() and sha256_file(target) != sha256_file(path):
+        if target.exists() and sha256_file(target) != digest:
             target = inputs_dir / f"{path.stem}-{uuid.uuid4().hex[:6]}{path.suffix}"
         if not target.exists():
             shutil.copy2(path, target)
@@ -117,12 +119,14 @@ class Asset:
             "name": path.name,
             "kind": kind,
             "bytes": target.stat().st_size,
-            "sha256": sha256_file(target),
+            "sha256": digest,
         }
         self.manifest.setdefault("inputs", [])
         if not any(item.get("sha256") == record["sha256"] for item in self.manifest["inputs"]):
             self.manifest["inputs"].append(record)
-        self.save()
+        if save:
+            # A step that copies hundreds of files saves once at its end.
+            self.save()
         return record
 
     def add_artifact(self, path: Path, role: str, label: str | None = None, save: bool = True) -> dict:
@@ -177,7 +181,12 @@ class Project:
         self.file = self.root / PROJECT_FILE
         if not self.file.exists():
             raise StoreError(f"no {PROJECT_FILE} in {self.root}; run `assetforge init` first")
-        self.data = read_json(self.file)
+        try:
+            self.data = read_json(self.file)
+        except (OSError, ValueError) as exc:
+            raise StoreError(f"{self.file} is not a readable project file: {exc}") from exc
+        if not isinstance(self.data, dict):
+            raise StoreError(f"{self.file} is not a readable project file: not a JSON object")
         if self.data.get("schema") != PROJECT_SCHEMA:
             raise StoreError(f"unsupported project schema: {self.data.get('schema')}")
 
@@ -201,7 +210,6 @@ class Project:
             "name": name or root.name,
             "created": now_iso(),
             "integrations": {},
-            "default_profile": "generic",
         }
         write_json(file, data)
         (root / "assets").mkdir(exist_ok=True)
@@ -226,12 +234,19 @@ class Project:
     def create_asset(self, name: str, recipe: str | None = None, params: dict | None = None) -> Asset:
         stamp = now_iso().replace("-", "").replace(":", "").replace("+00:00", "Z")[:15]
         base = f"{slugify(name)}-{stamp}"
+        self.assets_dir.mkdir(parents=True, exist_ok=True)
+        # Claim the folder atomically: two processes creating an asset in the
+        # same second must never share one id, so mkdir decides, not a check.
         folder = self.asset_folder(base)
         counter = 2
-        while folder.exists():
-            folder = self.asset_folder(f"{base}-{counter}")
-            counter += 1
-        (folder / "inputs").mkdir(parents=True, exist_ok=True)
+        while True:
+            try:
+                folder.mkdir(exist_ok=False)
+                break
+            except FileExistsError:
+                folder = self.asset_folder(f"{base}-{counter}")
+                counter += 1
+        (folder / "inputs").mkdir(exist_ok=True)
         (folder / "outputs").mkdir(exist_ok=True)
         (folder / "previews").mkdir(exist_ok=True)
         manifest = {

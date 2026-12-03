@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 from . import audio, exporters, images, providers, sprites, texture
-from .adapters import CONVERTIBLE
+from .adapters import CONVERTIBLE, IMPORTER_CAVEATS
 from .glb import GlbError, inspect_glb, validate_glb
 from .util import human_bytes
 
@@ -126,12 +126,14 @@ def _probe_mesh(path: Path) -> dict:
         if item.is_file() and item != path and (item.stem == path.stem or item.suffix.lower() in IMAGE_SUFFIXES | {".mtl", ".bin"})
     )[:MAX_LISTED]
     facts = {"bytes": path.stat().st_size, "format": path.suffix.lower(), "beside_it": siblings}
-    recommend = [_step(
-        "mesh-convert",
-        f"{path.suffix.lower()} is read through Blender; convert to GLB first, then probe the GLB",
-        f"assetforge run mesh-convert --input {_quote(path)}",
-    )]
-    return {"facts": facts, "findings": [], "recommend": recommend}
+    reason = f"{path.suffix.lower()} is read through Blender; convert to GLB first, then probe the GLB"
+    findings = []
+    caveat = IMPORTER_CAVEATS.get(path.suffix.lower())
+    if caveat:
+        reason += f" (caveat: {caveat})"
+        findings.append({"status": "WARNING", "detail": caveat})
+    recommend = [_step("mesh-convert", reason, f"assetforge run mesh-convert --input {_quote(path)}")]
+    return {"facts": facts, "findings": findings, "recommend": recommend}
 
 
 def _probe_image(path: Path) -> dict:
@@ -265,7 +267,9 @@ def _probe_directory(path: Path) -> dict:
     for name in listed["glb"][:5]:
         recommend.append(_step("probe", "look at this GLB", f"assetforge probe {_quote(path / name)}"))
     for name in listed["mesh"][:5]:
-        recommend.append(_step("mesh-convert", "convert to GLB", f"assetforge run mesh-convert --input {_quote(path / name)}"))
+        caveat = IMPORTER_CAVEATS.get(Path(name).suffix.lower())
+        recommend.append(_step("mesh-convert", "convert to GLB" + (f" (caveat: {caveat})" if caveat else ""),
+                               f"assetforge run mesh-convert --input {_quote(path / name)}"))
     if len(channels) == 3:
         args = " ".join(f"--input {key}={_quote(Path(value))}" for key, value in sorted(channels.items()))
         recommend.append(_step("texture-pack", "an occlusion, a roughness and a metallic map are all present",

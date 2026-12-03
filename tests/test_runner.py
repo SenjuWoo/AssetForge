@@ -27,7 +27,8 @@ class RunnerFailureTests(unittest.TestCase):
         bad = Path(self.tmp.name) / "bad.glb"
         bad.write_bytes(b"not a glb at all")
         recipe = recipes.get("glb-inspect", self.project)
-        with self.assertRaises(GlbError):
+        # An unreadable GLB is a validation result (exit 5), recorded as GLB-001.
+        with self.assertRaises(runner.ValidationFailed):
             runner.execute(self.project, recipe, {"mesh": bad}, {})
         job = Job.latest(self.project)
         self.assertEqual(job.data["status"], "FAILED")

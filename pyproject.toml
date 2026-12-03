@@ -1,16 +1,21 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "assetforge"
-version = "0.10.0"
+version = "0.11.0"
 description = "Standalone asset production, validation and export toolkit for AI-assisted game work"
 readme = "README.md"
-requires-python = ">=3.10"
-license = {text = "MIT"}
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{name = "SenjuWoo"}]
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/SenjuWoo/AssetForge"
+Changelog = "https://github.com/SenjuWoo/AssetForge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 images = ["Pillow>=10.3"]

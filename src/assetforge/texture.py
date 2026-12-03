@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from .images import ImageError, flat_pixels, inspect_image, open_image, save_image
+from .images import ImageError, flat_pixels, has_alpha, inspect_image, open_image, save_image
 from .util import write_json
 
 # Seam ratio: how much the wrap-around edge differs from one pixel to the
@@ -240,8 +240,7 @@ def tile_preview(source: Path, target: Path, repeat: int = 2, max_side: int = 10
     return inspect_image(Path(target))
 
 
-def _has_alpha(image) -> bool:
-    return image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info)
+_has_alpha = has_alpha  # one shared test, in images.py
 
 
 def _edge_pad(image):

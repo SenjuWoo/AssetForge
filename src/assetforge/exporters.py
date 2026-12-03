@@ -21,6 +21,11 @@ class ExportError(RuntimeError):
     pass
 
 
+class ExportBlocked(ExportError):
+    """Export refused because validation or a budget failed (exit 5); any
+    other ExportError is a usage problem (exit 2)."""
+
+
 def profile_dir() -> Path:
     return Path(__file__).resolve().parent / "data" / "profiles"
 
@@ -187,13 +192,67 @@ def _presentation_check(asset: Asset, item: dict) -> dict:
     return {"id": "PAGE-001", "status": "PASS", "detail": f"single offline page, {path.stat().st_size} bytes; rendering not reviewed"}
 
 
-def validate_asset(project: Project, asset: Asset) -> dict:
+def _is_primary_or_made(asset: Asset, item: dict) -> bool:
+    """A mesh validate judges: the declared primary mesh, or any mesh a step
+    made. A copied `source` input that a later step repaired or replaced is
+    evidence of what went in, not a deliverable."""
+    if item.get("label") != "source":
+        return True
+    declared = (asset.manifest.get("primary") or {}).get("mesh")
+    # Without a declared primary, export falls back to the source label, so
+    # every mesh is judged as before.
+    return declared is None or declared == item.get("path")
+
+
+def _fingerprint(asset: Asset) -> dict:
+    """What a validation record was computed from: the AssetForge version,
+    the asset status and every artifact's path and recorded hash."""
+    from . import __version__
+
+    return {
+        "version": __version__,
+        "status": asset.manifest.get("status"),
+        "artifacts": sorted([str(item.get("path")), str(item.get("sha256"))] for item in asset.manifest.get("artifacts", [])),
+    }
+
+
+def _reusable(asset: Asset) -> dict | None:
+    """The saved outputs/validation.json, when nothing it judged has changed:
+    same version, same status, same artifacts, and each file on disk still
+    has the hash the manifest records. Otherwise None (validate again)."""
+    try:
+        report = read_json(asset.path("outputs", "validation.json"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(report, dict) or report.get("fingerprint") != _fingerprint(asset):
+        return None
+    for item in asset.manifest.get("artifacts", []):
+        try:
+            if sha256_file(asset.resolve_artifact(item["path"])) != item.get("sha256"):
+                return None
+        except (StoreError, OSError, KeyError):
+            return None
+    return report
+
+
+def validate_asset(project: Project, asset: Asset, persist: bool = True) -> dict:
+    """Recompute every structural check of an asset. With persist=False
+    (export --dry-run) nothing is written: no validation.json, no manifest."""
     checks: list[dict] = []
-    meshes = [item for item in asset.manifest.get("artifacts", []) if item.get("role") == "mesh" or item.get("path", "").lower().endswith(".glb")]
+    status = asset.manifest.get("status")
+    if status is not None and status != "COMPLETE":
+        checks.append({
+            "artifact": None,
+            "id": "ASSET-003",
+            "status": "FAIL",
+            "detail": f"the asset is {status}: the run that made it did not finish; see `assetforge status` for its job",
+        })
+    all_meshes = [item for item in asset.manifest.get("artifacts", []) if item.get("role") == "mesh" or item.get("path", "").lower().endswith(".glb")]
+    meshes = [item for item in all_meshes if _is_primary_or_made(asset, item)]
     image_items = _image_artifacts(asset)
     presentation = [item for item in asset.manifest.get("artifacts", []) if item.get("role") in ("page", "video")]
     sounds = _audio_artifacts(asset)
-    if not meshes and not image_items and not presentation and not sounds:
+    if not all_meshes and not image_items and not presentation and not sounds:
         checks.append({
             "artifact": None,
             "id": "ASSET-001",
@@ -203,6 +262,11 @@ def validate_asset(project: Project, asset: Asset) -> dict:
     checks.extend(_audio_validation(asset, sounds))
     for item in presentation:
         checks.append({"artifact": item["path"], **_presentation_check(asset, item)})
+    for item in all_meshes:
+        if item in meshes:
+            continue
+        checks.append({"artifact": item.get("path"), "id": "ASSET-004", "status": "NOT_TESTED",
+                       "detail": "the copied source mesh is not judged; the mesh the recipe made from it is"})
     for item in meshes:
         try:
             path = asset.resolve_artifact(item["path"])
@@ -238,9 +302,11 @@ def validate_asset(project: Project, asset: Asset) -> dict:
         summary[item["status"]] += 1
     overall = "FAIL" if summary["FAIL"] else ("WARNING" if summary["WARNING"] else "PASS")
     report = {"schema": 1, "asset": asset.id, "created": now_iso(), "checks": checks, "summary": summary, "status": overall}
-    path = asset.path("outputs", "validation.json")
-    write_json(path, report)
-    asset.set_validation(checks)
+    if persist:
+        # set_validation first: the fingerprint must describe the manifest as saved.
+        asset.set_validation(checks)
+        report["fingerprint"] = _fingerprint(asset)
+        write_json(asset.path("outputs", "validation.json"), report)
     return report
 
 
@@ -258,11 +324,13 @@ def _budget(checks: list[dict], name: str, value, limit, unit: str = "") -> None
 
 def export(project: Project, asset: Asset, target: str, dry_run: bool = False, namespace: str = "") -> dict:
     profile = load_profile(target)
-    validation = validate_asset(project, asset)
+    # Reuse the saved validation when nothing it judged changed; a full
+    # validation can run the node validator per mesh and decode every sound.
+    validation = _reusable(asset) or validate_asset(project, asset, persist=not dry_run)
     if validation["status"] == "FAIL":
         failed = [item for item in validation["checks"] if item["status"] == "FAIL"]
-        detail = "; ".join(item["detail"] for item in failed[:3])
-        raise ExportError(f"export blocked by validation: {detail}")
+        detail = "; ".join(f"{item['id']}: {item['detail']}" for item in failed[:3])
+        raise ExportBlocked(f"export blocked by validation: {detail}")
 
     mesh_items = [item for item in asset.manifest.get("artifacts", []) if item.get("role") == "mesh" or item.get("path", "").lower().endswith(".glb")]
     image_items = _image_artifacts(asset)
@@ -369,7 +437,7 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
     if dry_run:
         return plan
     if overall == "FAIL":
-        raise ExportError("export blocked by a failed budget check: " + "; ".join(item["detail"] for item in checks if item["status"] == "FAIL"))
+        raise ExportBlocked("export blocked by a failed budget check: " + "; ".join(item["detail"] for item in checks if item["status"] == "FAIL"))
 
     # Resolve everything before touching the folder: two artifacts with one
     # file name would overwrite each other in the package.
@@ -452,6 +520,21 @@ def _export_audio(project: Project, asset: Asset, profile: dict, validation: dic
                        "detail": f".{fmt}" + ("" if fmt in allowed else f" is not accepted; {profile['title']} takes {', '.join('.' + f for f in allowed)} (re-run with --set format={allowed[0]})")})
         info = audio.probe(ffprobe, path) if ffprobe else {}
         lengths[path.name] = info.get("seconds") or 0.0
+        codec_rule = (rules.get("codecs") or {}).get(fmt)
+        if codec_rule:
+            # Godot and Minecraft read Ogg Vorbis only; an Ogg holding Opus
+            # passes a suffix check and then plays nothing in the game.
+            if not ffprobe:
+                checks.append({"artifact": path.name, "id": "AUDIO-CODEC", "status": "NOT_TESTED",
+                               "detail": f"ffprobe is not available to read the codec; {profile['title']} needs .{fmt} as {codec_rule}"})
+            elif not info.get("codec"):
+                checks.append({"artifact": path.name, "id": "AUDIO-CODEC", "status": "NOT_TESTED",
+                               "detail": f"ffprobe could not read the codec: {info.get('error') or 'no audio stream'}"})
+            else:
+                good = info["codec"] == codec_rule
+                checks.append({"artifact": path.name, "id": "AUDIO-CODEC", "status": "PASS" if good else "FAIL",
+                               "detail": f".{fmt} holds {info['codec']}" + ("" if good else
+                                         f"; {profile['title']} plays .{fmt} only as {codec_rule} (re-run audio-process with --set format={fmt})")})
         if rules.get("max_seconds"):
             seconds = info.get("seconds")
             checks.append({"artifact": path.name, "id": "BUDGET-AUDIO_SECONDS", "status": "NOT_TESTED" if seconds is None else "PASS" if seconds <= rules["max_seconds"] else "FAIL",
@@ -487,7 +570,7 @@ def _export_audio(project: Project, asset: Asset, profile: dict, validation: dic
     if dry_run:
         return plan
     if overall == "FAIL":
-        raise ExportError("export blocked: " + "; ".join(item["detail"] for item in checks if item["status"] == "FAIL"))
+        raise ExportBlocked("export blocked: " + "; ".join(item["detail"] for item in checks if item["status"] == "FAIL"))
     out_dir = asset.path("exports", profile["id"])
     if out_dir.exists():
         shutil.rmtree(out_dir)

@@ -6,6 +6,7 @@ Recipes are declarative JSON. They may only name step kinds implemented in
 
 from __future__ import annotations
 
+import difflib
 import re
 from pathlib import Path
 
@@ -104,27 +105,57 @@ def _validate(recipe: dict, source: str) -> dict:
     return recipe
 
 
-def load_all(project=None) -> dict[str, dict]:
-    recipes: dict[str, dict] = {}
-    folders = [builtin_dir()]
-    if project is not None:
-        folders.append(project.root / "recipes")
-    for folder in folders:
-        if not folder.exists():
-            continue
-        for path in sorted(folder.glob("*.json")):
-            try:
-                recipe = _validate(read_json(path), str(path))
-            except (OSError, ValueError) as exc:
+def _load_folder(folder: Path, recipes: dict, broken: list | None) -> None:
+    """Load every recipe in one folder. With `broken` given, a file that does
+    not load is recorded there and skipped instead of stopping the rest."""
+    if not folder.exists():
+        return
+    for path in sorted(folder.glob("*.json")):
+        try:
+            recipe = _validate(read_json(path), str(path))
+        except (OSError, ValueError) as exc:
+            if broken is None:
                 raise RecipeError(str(exc)) from exc
-            recipes[recipe["id"]] = recipe
+            broken.append({"file": str(path), "stem": path.stem, "error": str(exc)})
+            continue
+        recipes[recipe["id"]] = recipe
+
+
+def load_all(project=None, broken: list | None = None) -> dict[str, dict]:
+    """Built-in recipes, then the project's own (which override by id).
+
+    A broken built-in recipe is a packaging defect and raises. A broken
+    project recipe is skipped so it cannot block every other recipe; it is
+    appended to `broken` when the caller passes a list, and `get` still
+    raises when that very recipe is asked for."""
+    recipes: dict[str, dict] = {}
+    _load_folder(builtin_dir(), recipes, None)
+    if project is not None:
+        _load_folder(project.root / "recipes", recipes, broken if broken is not None else [])
     return dict(sorted(recipes.items()))
 
 
+def problems(project=None) -> list[dict]:
+    """Project recipe files that do not load: [{file, stem, error}]."""
+    broken: list[dict] = []
+    load_all(project, broken)
+    return broken
+
+
+def suggest(word: str, choices) -> str:
+    """'; did you mean X?' for a near miss, else an empty string."""
+    close = difflib.get_close_matches(str(word), [str(item) for item in choices], n=1, cutoff=0.6)
+    return f"; did you mean {close[0]!r}?" if close else ""
+
+
 def get(recipe_id: str, project=None) -> dict:
-    recipes = load_all(project)
+    broken: list[dict] = []
+    recipes = load_all(project, broken)
     if recipe_id not in recipes:
-        raise RecipeError(f"unknown recipe {recipe_id!r}; available: {', '.join(recipes) or 'none'}")
+        for item in broken:
+            if item["stem"] == recipe_id:
+                raise RecipeError(f"recipe {recipe_id!r} does not load ({item['file']}): {item['error']}")
+        raise RecipeError(f"unknown recipe {recipe_id!r}{suggest(recipe_id, recipes)}; available: {', '.join(recipes) or 'none'}")
     return recipes[recipe_id]
 
 
@@ -160,7 +191,9 @@ def resolve_params(recipe: dict, overrides: dict[str, str] | None = None) -> dic
     for name, raw in (overrides or {}).items():
         spec = recipe.get("params", {}).get(name)
         if spec is None:
-            raise RecipeError(f"recipe {recipe['id']} has no parameter {name!r}")
+            names = sorted(recipe.get("params", {}))
+            raise RecipeError(f"recipe {recipe['id']} has no parameter {name!r}{suggest(name, names)}; "
+                              f"its parameters: {', '.join(names) or 'none'}")
         params[name] = parse_value(name, raw, spec)
     for name, spec in recipe.get("params", {}).items():
         if spec.get("required") and params.get(name) in (None, ""):

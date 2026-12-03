@@ -113,16 +113,24 @@ def find_owner(name: str, project=None, defaults: tuple[Path, ...] = (), env: st
 def _version_file(root: Path) -> str | None:
     path = root / "VERSION"
     if path.exists():
+        # Tolerant: an empty file, a UTF-16 file (PowerShell 5.1 `>`) or a BOM
+        # must not take detection down; an unreadable version is None.
         try:
-            return path.read_text(encoding="utf-8").strip().splitlines()[0]
+            raw = path.read_bytes()[:4096]
         except OSError:
             return None
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = raw.decode("utf-16", errors="replace")
+        else:
+            text = raw.decode("utf-8-sig", errors="replace")
+        line = first_line(text.replace("\x00", ""))
+        return line or None
     # Skill owners such as img2threejs carry the release in SKILL.md frontmatter.
     skill = root / "SKILL.md"
     if skill.is_file():
         try:
-            head = skill.read_text(encoding="utf-8-sig")[:2000]
-        except OSError:
+            head = skill.read_text(encoding="utf-8-sig", errors="replace")[:2000]
+        except (OSError, ValueError):
             return None
         if head.startswith("---"):
             match = re.search(r"^version:\s*[\"']?([^\"'\s]+)", head.split("\n---", 1)[0], re.M)
@@ -312,30 +320,14 @@ def _program_candidates(env_names, names, patterns=(), extra=()) -> list[Path]:
     return found
 
 
-def _probe_version(candidates, args, pattern):
-    """(path, version) of the first candidate whose own output names a version."""
-    for candidate in candidates:
-        if not candidate.is_file():
-            continue
-        result = run([candidate, *args], timeout=25)
-        match = re.search(pattern, f"{result.get('stdout', '')}\n{result.get('stderr', '')}")
-        if match:
-            return candidate, match.group(1)
-    return None, None
-
-
 def _gimp_version(path: Path) -> str | None:
     """GIMP's version, read from its console build when one sits beside it.
 
     `gimp.exe --version` prints the same string but flashes a GUI process on
     Windows; `gimp-console-<version>.exe` is the same binary without a window.
     """
-    console = path.with_name(
-        path.name.replace("gimp-3.2", "gimp-console-3.2")
-        .replace("gimp-3.", "gimp-console-3.")
-        .replace("gimp.exe", "gimp-console.exe")
-    )
-    for probe in (console, path):
+    console = gimp.console_exe(path)
+    for probe in dict.fromkeys(item for item in (console, Path(path)) if item is not None):
         if not probe.is_file():
             continue
         result = run([probe, "--version"], timeout=25)
@@ -452,7 +444,9 @@ _SNAPSHOT: contextvars.ContextVar = contextvars.ContextVar("assetforge_providers
 def snapshot():
     """Detect providers once for everything inside the block (one CLI command
     or one recipe run) instead of re-probing every tool on each lookup.
-    Detection runs about a dozen subprocesses; nested blocks share the outer one."""
+    Inside the block every provider is detected at most once: `get(id)` runs
+    only that provider's detector, `detect()` runs the rest, and both return
+    the same facts. Nested blocks share the outer one."""
     if _SNAPSHOT.get() is not None:
         yield
         return
@@ -463,23 +457,90 @@ def snapshot():
         _SNAPSHOT.reset(token)
 
 
-def detect(project=None) -> list[dict]:
+def _cache_entry(project) -> dict | None:
     cache = _SNAPSHOT.get()
     if cache is None:
-        return _detect(project)
+        return None
     key = str(project.root) if project is not None else ""
-    if key not in cache:
-        cache[key] = _detect(project)
-    return copy.deepcopy(cache[key])
+    return cache.setdefault(key, {"parts": {}, "full": None})
 
 
-def _detect(project=None) -> list[dict]:
-    home = Path.home()
-    local = Path(os.environ.get("LOCALAPPDATA", ""))
-    providers = []
+def preset(project, items: list[dict]) -> bool:
+    """Inside a `snapshot()` block, answer every provider lookup for `project`
+    from `items` instead of probing. `verify --quick` uses it so its temporary
+    project starts no tool. Returns False outside a snapshot (nothing is set)."""
+    entry = _cache_entry(project)
+    if entry is None:
+        return False
+    entry["full"] = copy.deepcopy(items)
+    return True
 
+
+def detect(project=None) -> list[dict]:
+    entry = _cache_entry(project)
+    if entry is None:
+        return _detect(project)
+    if entry["full"] is None:
+        entry["full"] = _detect(project)
+    return copy.deepcopy(entry["full"])
+
+
+class _Context:
+    """What several detectors share, computed once per sweep without running
+    anything: the home folders and the node on PATH."""
+
+    def __init__(self, project):
+        self.project = project
+        self.home = Path.home()
+        self.local = Path(os.environ.get("LOCALAPPDATA", ""))
+        self.node = shutil.which("node")
+
+
+def _said(result: dict, output: str) -> str:
+    """The first thing a failing probe printed, or why it did not run."""
+    code = result.get("returncode")
+    return (result.get("error") or first_line(output) or f"exit code {code}")[:200]
+
+
+def _probe_program(candidates, args, pattern, variable: str | None, label: str):
+    """(path, version, reason) for a command-line program.
+
+    When `variable` is set it is a decision: only that file is probed, and a
+    missing or wrong file is reported with what it printed, never replaced by
+    another install. Otherwise the first candidate whose own output names a
+    version wins; a candidate that exists but fails its probe (a missing DLL,
+    a timeout) is kept as the reason when nothing else works."""
+    explicit = _env_path(variable) if variable else None
+    if explicit is not None:
+        if not explicit.is_file():
+            return None, None, f"{variable} points at {explicit}: no such file"
+        if _is_profile_wrapper(explicit):
+            return None, None, f"{variable} points at {explicit}: a Hermes profile launcher, not {label}"
+        candidates = [explicit]
+    failure = ""
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        result = run([candidate, *args], timeout=25)
+        output = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
+        match = re.search(pattern, output)
+        if match:
+            return candidate, match.group(1), ""
+        if explicit is not None:
+            return None, None, f"{variable} points at {candidate}: {_said(result, output)}"
+        failure = failure or f"{candidate} was found but did not report a {label} version: {_said(result, output)}"
+    return None, None, failure
+
+
+def _probe_version(candidates, args, pattern):
+    """(path, version) of the first candidate whose own output names a version."""
+    path, version, _ = _probe_program(candidates, args, pattern, None, "program")
+    return path, version
+
+
+def _detect_pillow(ctx: _Context) -> list[dict]:
     pillow = _pillow_version()
-    providers.append({
+    return [{
         "id": "pillow",
         "title": "Pillow image processing",
         "kind": "python",
@@ -488,27 +549,36 @@ def _detect(project=None) -> list[dict]:
         "path": None,
         "reason": "" if pillow else "Pillow is not installed for this Python",
         "capabilities": ["image.inspect", "image.resize", "image.convert", "image.thumbnail", "image.compare"],
-    })
+    }]
 
-    node = shutil.which("node")
+
+def _detect_node(ctx: _Context) -> list[dict]:
+    node = ctx.node
     node_version = None
+    reason = "Node.js is not on PATH"
     if node:
         result = run([node, "--version"], timeout=15)
-        if result["returncode"] == 0:
+        output = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
+        if result["returncode"] == 0 and first_line(result["stdout"]):
             node_version = first_line(result["stdout"])
-    providers.append({
+            reason = ""
+        else:
+            reason = f"node at {node} did not run: {_said(result, output)}"
+    return [{
         "id": "node",
         "title": "Node.js runtime",
         "kind": "runtime",
-        "available": bool(node),
+        "available": node_version is not None,
         "version": node_version,
         "path": node,
-        "reason": "" if node else "Node.js is not on PATH",
+        "reason": reason,
         "capabilities": ["gltf-transform", "mcp"],
-    })
+    }]
 
-    gtf, gtf_version, gtf_path = _gltf_transform(project)
-    providers.append({
+
+def _detect_gltf_transform(ctx: _Context) -> list[dict]:
+    gtf, gtf_version, gtf_path = _gltf_transform(ctx.project)
+    return [{
         "id": "gltf-transform",
         "title": "glTF-Transform CLI",
         "kind": "cli",
@@ -518,35 +588,62 @@ def _detect(project=None) -> list[dict]:
         "command": gtf,
         "reason": "" if gtf else "gltf-transform is not installed on PATH or in .tools",
         "capabilities": ["glb.optimize"],
-    })
+    }]
 
-    validator = _official_validator(project)
-    providers.append({
+
+def _validator_version(validator: dict | None) -> str | None:
+    """The validator package states its own version; no Node start needed."""
+    if not validator:
+        return None
+    try:
+        value = read_json(Path(validator["module"]).parent / "package.json").get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return str(value) if value else None
+
+
+def _detect_gltf_validator(ctx: _Context) -> list[dict]:
+    validator = _official_validator(ctx.project)
+    return [{
         "id": "gltf-validator",
         "title": "Khronos glTF Validator",
         "kind": "cli",
         "available": validator is not None,
-        "version": None,
+        "version": _validator_version(validator),
         "path": validator["wrapper"] if validator else None,
         "details": validator or {},
         "reason": "" if validator else "official validator package is not installed in .tools",
         "capabilities": ["glb.validate.official"],
-    })
+    }]
 
-    candidates = blender_candidates(project)
 
+def _detect_blender(ctx: _Context) -> list[dict]:
     blender_path = None
     blender_version = None
     blender_reason = "Blender was not found (looked at " + BLENDER_SEARCHED + "); set BLENDER_EXE to blender.exe"
-    for candidate in candidates:
-        if not candidate.is_file():
-            continue
-        version, reason = _blender_version(candidate)
-        if version:
-            blender_path, blender_version = candidate, version
-            break
-        blender_reason = reason
-    providers.append({
+    explicit = _env_path("BLENDER_EXE")
+    if explicit is not None:
+        # A set variable is a decision: probe that file only, report it if wrong.
+        if not explicit.is_file():
+            blender_reason = f"BLENDER_EXE points at {explicit}: no such file"
+        elif _is_profile_wrapper(explicit):
+            blender_reason = f"BLENDER_EXE points at {explicit}: a Hermes profile launcher, not Blender"
+        else:
+            version, reason = _blender_version(explicit)
+            if version:
+                blender_path, blender_version = explicit, version
+            else:
+                blender_reason = f"BLENDER_EXE points at {explicit}: {reason}"
+    else:
+        for candidate in blender_candidates(ctx.project):
+            if not candidate.is_file():
+                continue
+            version, reason = _blender_version(candidate)
+            if version:
+                blender_path, blender_version = candidate, version
+                break
+            blender_reason = f"Blender was found at {candidate} but did not report its version: {reason}"
+    return [{
         "id": "blender",
         "title": "Blender (background)",
         "kind": "application",
@@ -555,10 +652,15 @@ def _detect(project=None) -> list[dict]:
         "path": str(blender_path) if blender_path else None,
         "reason": "" if blender_path else blender_reason,
         "capabilities": ["blender.export_glb", "blender.headless"],
-    })
+    }]
 
-    providers.append(blenderskills.describe(project))
 
+def _detect_blender_skills(ctx: _Context) -> list[dict]:
+    return [blenderskills.describe(ctx.project)]
+
+
+def _detect_comfy(ctx: _Context) -> list[dict]:
+    project, home, local = ctx.project, ctx.home, ctx.local
     # comfy-kit was renamed comfy-forge (its 0.6.0). The old variable and
     # project key still select it; COMFY_FORGE_ROOT wins when both are set.
     comfy_env = "COMFY_FORGE_ROOT" if os.environ.get("COMFY_FORGE_ROOT") else "COMFY_KIT_ROOT"
@@ -577,12 +679,12 @@ def _detect(project=None) -> list[dict]:
     if comfy:
         try:
             presets = len(read_json(comfy / "presets" / "presets.json"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             presets = 0
     state = _comfy_state() if comfy else {}
     music = bool(comfy and (comfy / "TOOLS" / "music.py").is_file())
     model3d = bool(comfy and (comfy / "TOOLS" / "model3d.py").is_file())
-    providers.append({
+    return [{
         "id": "comfy-forge",
         "title": "comfy-forge (ComfyUI images, music and image to 3D)",
         "kind": "owner",
@@ -598,12 +700,15 @@ def _detect(project=None) -> list[dict]:
                "audio-music renders ACE-Step 1.5 songs and comfy-3d builds a model from a picture through its ComfyUI"
                + ("" if music or not comfy else " (this comfy-forge has no TOOLS/music.py; update it to 0.8.0 or later)")
                + ("" if model3d or not comfy else " (this comfy-forge has no TOOLS/model3d.py; comfy-3d needs 0.11.0 or later)"),
-    })
+    }]
 
-    img2_homes = _img2threejs_homes(home)
+
+def _detect_img2threejs(ctx: _Context) -> list[dict]:
+    project = ctx.project
+    img2_homes = _img2threejs_homes(ctx.home)
     img2 = find_owner("img2threejs", project, defaults=_newest_first(img2_homes, "img2threejs"), env="IMG2THREEJS_ROOT")
     img2_pointers = _skill_pointers(img2_homes, "img2threejs")
-    providers.append({
+    return [{
         "id": "img2threejs",
         "title": "img2threejs skill",
         "kind": "skill",
@@ -619,58 +724,90 @@ def _detect(project=None) -> list[dict]:
         "details": {"pointers": img2_pointers},
         "use": "img2threejs-probe reads a reference image; img2threejs-codegen turns an ObjectSculptSpec into a Three.js factory",
         "notice": _pointer_note(img2_pointers, _version_file(img2) if img2 else None),
-    })
+    }]
 
-    godot_path, godot_version = _probe_version(godot_candidates(project), ["--version"], r"(\d+\.\d+(?:\.\d+)?)")
-    providers.append({
+
+# Godot's own `--version` line: major.minor[.patch].status[.build...], such as
+# 4.7.2.stable.official.ed1daf0bf, 4.3.stable.mono.official or 4.4.dev3.custom_build.
+# Another program's version number (Blender 5.3.0) does not have that shape.
+GODOT_VERSION = r"(?m)^\s*(4\.\d+(?:\.\d+)?)\.(?:stable|dev|alpha|beta|rc)\d*\b"
+
+
+def _detect_godot(ctx: _Context) -> list[dict]:
+    godot_path, godot_version, failure = _probe_program(
+        godot_candidates(ctx.project), ["--version"], GODOT_VERSION, "GODOT_EXE", "Godot 4")
+    return [{
         "id": "godot",
         "title": "Godot 4 (headless)",
         "kind": "application",
         "available": godot_path is not None,
         "version": godot_version,
         "path": str(godot_path) if godot_path else None,
-        "reason": "" if godot_path else ("Godot 4 was not found (looked at GODOT_EXE, GODOT, PATH, the winget package folder, "
-                                         "the Godot install folders, Steam and the declared tool roots); set GODOT_EXE"),
+        "reason": "" if godot_path else (failure or (
+            "Godot 4 was not found (looked at GODOT_EXE, GODOT, PATH, the winget package folder, "
+            "the Godot install folders, Steam and the declared tool roots); set GODOT_EXE")),
         "capabilities": ["godot.import_check", "godot.headless"],
         "use": "engine-check: import a GLB into a throwaway Godot project and load it",
-    })
+    }]
 
+
+GIMP_SEARCHED = ("GIMP 3 was not found (looked at GIMP_EXE, PATH, %LOCALAPPDATA%\\Programs\\GIMP 3 "
+                 "and %ProgramFiles%\\GIMP 3); install GIMP 3.2 or set GIMP_EXE")
+
+
+def _detect_gimp(ctx: _Context) -> list[dict]:
     # GIMP 3 through the gimp-mcp plug-in. The plug-in runs inside GIMP and
     # listens on a local port; a closed GIMP is a start-it message, not a
     # missing install, so availability is the program plus the plug-in file.
-    gimp_candidates = _program_candidates(
-        ("GIMP_EXE",), ("gimp-3.2.exe", "gimp-3.exe", "gimp.exe"),
-        (r"%LOCALAPPDATA%\Programs\GIMP 3\bin\gimp-3.2.exe",
-         r"%LOCALAPPDATA%\Programs\GIMP 3\bin\gimp-3.exe",
-         r"%ProgramFiles%\GIMP 3\bin\gimp-3.2.exe",
-         r"%ProgramFiles%\GIMP 3\bin\gimp-3.exe",
-         r"%ProgramFiles%\GIMP 3\GIMP 3\bin\gimp-3.2.exe"),
-    )
+    explicit = _env_path("GIMP_EXE")
     gimp_exe = None
     gimp_version = None
     gimp_reason = ""
-    for candidate in gimp_candidates:
-        if not candidate.is_file():
-            continue
-        version = _gimp_version(candidate)
-        if version and _gimp_supported(version):
-            gimp_exe, gimp_version = candidate, version
-            break
-        if version:
-            gimp_reason = f"GIMP {version} was found at {candidate}; gimp-mcp needs GIMP 3.2 or newer"
+    if explicit is not None:
+        # A set variable is a decision: that file only, reported when wrong.
+        if not explicit.is_file():
+            gimp_reason = f"GIMP_EXE points at {explicit}: no such file"
+        else:
+            version = _gimp_version(explicit)
+            if version and _gimp_supported(version):
+                gimp_exe, gimp_version = explicit, version
+            elif version:
+                gimp_reason = f"GIMP_EXE points at {explicit}: GIMP {version}; gimp-mcp needs GIMP 3.2 or newer"
+            else:
+                gimp_reason = f"GIMP_EXE points at {explicit}: it did not report a GIMP version"
+    else:
+        gimp_candidates = _program_candidates(
+            (), ("gimp-3.2.exe", "gimp-3.exe", "gimp.exe"),
+            (r"%LOCALAPPDATA%\Programs\GIMP 3\bin\gimp-3.2.exe",
+             r"%LOCALAPPDATA%\Programs\GIMP 3\bin\gimp-3.exe",
+             r"%ProgramFiles%\GIMP 3\bin\gimp-3.2.exe",
+             r"%ProgramFiles%\GIMP 3\bin\gimp-3.exe",
+             r"%ProgramFiles%\GIMP 3\GIMP 3\bin\gimp-3.2.exe"),
+        )
+        for candidate in gimp_candidates:
+            if not candidate.is_file():
+                continue
+            version = _gimp_version(candidate)
+            if version and _gimp_supported(version):
+                gimp_exe, gimp_version = candidate, version
+                break
+            if version:
+                gimp_reason = f"GIMP {version} was found at {candidate}; gimp-mcp needs GIMP 3.2 or newer"
+            elif not gimp_reason:
+                gimp_reason = f"GIMP was found at {candidate} but did not report its version"
     gimp_folder = gimp.config_dir()
     gimp_plugin = gimp.plugin_installed(gimp_folder)
     gimp_port = gimp.configured_port(gimp_folder)
-    gimp_live = gimp.server_running(gimp_port) if (gimp_exe and gimp_plugin) else False
+    # A listening localhost port answers in milliseconds; a closed one would
+    # cost Windows two seconds of retries to refuse, so the probe is short.
+    gimp_live = gimp.server_running(gimp_port, timeout=0.1) if (gimp_exe and gimp_plugin) else False
     if not gimp_exe:
-        gimp_reason = gimp_reason or (
-            "GIMP 3 was not found (looked at GIMP_EXE, PATH, %LOCALAPPDATA%\\Programs\\GIMP 3 "
-            "and %ProgramFiles%\\GIMP 3); install GIMP 3.2 or set GIMP_EXE")
+        gimp_reason = gimp_reason or GIMP_SEARCHED
     elif not gimp_plugin:
         where = str(gimp_folder) if gimp_folder else "GIMP's per-user config folder"
         gimp_reason = (f"the gimp-mcp plug-in is not installed in {where}; run "
                        "`uvx gimp-mcp-plugin@latest install-plugin` and restart GIMP")
-    providers.append({
+    return [{
         "id": "gimp",
         "title": "GIMP 3 (gimp-mcp plug-in)",
         "kind": "application",
@@ -689,54 +826,144 @@ def _detect(project=None) -> list[dict]:
         "mcp": "assetforge gimp-mcp",
         "use": "gimp-cutout and gimp-text edit a raster through the gimp-mcp plug-in's local server; "
                "a closed GIMP is started headless (gimp-console) for the job and ended afterwards",
-    })
+    }]
 
-    ffmpeg_path, ffmpeg_version = _probe_version(
-        _program_candidates(("FFMPEG_EXE", "FFMPEG"), ("ffmpeg",),
+
+def _detect_ffmpeg(ctx: _Context) -> list[dict]:
+    ffmpeg_path, ffmpeg_version, failure = _probe_program(
+        _program_candidates(("FFMPEG",), ("ffmpeg",),
                             (r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe",
                              r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe",
-                             r"%ProgramFiles%\ffmpeg\bin\ffmpeg.exe")), ["-version"], r"ffmpeg version (\S+)")
-    providers.append({
+                             r"%ProgramFiles%\ffmpeg\bin\ffmpeg.exe")),
+        ["-version"], r"ffmpeg version (\S+)", "FFMPEG_EXE", "FFmpeg")
+    return [{
         "id": "ffmpeg",
         "title": "FFmpeg",
         "kind": "cli",
         "available": ffmpeg_path is not None,
         "version": ffmpeg_version,
         "path": str(ffmpeg_path) if ffmpeg_path else None,
-        "reason": "" if ffmpeg_path else "ffmpeg is not on PATH; set FFMPEG_EXE or install it",
+        "reason": "" if ffmpeg_path else (failure or "ffmpeg is not on PATH; set FFMPEG_EXE or install it"),
         "capabilities": ["media.convert", "media.frames_to_video", "audio.convert"],
         "use": "audio-* recipes trim, level and encode through it and measure loudness and true peak; teardown-film encodes its video through it; an agent also uses it for preview video from rendered frames",
-    })
+    }]
 
-    magick_path, magick_version = _probe_version(
-        _program_candidates(("MAGICK_EXE", "MAGICK"), ("magick",),
-                            (r"%ProgramFiles%\ImageMagick-*\magick.exe",)), ["-version"], r"ImageMagick (\d+\.\d+\.\d+(?:-\d+)?)")
-    providers.append({
+
+def _detect_imagemagick(ctx: _Context) -> list[dict]:
+    magick_path, magick_version, failure = _probe_program(
+        _program_candidates(("MAGICK",), ("magick",),
+                            (r"%ProgramFiles%\ImageMagick-*\magick.exe",)),
+        ["-version"], r"ImageMagick (\d+\.\d+\.\d+(?:-\d+)?)", "MAGICK_EXE", "ImageMagick")
+    return [{
         "id": "imagemagick",
         "title": "ImageMagick",
         "kind": "cli",
         "available": magick_path is not None,
         "version": magick_version,
         "path": str(magick_path) if magick_path else None,
-        "reason": "" if magick_path else "magick is not on PATH; set MAGICK_EXE or install it",
+        "reason": "" if magick_path else (failure or "magick is not on PATH; set MAGICK_EXE or install it"),
         "capabilities": ["image.convert.formats", "image.montage", "image.dds"],
         "use": "image-prep format=dds writes DXT1/DXT5 textures with mipmaps through it; an agent also uses it for EXR, contact sheets (`magick montage`) and one-line conversions",
-    })
+    }]
 
-    providers.append(_teardown(project, home, node))
 
+def _detect_teardown(ctx: _Context) -> list[dict]:
+    return [_teardown(ctx.project, ctx.home, ctx.node)]
+
+
+AUDIO_USES = {
+    "speech": "audio-voice: Qwen3-TTS designs a voice from a description and clones it for every line; Dia speaks nonverbals like (laughs) (gasps); Whisper checks each take's words",
+    "sfx": "audio-sfx: MOSS-SoundEffect v2 makes a sound from a text prompt; CLAP scores each take against the prompt",
+    "kokoro": "audio-voice engine=kokoro: fast preset voices, CPU-capable",
+}
+
+
+def _audio_ids() -> tuple[str, ...]:
     from . import audio  # audio imports util only; kept local to keep detect() import-light
 
-    uses = {
-        "speech": "audio-voice: Qwen3-TTS designs a voice from a description and clones it for every line; Dia speaks nonverbals like (laughs) (gasps); Whisper checks each take's words",
-        "sfx": "audio-sfx: MOSS-SoundEffect v2 makes a sound from a text prompt; CLAP scores each take against the prompt",
-        "kokoro": "audio-voice engine=kokoro: fast preset voices, CPU-capable",
-    }
+    return tuple(f"audio-{name}" for name in audio.RUNTIMES)
+
+
+def _detect_audio(ctx: _Context) -> list[dict]:
+    from . import audio
+
+    found = []
     for name in audio.RUNTIMES:
         state = audio.runtime_state(name)
-        state["use"] = uses[name]
-        providers.append(state)
+        state["use"] = AUDIO_USES.get(name, "")
+        found.append(state)
+    return found
 
+
+# Every provider, in the order `detect()` reports them. Each detector returns
+# its own entries and runs nothing another one needs, so `get(id)` runs only
+# its own and the full sweep runs them all at once.
+DETECTORS = (
+    (("pillow",), _detect_pillow),
+    (("node",), _detect_node),
+    (("gltf-transform",), _detect_gltf_transform),
+    (("gltf-validator",), _detect_gltf_validator),
+    (("blender",), _detect_blender),
+    (("blender-skills",), _detect_blender_skills),
+    (("comfy-forge",), _detect_comfy),
+    (("img2threejs",), _detect_img2threejs),
+    (("godot",), _detect_godot),
+    (("gimp",), _detect_gimp),
+    (("ffmpeg",), _detect_ffmpeg),
+    (("imagemagick",), _detect_imagemagick),
+    (("teardown",), _detect_teardown),
+    (_audio_ids, _detect_audio),
+)
+
+
+def _ids(entry) -> tuple[str, ...]:
+    ids = entry[0]
+    return ids() if callable(ids) else ids
+
+
+def _run_detector(index: int, ctx: _Context) -> list[dict]:
+    """One detector's entries. A detector that raises (a damaged VERSION file,
+    an unreadable folder) makes its providers unavailable with the error as
+    the reason; it never takes detection of the others down with it."""
+    entry = DETECTORS[index]
+    try:
+        return entry[1](ctx)
+    except Exception as exc:  # noqa: BLE001 - reported per provider, never fatal
+        try:
+            ids = _ids(entry)
+        except Exception:  # noqa: BLE001
+            ids = (entry[1].__name__.replace("_detect_", ""),)
+        return [{
+            "id": provider_id,
+            "title": provider_id,
+            "kind": "unknown",
+            "available": False,
+            "version": None,
+            "path": None,
+            "reason": f"detection failed: {type(exc).__name__}: {exc}",
+            "capabilities": [],
+        } for provider_id in ids]
+
+
+def _detect(project=None) -> list[dict]:
+    """Every provider, detectors running concurrently (most of the time is
+    spent waiting for `--version` probes). Output order is the table order.
+    Inside a snapshot, providers that `get()` already detected are reused."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    entry = _cache_entry(project)
+    known = dict(entry["parts"]) if entry is not None else {}
+    ctx = _Context(project)
+    pending = [index for index in range(len(DETECTORS)) if index not in known]
+    with ThreadPoolExecutor(max_workers=max(1, len(pending)), thread_name_prefix="assetforge-detect") as pool:
+        futures = {index: pool.submit(_run_detector, index, ctx) for index in pending}
+        results = {index: future.result() for index, future in futures.items()}
+    if entry is not None:
+        entry["parts"].update(results)
+    results.update(known)
+    providers = []
+    for index in range(len(DETECTORS)):
+        providers.extend(copy.deepcopy(results[index]))
     return providers
 
 
@@ -787,9 +1014,31 @@ def _teardown(project, home: Path, node: str | None) -> dict:
 ALIASES = {"comfy-kit": "comfy-forge"}
 
 
+def _detector_index(provider_id: str) -> int | None:
+    for index, entry in enumerate(DETECTORS):
+        if provider_id in _ids(entry):
+            return index
+    return None
+
+
 def get(provider_id: str, project=None) -> dict:
+    """One provider. Outside a snapshot only its own detector runs; inside one
+    the snapshot's facts are used (detected once, then shared)."""
     provider_id = ALIASES.get(provider_id, provider_id)
-    for item in detect(project):
+    entry = _cache_entry(project)
+    if entry is not None and entry["full"] is not None:
+        items = copy.deepcopy(entry["full"])
+    else:
+        index = _detector_index(provider_id)
+        if index is None:
+            items = []
+        elif entry is None:
+            items = _run_detector(index, _Context(project))
+        else:
+            if index not in entry["parts"]:
+                entry["parts"][index] = _run_detector(index, _Context(project))
+            items = copy.deepcopy(entry["parts"][index])
+    for item in items:
         if item["id"] == provider_id:
             return item
     return {"id": provider_id, "title": provider_id, "available": False, "reason": "unknown provider"}

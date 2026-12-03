@@ -437,6 +437,8 @@ class ExportHygieneTests(unittest.TestCase):
         image = make_png(asset.path("outputs", "wall.png"), alpha=False)
         asset.add_artifact(image, "texture", "deliverable")
         asset.set_primary("image", image)
+        asset.manifest["status"] = "COMPLETE"  # as a finished run leaves it
+        asset.save()
         return asset
 
     def test_a_second_export_leaves_no_file_from_the_first(self):
@@ -453,6 +455,8 @@ class ExportHygieneTests(unittest.TestCase):
         record = asset.add_input(make_glb(self.dir / "tri.glb"), "mesh")
         asset.add_artifact(self.project.root / record["path"], "mesh", "source")
         asset.set_primary("mesh", self.project.root / record["path"])
+        asset.manifest["status"] = "COMPLETE"
+        asset.save()
         first = exporters.export(self.project, asset, "generic")
         stale = Path(first["out_dir"]) / "stale.glb"
         stale.write_bytes(b"x")

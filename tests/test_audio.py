@@ -277,10 +277,22 @@ class Runtimes(unittest.TestCase):
             os.environ.pop("ASSETFORGE_AUDIO_WORKER", None)
 
     def test_gpu_lock_lets_one_audio_job_in_at_a_time(self):
-        with audio.gpu_lock(wait=0):
-            with self.assertRaisesRegex(audio.AudioError, "GPU busy"):
+        # The lock is reentrant within one thread (0.10.x), so the second job is another thread.
+        import threading
+        errors = []
+
+        def other():
+            try:
                 with audio.gpu_lock(wait=0):
                     pass
+            except audio.AudioError as exc:
+                errors.append(str(exc))
+        with audio.gpu_lock(wait=0):
+            thread = threading.Thread(target=other)
+            thread.start()
+            thread.join(30)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("GPU busy", errors[0])
         with audio.gpu_lock(wait=0):
             pass  # released on exit
 
@@ -490,7 +502,7 @@ class Recipes(unittest.TestCase):
     def test_kokoro_is_checked_by_the_speech_runtime(self):
         result, _ = self.run_recipe("audio-voice", "--set", "engine=kokoro", "--set", "text=Welcome to my village.", "--set", "name=welcome")
         # The stub transcriber hears other words, and the only line failing its transcript fails the job.
-        self.assertEqual(result.returncode, 6, result.stderr)
+        self.assertEqual(result.returncode, 5, result.stderr)
         self.assertIn("transcript", result.stderr + result.stdout)
         manifest, folder = self._only_asset()
         self.assertEqual(manifest["status"], "FAILED")
@@ -501,7 +513,7 @@ class Recipes(unittest.TestCase):
         lines = self.root / "lines.txt"
         lines.write_text("greet1: Hello there.\ndrone1: Please come closer.\n", encoding="utf-8")
         result, payload = self.run_recipe("audio-voice", "--input", str(lines), "--set", "voice=soft", "--set", "takes=1")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 5, result.stderr)
         manifest, folder = self.manifest(payload)
         asr = {c["artifact"]: c for c in manifest["validation"] if c["id"] == "AUDIO-ASR"}
         self.assertEqual(asr["drone1.ogg"]["status"], "FAIL")
@@ -513,7 +525,7 @@ class Recipes(unittest.TestCase):
         lines = self.root / "lines.txt"
         lines.write_text("drone1: Please come closer.\ndrone2: Stay with me.\n", encoding="utf-8")
         result, _ = self.run_recipe("audio-voice", "--input", str(lines), "--set", "voice=soft", "--set", "takes=1")
-        self.assertEqual(result.returncode, 6, result.stderr)
+        self.assertEqual(result.returncode, 5, result.stderr)
         self.assertIn("every one of 2 line(s) failed its transcript check", result.stderr + result.stdout)
 
     def test_sfx_records_prompt_match(self):
@@ -528,7 +540,7 @@ class Recipes(unittest.TestCase):
         prompts = self.root / "sfx.txt"
         prompts.write_text("door: a door creaks\nhush: a quiet sigh\nmute: nothing at all\nbell: a bell rings\n", encoding="utf-8")
         result, payload = self.run_recipe("audio-sfx", "--input", str(prompts), "--set", "takes=2", "--set", "format=wav")
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(result.returncode, 5, result.stderr + result.stdout)
         manifest, folder = self.manifest(payload)
         sounds = sorted(Path(a["path"]).name for a in manifest["artifacts"] if a["role"] == "audio")
         self.assertEqual(sounds, ["bell.wav", "door.wav", "hush.wav"])

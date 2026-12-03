@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/SenjuWoo/AssetForge/actions/workflows/ci.yml/badge.svg)](https://github.com/SenjuWoo/AssetForge/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SenjuWoo/AssetForge?color=ff8a3d)](https://github.com/SenjuWoo/AssetForge/releases)
-[![Python](https://img.shields.io/badge/python-3.10%2B-ffc857)](pyproject.toml)
+[![Python](https://img.shields.io/badge/python-3.11%2B-ffc857)](pyproject.toml)
 [![Dependencies](https://img.shields.io/badge/runtime%20deps-none-ff5a36)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-a8968a)](LICENSE)
 
@@ -24,31 +24,33 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all.
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
 - **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot to prove it.
-- **JSON everywhere.** Every command takes `--json`; exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
+- **JSON everywhere.** Every command takes `--json` (`gimp-mcp` is the one exception: it is a stdio server). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}}` object with the message, the exit code and a hint; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
+- **One command proves it works.** `assetforge verify` runs every self-check (payload, recipe tables, a real end-to-end run in a temporary project, each provider's probe) and ends with a `failures` list; `--quick` is the few-second version for iterating.
 
 ![Terminal: assetforge doctor reports READY with Pillow 13, Node 26, glTF-Transform 4.5.1, the glTF validator, blender-skills 1.3.1, comfy-forge 0.11.0, img2threejs 2.0.1, ImageMagick 7.1.2, teardown 1.0.0 and the three audio runtimes all PASS; blender --version prints Blender 5.3.0; assetforge probe reads the showcase sword as 21,856 triangles over 61 meshes and 12 materials, validation PASS, fits generic, Godot and Minecraft but not Roblox, and names mesh-gameready as the next command](docs/presentation/screenshot-doctor-probe.png)
 
 ## Install
 
-**Windows:** download the source zip from the [latest release](https://github.com/SenjuWoo/AssetForge/releases/latest), extract it and run `START-HERE.bat`. It creates a repo-local `.venv`, installs Pillow for the image recipes and runs `doctor`. Or from a shell:
+**Windows:** download the source zip from the [latest release](https://github.com/SenjuWoo/AssetForge/releases/latest), extract it and run `START-HERE.bat`. It creates a repo-local `.venv`, installs Pillow for the image recipes and runs `doctor`. Each release carries `SHA256SUMS` and a build attestation ([verifying a download](SECURITY.md#verifying-a-download)). Or from a shell:
 
 ```powershell
 git clone https://github.com/SenjuWoo/AssetForge
 cd AssetForge
-powershell -ExecutionPolicy Bypass -File Install.ps1 -WithImages
+powershell -ExecutionPolicy Bypass -File Install.ps1 -WithImages -WithNodeTools
 .\assetforge.cmd doctor
 ```
 
-**Linux / macOS (Python 3.10+):**
+**Linux / macOS (Python 3.11+):**
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[images]"
 assetforge doctor
+npm ci --prefix node-tools && ln -s node-tools .tools   # optional: glTF-Transform and the Khronos validator, pinned
 ```
 
-The installer writes only inside the AssetForge folder. It does not install Blender, Node packages, ComfyUI or model weights: `doctor` finds what you have and names the variable that selects anything it cannot find (`BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`). A missing optional provider is a `WARNING`, and only the recipes that need it exit with code `4`.
+The installer needs Python 3.11 or newer (`python` or the `py` launcher) and writes only inside the AssetForge folder. `-WithNodeTools` installs the pinned glTF-Transform and Khronos validator into `.tools` with `npm ci`. It does not install Blender, ComfyUI or model weights: `doctor` finds what you have and names the variable that selects anything it cannot find (`BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`). A missing optional provider is a `WARNING`, and only the recipes that need it exit with code `4`.
 
 | Optional provider | Unlocks |
 |---|---|
@@ -60,9 +62,9 @@ The installer writes only inside the AssetForge folder. It does not install Blen
 | GIMP 3 + [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) plug-in | `gimp-cutout` (fuzzy-select background removal) and `gimp-text` (text layers with drop shadow) |
 | FFmpeg | audio finishing and measurement, `teardown-film` video |
 | ImageMagick | DDS output with mipmaps |
-| uv + `assetforge audio-setup` | `audio-voice` and `audio-sfx` (about 20 GB of runtimes and models) |
+| uv + `assetforge audio-setup` | `audio-voice` and `audio-sfx` (about 35 GB: 5.5 GB of runtimes, the rest model weights) |
 
-**Update:** `Update.ps1` fetches, refuses to run on uncommitted changes, fast-forwards only, then rebuilds `.venv` (the previous one is kept as `.venv.prev`). **Uninstall:** delete the AssetForge folder. The only thing written outside it is what you created on purpose: the audio runtimes and model cache under `~/.assetforge/audio` (or `ASSETFORGE_AUDIO_HOME`) and your own project folders.
+**Update:** `Update.ps1` updates a Git checkout fast-forward only (it refuses to run on uncommitted changes) and a release-zip install by downloading the latest release and checking its SHA-256; either way it then rebuilds `.venv`, keeps Pillow and the Node tools if you had them, and keeps the previous environment as `.venv.prev`. `Install.ps1 -Rollback` swaps back to it. **Uninstall:** `Install.ps1 -Uninstall` removes `.venv`, `.tools` and the install record; delete the AssetForge folder to remove the rest. The only thing written outside it is what you created on purpose: the audio runtimes and model cache under `~/.assetforge/audio` (or `ASSETFORGE_AUDIO_HOME`) and your own project folders.
 
 ## A short tour
 
@@ -91,7 +93,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-31 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+34 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
@@ -105,12 +107,14 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | A material from words | `texture-generate` |
 | A seamless or PBR version of a picture | `texture-tileable`, `texture-pbr`, `texture-pack` (ORM) |
 | Resize, re-encode, DDS, TGA | `image-prep` |
+| One finish over a picture from mixed sources | `image-finish` |
+| Fuzzy-select cut-out or text in GIMP | `gimp-cutout`, `gimp-text` |
 | Voice lines, effects, music | `audio-voice`, `audio-sfx`, `audio-music`, `audio-process` |
 | Blender skills pipeline and QA gate | `blender-pipeline`, `blender-qa`, `blender-optimize`, `blender-retopo-uv`, `blender-sample` |
 | comfy-forge renders | `comfy-generate`, `comfy-import` |
 | img2threejs and teardown | `img2threejs-probe`, `img2threejs-codegen`, `teardown-build`, `teardown-film` |
 
-![Terminal: assetforge recipes lists all 31 recipes from audio-music to texture-tileable; assetforge run texture-pbr on a 256 px PNG succeeds with one material: base colour, normal (OpenGL), height, roughness, occlusion, metallic and ORM](docs/presentation/screenshot-recipes.png)
+![Terminal (0.9.1, when there were 31 recipes): assetforge recipes lists them from audio-music to texture-tileable; assetforge run texture-pbr on a 256 px PNG succeeds with one material: base colour, normal (OpenGL), height, roughness, occlusion, metallic and ORM](docs/presentation/screenshot-recipes.png)
 
 Guides: [game-ready meshes](docs/GAME-READY.md) · [textures and sprites](docs/TEXTURES-SPRITES.md) · [audio](docs/AUDIO.md).
 
@@ -119,21 +123,23 @@ Guides: [game-ready meshes](docs/GAME-READY.md) · [textures and sprites](docs/T
 ```text
 assetforge --version
 assetforge doctor [--json]
+assetforge verify [--quick] [--json]
 assetforge capabilities [--json]
 assetforge providers [--json]
 assetforge blender-skills [--route NAME] [--json]
 assetforge probe PATH [--json]
-assetforge audio info|trim|loop|muffle|fade SRC [OUT] [options]
-assetforge video info|edit|loop|retime|timecode|timecode-read|frames SRC [OUT] [options]
-assetforge init [path] [--name NAME]
-assetforge recipes [list | RECIPE] [--json]
+assetforge audio info|trim|loop|muffle|fade SRC [OUT] [options] [--json]
+assetforge video info|edit|loop|retime|timecode|timecode-read|frames SRC [OUT] [options] [--json]
+assetforge init [path] [--name NAME] [--json]
+assetforge recipes [list | RECIPE | show RECIPE] [--json]
 assetforge run RECIPE [--input PATH | NAME=PATH] [--set KEY=VALUE] [--asset NAME] [--dry-run] [--json]
 assetforge status [JOB_ID | --last] [--json]
 assetforge inspect ASSET [--json]
 assetforge validate ASSET [--json]
 assetforge export ASSET --target roblox|godot|generic|minecraft [--namespace NS] [--dry-run] [--json]
-assetforge audio-setup [speech|sfx|kokoro ...] [--list] [--device auto|cuda|cpu] [--json]
+assetforge audio-setup [speech|sfx|kokoro ...] [--list] [--link] [--device auto|cuda|cpu] [--json]
 assetforge engine-check FILE.glb [--engine godot] [--timeout S] [--json]
+assetforge gimp-mcp [--root GIMP_MCP_CHECKOUT]        # MCP server on stdio, headless GIMP behind it
 ```
 
 On Windows without an activated environment, call `assetforge.cmd` from the AssetForge folder. `--set` values are typed by the recipe: a boolean takes `true/false`, `yes/no`, `on/off` or `1/0`, and anything else (such as `ture`) is a usage error, not `false`.
@@ -173,7 +179,7 @@ AssetForge stands alone. It can also be registered as a companion of the Ultimat
 - [Capabilities, providers and workflows](docs/CAPABILITIES.md) · [Architecture](docs/ARCHITECTURE.md) · [Providers](docs/PROVIDERS.md) · [Recipes](docs/RECIPES.md)
 - [Game-ready meshes](docs/GAME-READY.md) · [Textures and sprites](docs/TEXTURES-SPRITES.md) · [Audio](docs/AUDIO.md)
 - [Upstream evaluations](docs/UPSTREAM-EVALUATIONS.md) · [Bundle integration](docs/UABS-INTEGRATION.md) · [Third-party notices](docs/THIRD-PARTY-NOTICES.md)
-- [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Plan](PLAN.md) · [State](STATE.md) · [Validation evidence](VALIDATION.md) · [Release checklist](RELEASE.md)
+- [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Decisions](https://github.com/SenjuWoo/AssetForge/blob/main/DECISIONS.md) · [State](https://github.com/SenjuWoo/AssetForge/blob/main/STATE.md) · [Validation evidence](https://github.com/SenjuWoo/AssetForge/blob/main/VALIDATION.md) · [Release process](https://github.com/SenjuWoo/AssetForge/blob/main/RELEASE.md)
 
 ## License
 

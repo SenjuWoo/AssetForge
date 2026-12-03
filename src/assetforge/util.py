@@ -2,7 +2,8 @@
 
 Every external command in AssetForge goes through `run()` so arguments stay a
 list (never a shell string), output is captured, and a timeout can never hang a
-job. Windows .bat/.cmd shims are invoked through cmd.exe explicitly.
+job. Windows .bat/.cmd shims are invoked through cmd.exe explicitly, with every
+argument made inert for cmd.exe; an npm shim runs its node script directly.
 """
 
 from __future__ import annotations
@@ -14,8 +15,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+from . import proc as procs
 
 
 def now_iso() -> str:
@@ -35,6 +39,28 @@ def read_json(path: Path):
         return json.load(fh)
 
 
+# How long an atomic replace keeps retrying while a reader holds the target.
+REPLACE_RETRY_SECONDS = 1.0
+
+
+def _replace(temp: str, path: Path) -> None:
+    """os.replace that survives a reader. On Windows the rename fails with
+    PermissionError while any process has the target open (a viewer polling a
+    status file, an antivirus scan); such a handle is held for milliseconds,
+    so the rename is retried with a short backoff for about a second."""
+    deadline = time.monotonic() + REPLACE_RETRY_SECONDS
+    delay = 0.005
+    while True:
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
+
+
 def write_json(path: Path, data) -> None:
     """Write JSON via a sibling temp file so a crash never leaves half a file."""
     path = Path(path)
@@ -44,7 +70,7 @@ def write_json(path: Path, data) -> None:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(data, fh, indent=2, ensure_ascii=False)
             fh.write("\n")
-        os.replace(temp, path)
+        _replace(temp, path)
     finally:
         if os.path.exists(temp):
             os.unlink(temp)
@@ -57,7 +83,7 @@ def write_text(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
-        os.replace(temp, path)
+        _replace(temp, path)
     finally:
         if os.path.exists(temp):
             os.unlink(temp)
@@ -83,16 +109,87 @@ def human_bytes(size: int) -> str:
     return f"{value:.1f} GiB"
 
 
+# Characters cmd.exe never acts on; an argument made only of these is passed
+# bare (paths, flags, numbers), everything else is quoted.
+_CMD_SAFE = re.compile(r"[A-Za-z0-9_\-.,:/\\=+@]+")
+# An npm-generated .cmd shim ends by running node on one script with %*.
+_NPM_SHIM = re.compile(r'"%dp0%\\([^"%]+\.[cm]?js)"\s+%\*')
+
+
+class ShimArgumentError(ValueError):
+    """An argument that cannot pass through cmd.exe unchanged."""
+
+
+def _cmd_quote(arg: str) -> str:
+    """One argument for a `cmd /s /c` line that reaches a batch file intact.
+
+    cmd.exe acts on & | < > ^ ( ) outside double quotes and expands %VAR%
+    everywhere. So every argument outside the safe alphabet is quoted; an
+    embedded quote is doubled (`""`), which keeps cmd's quote state the same
+    on both sides of it, so a following `&` stays inside quotes, and which the
+    C runtime reads back as one literal quote; backslashes before a quote are
+    doubled as the C runtime expects; and `%` becomes `%%cd:~,%`: a literal
+    percent followed by an expansion of an empty substring, which keeps `%VAR%`
+    from ever forming. `!` is literal because the line runs with /v:off.
+    A line break would end the cmd.exe command and is refused."""
+    if any(ch in arg for ch in "\r\n\x00"):
+        raise ShimArgumentError(f"argument {arg!r} holds a line break, which a .cmd/.bat script cannot receive")
+    if arg and _CMD_SAFE.fullmatch(arg):
+        return arg
+    out = ['"']
+    slashes = 0
+    for ch in arg:
+        if ch == "\\":
+            slashes += 1
+            out.append(ch)
+            continue
+        if ch == '"':
+            out.append("\\" * slashes)  # 2n backslashes before a quote
+            out.append('""')
+        elif ch == "%":
+            out.append("%%cd:~,%")
+        else:
+            out.append(ch)
+        slashes = 0
+    out.append("\\" * slashes)  # the closing quote must not be escaped
+    out.append('"')
+    return "".join(out)
+
+
+def _npm_target(script: Path) -> list[str] | None:
+    """[node, script.js] behind an npm-generated .cmd shim, so the program runs
+    without cmd.exe re-parsing its arguments. None for any other batch file."""
+    try:
+        if script.stat().st_size > 4096:
+            return None
+        text = script.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    match = _NPM_SHIM.search(text)
+    if not match:
+        return None
+    target = script.parent / match.group(1).replace("/", "\\")
+    if not target.is_file():
+        return None
+    import shutil
+
+    local = script.parent / "node.exe"
+    node = str(local) if local.is_file() else shutil.which("node")
+    return [node, str(target)] if node else None
+
+
 def _windows_shim(cmd):
     if sys.platform == "win32" and cmd:
-        first = str(cmd[0]).lower()
-        if first.endswith((".bat", ".cmd")):
+        first = str(cmd[0])
+        if first.lower().endswith((".bat", ".cmd")):
+            direct = _npm_target(Path(first))
+            if direct:
+                return direct + [str(part) for part in cmd[1:]]
             comspec = os.environ.get("COMSPEC", "cmd.exe")
             # cmd.exe re-parses its command line. With /s it removes exactly the
             # first and last quote, so the whole line is wrapped in one extra
-            # pair: a quoted script path followed by quoted arguments then
-            # survives intact. /v:off keeps a '!' in a path literal.
-            line = subprocess.list2cmdline([str(part) for part in cmd])
+            # pair. /d skips AutoRun; /v:off keeps a '!' literal.
+            line = " ".join(_cmd_quote(str(part)) for part in cmd)
             return _RawCommand([comspec, "/d", "/v:off", "/s", "/c", '"' + line + '"'])
     return [str(part) for part in cmd]
 
@@ -104,41 +201,59 @@ class _RawCommand(list):
         return subprocess.list2cmdline(self[:-1]) + " " + self[-1]
 
 
+def _decode(data) -> str:
+    """Child output as text: UTF-8 whatever the console code page, bad bytes
+    replaced, line endings normalised to \\n as text mode did."""
+    if not data:
+        return ""
+    if isinstance(data, str):
+        text = data
+    else:
+        text = bytes(data).decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _collect_after_kill(proc, grace: float = 5.0):
+    """What the killed child had written. Bounded: a pipe still held open by a
+    process that escaped the kill must not hang the job again."""
+    try:
+        return proc.communicate(timeout=grace)
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        # Windows keeps what its reader threads collected in these lists.
+        out = b"".join(getattr(proc, "_stdout_buff", None) or [])
+        err = b"".join(getattr(proc, "_stderr_buff", None) or [])
+        return out, err
+
+
 def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | None = None) -> dict:
     """Run a command with list arguments. Returns a result dict, never raises on
-    a non-zero exit; callers decide what an exit code means."""
-    argv = _windows_shim(cmd)
+    a non-zero exit; callers decide what an exit code means.
+
+    The child and everything it starts are ended on timeout: Windows puts it
+    in a kill-on-close job object (which also ends it if AssetForge itself is
+    killed), POSIX gives it its own process group. Waiting is bounded even when
+    a grandchild still holds the output pipes. A child that finishes normally
+    may leave a program it started on purpose running, as before."""
+    try:
+        argv = _windows_shim(cmd)
+    except ShimArgumentError as exc:
+        return {"cmd": [str(part) for part in cmd], "returncode": None, "stdout": "", "stderr": "",
+                "timed_out": False, "error": str(exc)}
     merged = dict(os.environ)
     if env:
         merged.update(env)
+
     try:
-        proc = subprocess.run(
+        child, job = procs.popen_in_job(
             # A list would be re-quoted by Python and corrupt the finished line.
             argv.line() if isinstance(argv, _RawCommand) else argv,
             cwd=str(cwd) if cwd else None,
             env=merged,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
-        return {
-            "cmd": argv,
-            "returncode": proc.returncode,
-            "stdout": proc.stdout or "",
-            "stderr": proc.stderr or "",
-            "timed_out": False,
-        }
-    except subprocess.TimeoutExpired as exc:
-        return {
-            "cmd": argv,
-            "returncode": None,
-            "stdout": exc.stdout or "",
-            "stderr": exc.stderr or "",
-            "timed_out": True,
-            "error": f"timed out after {timeout:g}s",
-        }
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         return {
             "cmd": argv,
             "returncode": None,
@@ -147,6 +262,38 @@ def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | No
             "timed_out": False,
             "error": str(exc),
         }
+    finished = False
+    try:
+        try:
+            out, err = child.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            procs.kill_tree(child, job)
+            out, err = _collect_after_kill(child)
+            return {
+                "cmd": argv,
+                "returncode": None,
+                "stdout": _decode(out),
+                "stderr": _decode(err),
+                "timed_out": True,
+                "error": f"timed out after {timeout:g}s",
+            }
+        finished = True
+        return {
+            "cmd": argv,
+            "returncode": child.returncode,
+            "stdout": _decode(out),
+            "stderr": _decode(err),
+            "timed_out": False,
+        }
+    except BaseException:
+        # Ctrl+C or a crash in AssetForge: do not leave the tree running.
+        procs.kill_tree(child, job)
+        raise
+    finally:
+        if finished:
+            job.release()
+        else:
+            job.close()
 
 
 def first_line(text: str) -> str:

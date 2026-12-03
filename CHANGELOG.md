@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.11.0 — 2026-12-03
+
+A full audit of the tool: wrong results and silent failures fixed, the JSON and exit-code contract made true on every command, faster start and detection, and a release that can be verified. Needs Python 3.11 or newer.
+
+### New
+
+- `assetforge verify [--quick]`: every self-check in one command, ending with a `failures` list (check, file, cause). It checks the packaged data and recipe tables, dry-runs every recipe, runs real image and GLB recipes end to end in a temporary project, and (without `--quick`) probes each provider, the official glTF validator and FFmpeg. Quick mode takes under a second.
+- `--json` on every command (`gimp-mcp` excepted: it is a stdio server). A command that cannot do its job prints one `{"error": {"message", "code", "kind", "hint"}}` object on stdout as well as the plain line on stderr; `run --json` adds the job record. Report commands (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) keep printing their report with its FAIL status. An unexpected error is exit 6 with one line (`ASSETFORGE_DEBUG=1` shows the traceback).
+- `doctor` groups its checks by cause (`toolchain`, `payload`, `project`, `providers`) and gives a `fix` for each one that is not PASS. `capabilities --json` lists the commands, generated from the parser.
+- `recipes show ID`; a wrong recipe or parameter name gets a suggestion and the valid names.
+- `Install.ps1 -WithNodeTools` (pinned glTF-Transform and Khronos validator through `npm ci`), `-Rollback` and `-Uninstall`. `Update.ps1` now updates a release-zip install too, checking the download's SHA-256.
+- Releases are built from the tag by a workflow: the archive is built twice and must match, and ships with `SHA256SUMS`, `MANIFEST.json`, `RECEIPT.json` and a build provenance attestation. `SECURITY.md` says how to verify a download and report a vulnerability.
+
+### Changed behaviour
+
+- **Exit codes.** A validation or budget failure inside a run is exit 5 (was 6). A run that succeeds but whose asset holds a FAIL check (a batch that lost an item) is also 5; the job stays SUCCEEDED and the JSON is printed. `doctor` failure is 5 (was 1).
+- **A failed run cannot be exported.** Its checks are kept on the asset, and `validate` reports `ASSET-003` FAIL for an asset that is not COMPLETE. Before, a failed job's output validated PASS and exported.
+- **Inputs are checked first.** An `--input` name the recipe does not declare, a file of the wrong kind, a parameter out of range (`mesh-gameready` `tris`, `video --crop`, `--duration`) or a missing required provider stops the run before an asset or job is created (exit 2, or 4 for the provider). A GLB that cannot be read is a `GLB-001` FAIL (exit 5), not a run failure.
+- **A set `BLENDER_EXE`, `FFMPEG_EXE`, `GODOT_EXE`, `MAGICK_EXE` or `GIMP_EXE` is a decision.** If it points at a missing or wrong file the provider is unavailable and says why; another install is no longer used silently. Godot must report version 4.
+- **`.ogg` from `assetforge audio` is Vorbis** (what Godot and Minecraft read); `.opus` is Opus. Export to godot or minecraft fails an `.ogg` that is not Vorbis (`AUDIO-CODEC`).
+- **Every GPU generator queues on one lock.** comfy-forge images, music and image-to-3D now take the same lock as the audio workers, around backend start and the job, so two runs cannot start two backends on one GPU.
+- Photos are turned upright from their EXIF orientation. Odd-sized video loses its last row or column so H.264 can encode it. `video frames` clears old `frame_*.png` in the target folder. `export --dry-run` writes nothing. `export` reuses a validation whose files have not changed.
+- Python 3.10 (end of life) is no longer supported.
+
+### Fixed
+
+- Wrong results: 16-bit and float images were clipped to white in ORM packs, PBR maps, JPEG output and thumbnails; `image-finish` dropped palette transparency; `mesh-gameready` failed on instanced meshes and hid Blender's error behind "no GLB was written"; `validate` judged the copied source mesh as well as the deliverable (now `ASSET-004`, informational).
+- Hangs and leaks: a timeout now ends the whole process tree (a 2 s timeout used to take 10 to 30 s and leave the grandchild running); `video timecode` hung forever when the encoder failed; temporary SwarmUI/ComfyUI, audio workers and other child processes end with AssetForge; the sound-effect model is freed before CLAP loads.
+- Hostile files: a GLB with a huge count, deep nesting or a negative stride crashed `validate` and `probe`; negative offsets and indices passed `GLB-005`; an image URI could make `validate` open a network path or a file outside the model's folder (now `GLB-012` FAIL, nothing opened).
+- Windows: an argument containing `&`, `|`, `^` or `%` reached a `.cmd` tool as a separate command or an expanded variable; saving a job or asset failed whenever another process was reading the file; two runs started together could claim the same asset folder.
+- Detection: an empty or UTF-16 VERSION or SKILL.md crashed every command; a tool that is installed but broken said "not on PATH"; `.dae` was offered for conversion on a Blender with no Collada importer.
+- GIMP: an image opened by the user during a job could be edited and closed in place of the job's own; reply size is bounded.
+- Audio: a Whisper or CLAP check that could not load offline is retried online once instead of silently becoming NOT_TESTED; `audio-setup --link` re-checks a file before replacing it; a missing ffprobe or failed FFmpeg in loop building says so.
+- Installer: `Update.ps1` dropped Pillow; the installer accepted a Pillow older than the recipes need and could not find Python through the `py` launcher; the POSIX launcher was not executable.
+- Schemas rejected AssetForge's own audio export and validation records. A broken project recipe blocked every recipe. A bad project file in a parent folder broke commands that need no project.
+
+### Faster
+
+| | 0.10.0 | 0.11.0 |
+|---|---|---|
+| import of the CLI | 195 ms | 30 ms |
+| `providers.detect()` | 1.32 s | 0.30 s |
+| one tool lookup (`audio`, `video`, `engine-check`) | 1.32 s | 0.055 s |
+| `assetforge audio info` | 1.59 s | 0.28 s |
+| looking for a running ComfyUI/SwarmUI | 28 s | 0.26 s |
+| `validate` on a 6 M-index GLB | 0.83 s | 0.04 s |
+| `audio trim`, 10-minute clip | 15.3 s, 1.3 GiB | 1.9 s, 60 MiB |
+
+Manifests are written once per step instead of once per file.
+
 ## 0.10.0 — 2026-12-03
 
 Video and audio clip editing, an image finishing pass, and voice batches that fail when no line is spoken.

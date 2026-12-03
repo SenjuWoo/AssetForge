@@ -2,32 +2,100 @@
 <#
 Creates a repo-local virtual environment and verifies the CLI. It writes only
 inside this folder, uses a .pth file instead of a network install, and keeps the
-previous environment if the new one fails its doctor check.
+previous environment if the new one fails its self-check.
+
+  Install.ps1                  build or rebuild .venv (keeps what the last install chose)
+  Install.ps1 -WithImages      also install Pillow into .venv
+  Install.ps1 -WithNodeTools   also install the pinned glTF-Transform and Khronos validator into .tools (npm ci)
+  Install.ps1 -Rollback        swap .venv with .venv.prev (the environment before the last install)
+  Install.ps1 -Uninstall       remove what this installer created inside this folder
 #>
 [CmdletBinding()]
 param(
     [switch]$Force,
-    [switch]$WithImages
+    [switch]$WithImages,
+    [switch]$WithNodeTools,
+    [switch]$Rollback,
+    [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Version = (Get-Content -LiteralPath (Join-Path $Root 'VERSION') -Raw).Trim()
-Write-Host "AssetForge $Version installer"
-Write-Host "root: $Root"
-
-$python = Get-Command python -ErrorAction SilentlyContinue
-if (-not $python) {
-    throw 'Python 3.10+ is required and was not found on PATH.'
-}
-& python -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)"
-if ($LASTEXITCODE -ne 0) {
-    throw 'Python 3.10 or newer is required.'
-}
-
+$Utf8 = New-Object Text.UTF8Encoding($false)
 $venv = Join-Path $Root '.venv'
 $stage = Join-Path $Root '.venv.new'
 $previous = Join-Path $Root '.venv.prev'
+$stateFile = Join-Path $Root 'INSTALLATION.json'
+Write-Host "AssetForge $Version installer"
+Write-Host "root: $Root"
+
+if ($Uninstall) {
+    # Only what this installer makes. Projects, the audio home and the source stay.
+    foreach ($item in $venv, $stage, $previous, (Join-Path $Root '.tools'), $stateFile) {
+        if (Test-Path -LiteralPath $item) {
+            Remove-Item -LiteralPath $item -Recurse -Force
+            Write-Host "removed $item"
+        }
+    }
+    $audio = if ($env:ASSETFORGE_AUDIO_HOME) { $env:ASSETFORGE_AUDIO_HOME } else { Join-Path $HOME '.assetforge' }
+    if (Test-Path -LiteralPath $audio) {
+        Write-Host "kept: audio runtimes and models in $audio (delete that folder to free the space)"
+    }
+    Write-Host 'Uninstalled. Delete this folder to remove the rest.'
+    exit 0
+}
+
+if ($Rollback) {
+    if (-not (Test-Path -LiteralPath (Join-Path $previous 'Scripts\python.exe'))) {
+        throw "No previous environment to roll back to: $previous does not exist."
+    }
+    $swap = Join-Path $Root '.venv.swap'
+    if (Test-Path -LiteralPath $swap) { Remove-Item -LiteralPath $swap -Recurse -Force }
+    if (Test-Path -LiteralPath $venv) { Rename-Item -LiteralPath $venv -NewName '.venv.swap' }
+    Rename-Item -LiteralPath $previous -NewName '.venv'
+    if (Test-Path -LiteralPath $swap) { Rename-Item -LiteralPath $swap -NewName '.venv.prev' }
+    & (Join-Path $venv 'Scripts\python.exe') -m assetforge --version
+    if ($LASTEXITCODE -ne 0) { throw 'The restored environment does not start; run Install.ps1 to rebuild it.' }
+    Write-Host 'Rolled back to the previous environment (the other one is now .venv.prev).'
+    exit 0
+}
+
+# What the last install chose is kept, so an update never drops Pillow or the Node tools.
+if (Test-Path -LiteralPath $stateFile) {
+    try {
+        $old = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+        if ($old.with_images) { $WithImages = $true }
+        if ($old.with_node_tools) { $WithNodeTools = $true }
+    } catch {
+        Write-Host "note: $stateFile could not be read; using the switches given."
+    }
+}
+if (-not $WithImages -and (Test-Path -LiteralPath (Join-Path $venv 'Lib\site-packages\PIL'))) {
+    $WithImages = $true
+}
+
+# Python 3.11+: `python`, then the `py` launcher. The Windows Store alias passes
+# Get-Command and then fails to run, so each candidate is run, not just found.
+$minimum = '3.11'
+$launcher = $null
+$tried = @()
+foreach ($candidate in @(@('python'), @('py', '-3'), @('python3'))) {
+    if (-not (Get-Command $candidate[0] -ErrorAction SilentlyContinue)) { continue }
+    $extra = @($candidate | Select-Object -Skip 1)
+    $out = $null
+    try {
+        $out = & $candidate[0] @extra -c "import sys; print('%d.%d.%d' % sys.version_info[:3]); raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+    } catch { }
+    if ($LASTEXITCODE -eq 0 -and $out) { $launcher = $candidate; break }
+    $tried += ("{0}: {1}" -f ($candidate -join ' '), $(if ($out) { "Python $out is older than $minimum" } else { "did not run (exit $LASTEXITCODE)" }))
+}
+if (-not $launcher) {
+    $detail = if ($tried) { ' Tried: ' + ($tried -join '; ') + '.' } else { ' Neither python nor py is on PATH.' }
+    throw "Python $minimum or newer is required.$detail Install it from https://www.python.org/downloads/ and run Install.ps1 again."
+}
+$launcherExtra = @($launcher | Select-Object -Skip 1)
+
 if (Test-Path -LiteralPath $stage) {
     Remove-Item -LiteralPath $stage -Recurse -Force
 }
@@ -35,24 +103,27 @@ if (Test-Path -LiteralPath $stage) {
 # No pip of its own: a venv's pip.exe records the folder it was made in, and
 # this one is made in .venv.new and renamed. pip still runs as `python -m pip`
 # through the system site packages.
-& python -m venv $stage --system-site-packages --without-pip
+& $launcher[0] @launcherExtra -m venv $stage --system-site-packages --without-pip
 if ($LASTEXITCODE -ne 0) { throw 'Could not create the virtual environment.' }
 
 $stagePython = Join-Path $stage 'Scripts\python.exe'
 $pth = Join-Path $stage 'Lib\site-packages\assetforge-src.pth'
 # UTF-8 without a byte order mark: Python reads .pth files as UTF-8, and an ASCII
 # write would turn a non-English letter in the install path into '?'.
-[IO.File]::WriteAllText($pth, (Join-Path $Root 'src') + "`n", (New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllText($pth, (Join-Path $Root 'src') + "`n", $Utf8)
 
 if ($WithImages) {
-    & $stagePython -m pip install --disable-pip-version-check "Pillow>=10"
-    if ($LASTEXITCODE -ne 0) { throw 'Pillow installation failed.' }
+    # 10.3 is the oldest Pillow the cut-out and texture recipes work with.
+    & $stagePython -m pip install --disable-pip-version-check --quiet "Pillow>=10.3"
+    if ($LASTEXITCODE -ne 0) { throw 'Pillow installation failed; the previous environment was kept.' }
 }
 
-$doctor = & $stagePython -m assetforge doctor --json
+# The gate is the install's own self-check. `doctor` also reads the project around the
+# caller's folder, so a broken project there must not fail an install.
+$check = & $stagePython -m assetforge verify --quick --json
 if ($LASTEXITCODE -ne 0) {
-    Write-Host $doctor
-    throw 'The staged environment failed doctor; the previous environment was kept.'
+    Write-Host $check
+    throw 'The staged environment failed its self-check (assetforge verify --quick); the previous environment was kept.'
 }
 $pythonVersion = (& $stagePython -c "import sys; print(sys.version.split()[0])").Trim()
 
@@ -71,22 +142,36 @@ try {
     throw 'Could not activate the staged environment; the previous environment was restored.'
 }
 # The activate scripts and pyvenv.cfg were written for .venv.new; point them at .venv.
-$utf8 = New-Object Text.UTF8Encoding($false)
 foreach ($name in 'pyvenv.cfg', 'Scripts\activate', 'Scripts\activate.bat', 'Scripts\activate.fish') {
     $file = Join-Path $venv $name
     if (Test-Path -LiteralPath $file) {
         $text = [IO.File]::ReadAllText($file).Replace($stage, $venv).Replace('.venv.new', '.venv')
-        [IO.File]::WriteAllText($file, $text, $utf8)
+        [IO.File]::WriteAllText($file, $text, $Utf8)
     }
 }
 
-$state = [ordered]@{
-    version     = $Version
-    python      = $pythonVersion
-    installed   = (Get-Date).ToString('o')
-    with_images = [bool]$WithImages
+if ($WithNodeTools) {
+    # Exact versions with integrity hashes from node-tools/package-lock.json.
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+        throw 'Node.js (npm) is required for -WithNodeTools: install Node.js 20 or newer. The Python environment is installed.'
+    }
+    $tools = Join-Path $Root '.tools'
+    New-Item -ItemType Directory -Force -Path $tools | Out-Null
+    foreach ($name in 'package.json', 'package-lock.json') {
+        Copy-Item -LiteralPath (Join-Path $Root "node-tools\$name") -Destination (Join-Path $tools $name) -Force
+    }
+    & npm ci --prefix $tools --no-audit --no-fund --loglevel=error
+    if ($LASTEXITCODE -ne 0) { throw 'npm ci failed for .tools; the Python environment is installed.' }
 }
-$state | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Root 'INSTALLATION.json') -Encoding UTF8
+
+$state = [ordered]@{
+    version         = $Version
+    python          = $pythonVersion
+    installed       = (Get-Date).ToString('o')
+    with_images     = [bool]$WithImages
+    with_node_tools = [bool]$WithNodeTools
+}
+[IO.File]::WriteAllText($stateFile, ($state | ConvertTo-Json) + "`n", $Utf8)
 
 Write-Host "Installed AssetForge $Version."
 Write-Host "Run: $Root\assetforge.cmd doctor"

@@ -21,51 +21,23 @@ The bundle owns:
 
 The bundle must not copy AssetForge's implementation or run its installer automatically.
 
-## Proposed companion entry
+## Companion entry
 
-The bundle's registry reads entries from `BUNDLED-TOOLS/COMPANIONS.json`. This is the smallest compatible entry; it is shipped as a fragment in `integration/COMPANIONS.asset-forge.json` and is **not applied to the bundle** from this workspace.
+AssetForge ships its own registration in `uabs-companion.json` at the repository root
+(`{"schema": 1, "id": "asset-forge", "entry": {...}}`). The bundle reads it wherever AssetForge is
+installed, so a new doctor, verify or launcher entry needs no bundle release.
+`integration/COMPANIONS.asset-forge.json` holds the same entry in the shape of a row for the bundle's
+own `BUNDLED-TOOLS/COMPANIONS.json`; a test keeps the two identical.
 
-```json
-{
-  "asset-forge": {
-    "title": "AssetForge",
-    "repo": "https://github.com/SenjuWoo/AssetForge",
-    "install": {
-      "kind": "release_zip",
-      "asset": "AssetForge-*.zip",
-      "entrypoint": "Install.ps1"
-    },
-    "update": {
-      "entrypoint": "Update.ps1"
-    },
-    "doctor": {
-      "entrypoint": ["python", "-m", "assetforge", "doctor", "--json"]
-    },
-    "markers": ["VERSION", "src/assetforge/__init__.py", "Install.ps1"],
-    "capabilities": {
-      "cli": "assetforge",
-      "mcp": false,
-      "skills": [],
-      "gui": false
-    },
-    "requires": [
-      "python 3.10+",
-      "Pillow optional",
-      "glTF-Transform optional",
-      "Blender optional",
-      "comfy-forge optional"
-    ],
-    "platforms": ["windows", "linux", "macos"],
-    "notes": "Owns asset production, validation and export. Optional providers are detected, never installed by the bundle."
-  }
-}
-```
+The entry names: the release asset (`AssetForge-*.zip`) and its `SHA256SUMS`; `Install.ps1`,
+`Update.ps1` and `Install.ps1 -Uninstall`; `assetforge doctor --json`; `assetforge verify --quick --json`;
+`assetforge capabilities --json` (what exists) and `assetforge probe <path> --json` (routing).
 
 Marker semantics: all three markers must be present for an owner folder. `VERSION` and `src/assetforge/__init__.py` identify the source tree; `Install.ps1` identifies the owner's installer. Detection remains markers-only until the owner's doctor is run deliberately.
 
 ## Release prerequisite
 
-The `release_zip` entry expects a published release asset named `AssetForge-*.zip` whose root contains `Install.ps1`, `VERSION`, `src/`, `pyproject.toml` and the runtime docs. Publishing a release is a separate, explicit operation.
+The `release_zip` entry expects a published release asset named `AssetForge-*.zip` whose root contains `Install.ps1`, `VERSION`, `src/`, `pyproject.toml` and the runtime docs. The release workflow builds it from the tag; publishing is a separate, explicit operation (pushing the tag).
 
 For local pre-release testing, the bundle can still detect the checkout by markers. Do not claim the registry entry is active until it has been added to the bundle and `TOOLS/companion_registry.py status` reports it.
 

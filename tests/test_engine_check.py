@@ -49,7 +49,13 @@ class ToolDetection(unittest.TestCase):
     def test_a_program_that_names_no_version_is_not_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
             impostor = self._shim(Path(tmp), "godot", "hello from something else")
-            self.assertNotEqual(self._with_env("GODOT_EXE", str(impostor), "godot").get("path"), str(impostor))
+            item = self._with_env("GODOT_EXE", str(impostor), "godot")
+            # A set variable is a decision: the wrong file is reported, and no
+            # other Godot is picked behind the user's back.
+            self.assertFalse(item["available"])
+            self.assertIsNone(item["path"])
+            self.assertIn("GODOT_EXE points at", item["reason"])
+            self.assertIn("hello from something else", item["reason"])
 
     def test_every_provider_says_what_it_is_for(self):
         for provider_id in ("godot", "ffmpeg", "imagemagick"):
