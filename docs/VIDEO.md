@@ -1,0 +1,56 @@
+# Video editing
+
+`assetforge video` edits clips through FFmpeg. It needs no project, writes nothing but the output you name, and
+prints one JSON object (size, fps, duration, exact frame count, codec, pixel format) for the result. Output is
+H.264 yuv420p mp4 with `+faststart`: it plays in browsers, game engines and Media Foundation (Windows players,
+Wallpaper Engine video textures), which shows H.264 High 4:4:4 as black.
+
+| Command | Does |
+|---|---|
+| `video info SRC [--count-frames]` | Size, fps, duration, codec, pixel format, audio, `media_foundation_safe`; exact frame count with `--count-frames` |
+| `video edit SRC OUT [--start S] [--end S] [--crop W:H:X:Y] [--scale WxH] [--fps N] [--speed X] [--reverse] [--boomerang] [--mute] [--crf N]` | Cut, crop, scale (`-2` keeps the aspect), speed, reverse, forward-then-back boomerang (loops seamlessly), frame rate. Speed, reverse and boomerang drop audio |
+| `video loop SRC OUT [--fade S] [--start S] [--end S]` | Seamless loop: the tail crossfades into the head. Length = (end - start) - fade |
+| `video retime SRC OUT --duration S [--fps N] [--no-smooth] [--not-looped]` | Exactly `duration` seconds as an exact frame count, motion-interpolated by default |
+| `video timecode SRC OUT` | Stamps a timecode strip into the bottom 24 rows |
+| `video timecode-read SRC [--frame N]` | Decodes the strip of one frame |
+| `video frames SRC OUTDIR [--count N] [--crop ...] [--scale WxH] [--gray]` | N evenly spaced frames as `frame_000.png`... for a texture atlas |
+
+Exit codes: 0 ok, 3 input missing, 4 FFmpeg missing, 6 FFmpeg failed (its message is printed).
+
+## Loops that stay seamless
+
+`loop` keeps the clip's own motion across the seam: with a 1 s fade on a 8.6 s clip the jump from the last frame
+to the first measured 1.13 (mean absolute gray difference), below the clip's own median frame-to-frame change of
+1.23.
+
+`retime` on a looped source reads the input twice, so the final interpolated frames blend back into the first frame.
+Without that, FFmpeg's `minterpolate` drops the last interval: stretching a 7.6 s loop to 40 s with `-t 40` gave
+1190 frames (39.67 s), not 1200. `retime` asks for the frame count and checks it.
+
+## The timecode strip
+
+A video plays on its own clock in many hosts (a shader, a game engine texture, a browser `<video>` drawn to a
+canvas), so you cannot assume it started when your code did. `timecode` stamps each frame with its own position:
+
+| Block (equal quarters of the width, bottom 24 rows) | Gray value |
+|---|---|
+| 1 black reference | 20 |
+| 2 white reference | 235 |
+| 3 coarse phase `p` (`frame / frames`) | `20 + 215 p` |
+| 4 fine phase `frac(16 p)` | `20 + 215 frac(16 p)` |
+
+Read it by sampling the middle of each block, normalising blocks 3 and 4 by the two references (this cancels
+limited/full range differences), then `p = frac((floor(16 c - f + 0.5) + f) / 16)`. In a shader that is a handful
+of texture reads; `timecode-read` does the same from a file. On a real 300-frame stamp every frame read back
+within 0.02 frame. Keep the strip out of what you show (crop it, or window your sampling above it).
+
+## Recipes for common jobs
+
+```
+assetforge video loop clip.mp4 loop.mp4 --fade 1                       # seamless loop
+assetforge video edit loop.mp4 sub.mp4 --crop 560:760:80:250            # crop to the subject
+assetforge video retime loop.mp4 slow40.mp4 --duration 40               # 40 s, 1200 frames, smooth
+assetforge video timecode slow40.mp4 slow40_tc.mp4                      # frame-accurate sync for a shader
+assetforge video frames loop.mp4 atlas_frames --count 64 --gray --scale 256x512
+assetforge video edit clip.mp4 boom.mp4 --start 2 --end 4 --boomerang   # ping-pong loop
+```
