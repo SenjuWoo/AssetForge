@@ -36,7 +36,7 @@ No recipe installs it. The optimizer runs with simplification, compression, flat
 
 - Kind: Node package plus the packaged `validate_glb.mjs` bridge.
 - Detect: `node` plus `.tools/node_modules/gltf-validator/index.js`.
-- Setup: the same `-WithNodeTools` / `npm ci` step as glTF-Transform; both come from one lock file.
+- Setup: the same `-WithNodeTools` / `npm ci` step as glTF-Transform; both come from one lock file (Node.js 20 or newer).
 
 When absent, validation reports `GLB-014 NOT_TESTED`; when present, the official report is recorded alongside AssetForge's structural checks.
 

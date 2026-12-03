@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1 — 2026-12-03
+
+### Fixed
+
+- The pinned Node tools no longer install packages with known advisories. glTF-Transform's command parser pulled in `glob` 10 with `minimatch` 9 and `cross-spawn` 7.0.6; `node-tools/package.json` now overrides `glob` to 15, which brings `minimatch` 11.0.10 and drops `cross-spawn`. `npm audit` reports 0. Run `Install.ps1 -WithNodeTools` again to pick it up. Node.js 20 or newer is needed for the Node tools.
+- The release archive is byte-identical wherever it is built: `scripts/build_release.py` runs git in UTC, so zip entry times no longer follow the builder's time zone.
+
 ## 0.11.0 — 2026-12-03
 
 A full audit of the tool: wrong results and silent failures fixed, the JSON and exit-code contract made true on every command, faster start and detection, and a release that can be verified. Needs Python 3.11 or newer.
