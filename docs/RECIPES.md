@@ -461,7 +461,7 @@ Removes a flat background with GIMP's contiguous (fuzzy) select instead of Pillo
 | `grow` | px | `2` |
 | `feather` | px | `1` |
 
-Needs GIMP 3 with the gimp-mcp plug-in and its server started (Tools > MCP > Start MCP Server).
+Needs GIMP 3 with the gimp-mcp plug-in. GIMP does not need to be open: a closed GIMP is started headless for the job and ended afterwards.
 
 ### `gimp-text`
 
@@ -476,7 +476,7 @@ Adds a text layer with GIMP's font handling and exports a PNG at the source size
 | `font` | installed font family | GIMP's `Sans-serif` |
 | `shadow` | boolean (drop shadow) | `false` |
 
-Needs GIMP 3 with the gimp-mcp plug-in and its server started.
+Needs GIMP 3 with the gimp-mcp plug-in; a closed GIMP is started headless, as for `gimp-cutout`.
 
 ### `pixel-art`
 

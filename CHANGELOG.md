@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.7 — 2026-12-03
+
+GIMP recipes no longer need GIMP open, gimp-mcp 0.8.0 is verified, and the companion tools are rechecked against upstream.
+
+- `gimp-cutout` and `gimp-text` start GIMP themselves when its server is not running. They run `gimp-console` headless with `--no-interface`, so no window opens and no dialog waits for an answer. The plug-in starts its server non-interactively, so autostart does not need to be on. When the job ends, failed or not, that GIMP and its plug-in processes are ended. A GIMP already open with its server running is used and left open. `ASSETFORGE_GIMP_AUTOSTART=0` turns this off, and `GIMP_MCP_START_TIMEOUT` (default 120 s) bounds the start. The live GIMP test uses the same path, so it runs without anyone opening GIMP.
+- `providers` and `doctor` report the installed gimp-mcp plug-in's version (`details.plugin_version`), read from the plug-in file's `PLUGIN_VERSION` without importing it. Plug-ins older than that constant report `null`.
+- `gimp-cutout` and `gimp-text` ran again against the gimp-mcp 0.8.0 plug-in in GIMP 3.2.6, with the exported pixels checked. Every command AssetForge sends is unchanged in 0.8.0.
+- `docs/UPSTREAM-EVALUATIONS.md` has a 2026-12-03 recheck. blender-skills v1.4.0 and img2threejs v2.0.1 are level with upstream. gimp-mcp 0.7.0 and 0.8.0 add live filters and MCP SDK 2.x. awesome-gamedev-agent-skills main and awesome-opus5-5-videos are documented companions. Fyrox MCP Free, a live editor bridge, is documented and not integrated.
+
 ## 0.9.6 — 2026-12-01
 
 Audio runtimes share one copy of PyTorch for certain, and a cached model is never downloaded again.

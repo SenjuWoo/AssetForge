@@ -682,11 +682,12 @@ def _detect(project=None) -> list[dict]:
         "details": {
             "config": str(gimp_folder) if gimp_folder else None,
             "plugin_installed": gimp_plugin,
+            "plugin_version": gimp.plugin_version(gimp_folder) if gimp_plugin else None,
             "port": gimp_port,
             "server_running": gimp_live,
         },
         "use": "gimp-cutout and gimp-text edit a raster through the gimp-mcp plug-in's local server; "
-               "GIMP must be open with Tools > MCP > Start MCP Server (autostart is available)",
+               "a closed GIMP is started headless (gimp-console) for the job and ended afterwards",
     })
 
     ffmpeg_path, ffmpeg_version = _probe_version(
