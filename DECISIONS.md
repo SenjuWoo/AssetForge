@@ -36,3 +36,4 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
 - **Generation stays with comfy-forge.** AssetForge calls its scripts and may start its SwarmUI or
   ComfyUI for one job; it does not own models or workflows (0.9.0).
 - **GIMP is driven through the plug-in's own protocol**, not an MCP client (0.9.2).
+- Repository rules: `main` refuses force-pushes and deletion, and `v*` tags cannot be deleted or moved, because a release's attestation and checksums point at its tag. CI is not a required check on `main`: changes are pushed directly and the release workflow refuses a tag whose commit did not pass CI.
