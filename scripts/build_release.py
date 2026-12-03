@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -42,7 +43,9 @@ class BuildError(Exception):
 
 
 def git(*args: str, binary: bool = False):
-    result = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True)
+    # TZ=UTC: git archive stamps zip entries with the commit time in the local zone,
+    # so the same commit would give different bytes on machines in different zones.
+    result = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, env={**os.environ, "TZ": "UTC"})
     if result.returncode != 0:
         raise BuildError(f"git {' '.join(args)} failed: {result.stderr.decode('utf-8', 'replace').strip()}")
     return result.stdout if binary else result.stdout.decode("utf-8", "replace").strip()
