@@ -186,6 +186,24 @@ npx playwright install chromium
 - Used by: `gimp-cutout` and `gimp-text`. The plug-in listens on `127.0.0.1:9877` by default; `GIMP_MCP_PORT` and `gimp-mcp.json` in the config folder change it, and `GIMP_MCP_TIMEOUT` (seconds, default 300) bounds each command.
 - **GIMP does not need to be open.** When nothing answers on the port, the job starts `gimp-console-<version>.exe` (found beside the GUI binary) with `--no-interface --new-instance` and the batch command `(plug-in-mcp-server RUN-NONINTERACTIVE)`: no window, no splash and no dialog to answer. It waits up to `GIMP_MCP_START_TIMEOUT` seconds (default 120) for the server, and when the job ends, failed or not, it ends that GIMP together with its plug-in processes. Every image the job opened is closed unsaved first. A GIMP that is already open with its server started is used as it is and left open. Set `ASSETFORGE_GIMP_AUTOSTART=0` to require a GIMP you started yourself. Measured: a headless cut-out job takes about 12 s, most of it GIMP's start-up.
 - `gimp-cutout` uses GIMP's contiguous (fuzzy) select from the border, grows and feathers the edge, clears it and exports PNG with alpha. `gimp-text` adds a text layer (any installed font), optionally with a drop shadow, and exports. Both keep the source size and close only the image they opened.
+### gimp-mcp for AI chats: `assetforge gimp-mcp`
+
+Register this command as the gimp-mcp MCP server instead of gimp-mcp's own server:
+
+```text
+<python with AssetForge> -m assetforge gimp-mcp [--root <gimp-mcp checkout>]
+```
+
+It runs gimp-mcp's own server on stdin/stdout, so the chat gets all of gimp-mcp's tools (86 in 0.8.0), and it puts a GIMP behind it:
+
+- A GIMP that is already open with its server running is used and left open.
+- Otherwise a headless GIMP is started the same way the recipes start one (console build, no window, no dialog). It lives exactly as long as the server. A Windows job object ends it, with its plug-in processes, even when the chat closes or the launcher is killed.
+- The server comes from `--root` or `GIMP_MCP_ROOT` (a checkout, run with `uv run`). Without either, it comes from the published `gimp-mcp-plugin` package at the installed plug-in's version, because the server and the plug-in must match. A checkout whose version differs from the installed plug-in is reported on stderr with the `install-plugin` command.
+- If no headless GIMP can be started, the server starts anyway, and gimp-mcp's tools report GIMP as unreachable.
+- Only the server writes to stdout. AssetForge's own messages go to stderr.
+
+Measured on GIMP 3.2.6 with gimp-mcp 0.8.0, from a cold start: the MCP handshake and tool list took 7 s, `get_gimp_info` and `list_images` answered, and no GIMP process or open port was left after the client disconnected.
+
 - Install the plug-in with `uvx gimp-mcp-plugin@latest install-plugin`, then restart GIMP. After a GIMP minor upgrade the plug-ins folder moves; re-run the command.
 - `providers` and `doctor` report the installed plug-in's own `PLUGIN_VERSION` as `details.plugin_version`, read from the file without importing it (`null` for plug-ins older than the constant). The gimp-mcp MCP server and plug-in must run the same version; AssetForge talks to the plug-in directly and does not use that server.
 - Evidence: both recipes ran against GIMP 3.2.6 on Windows with the gimp-mcp 0.6.0 plug-in, and again on 2026-12-03 with plug-in 0.8.0; the cut-out edge and the text pixels were checked from the exported PNG. The commands AssetForge sends (`check_server`, `open_image`, `list_images`, `export_image`, `close_image`, `call_api`, `add_text`, `apply_drop_shadow`) are unchanged in 0.8.0.

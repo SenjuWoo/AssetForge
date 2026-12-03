@@ -11,6 +11,7 @@ assetforge probe PATH --json      what a file or folder is, and the recipe comma
 assetforge recipes --json         every recipe with its inputs and parameters
 assetforge engine-check FILE.glb  Godot imports and loads the file (needs Godot 4)
 assetforge audio-setup --list     audio runtimes (speech, sfx, kokoro); `audio-setup` installs them
+assetforge gimp-mcp              gimp-mcp's MCP server on stdio with a headless GIMP behind it; register it as the GIMP MCP server
 ```
 
 Route with `probe` before choosing a recipe. Its `recommend` list holds complete commands.

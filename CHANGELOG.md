@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.8 — 2026-12-03
+
+gimp-mcp's tools reach every AI chat with GIMP running headless.
+
+- New `assetforge gimp-mcp`: run it as the gimp-mcp MCP server. It runs gimp-mcp's own server on stdio, with all of its tools, and puts a GIMP behind it. A GIMP already serving is used and left open. Otherwise a headless GIMP is started (console build, no window, no dialog) and lives exactly as long as the server. `--root` or `GIMP_MCP_ROOT` selects a checkout; without one, the published package at the installed plug-in's version is used. A version mismatch between checkout and plug-in is reported.
+- A headless GIMP that AssetForge starts, for a recipe or for the MCP server, sits in a Windows job object, so it and its plug-in processes end even when AssetForge itself is killed or a chat closes. Before, killing GIMP alone left the plug-in process holding the port.
+- The `gimp` provider names the launcher in `mcp`.
+
 ## 0.9.7 — 2026-12-03
 
 GIMP recipes no longer need GIMP open, gimp-mcp 0.8.0 is verified, and the companion tools are rechecked against upstream.
