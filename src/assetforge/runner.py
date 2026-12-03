@@ -2188,6 +2188,13 @@ def _check_params(recipe: dict, params: dict) -> None:
                                      int(params.get("texture") or 0))
         except ValueError as exc:
             raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+    if "teardown.capture" in recipe.get("steps", []):
+        from types import SimpleNamespace
+
+        try:
+            _teardown_capture_args(SimpleNamespace(params=params))
+        except RunFailed as exc:
+            raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
 
 
 def _check_providers(recipe: dict, params: dict, project: Project) -> None:
