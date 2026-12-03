@@ -1,6 +1,6 @@
 # State
 
-- **Version:** 0.11.0
+- **Version:** 0.11.1
 - **Milestone:** 0.11.0: owner audit (86 findings fixed), `verify`, JSON errors, one GPU lock, verified release workflow
 - **Active task:** none
 - **Current revision:** `v0.11.0` = `2299d65` (released); main is ahead by the release-build time zone fix and this state update

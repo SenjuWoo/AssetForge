@@ -5,5 +5,8 @@
   "dependencies": {
     "@gltf-transform/cli": "4.5.1",
     "gltf-validator": "2.0.0-dev.3.10"
+  },
+  "overrides": {
+    "glob": "^15.0.0"
   }
 }
