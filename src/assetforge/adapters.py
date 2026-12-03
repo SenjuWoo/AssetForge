@@ -55,21 +55,25 @@ def blender_gameready(provider: dict, source: Path, out_path: Path, tris: int, t
                 payload = None
             break
     result["report"] = payload
-    if result["returncode"] != 0:
-        detail = ""
-        if isinstance(payload, dict) and payload.get("error"):
-            detail = str(payload["error"])
-        else:
-            detail = (result.get("stderr") or result.get("stdout") or "")[-800:]
-        raise AdapterError(f"Blender exited {result['returncode']}: {detail}")
-    if not out_path.exists() or out_path.stat().st_size < 20:
-        raise AdapterError("Blender reported success but no GLB was written")
+    # The script's own verdict first: it names the real error, which a check
+    # of the output file would otherwise replace with "no GLB was written".
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise AdapterError(f"Blender game-ready failed: {payload.get('error')}")
+    if result["returncode"] != 0:
+        raise AdapterError(f"Blender exited {result['returncode']}: {_tail(result)}")
+    if not out_path.exists() or out_path.stat().st_size < 20:
+        raise AdapterError("Blender reported success but no GLB was written")
     return result
 
 
 CONVERTIBLE = (".fbx", ".obj", ".stl", ".ply", ".gltf", ".glb", ".dae", ".abc", ".usd", ".usda", ".usdc", ".usdz", ".blend")
+# Formats whose importer some Blender builds no longer ship. Blender 5.0 removed
+# the Collada importer; convert.py checks for the operator at run time and says
+# so, and probe passes the caveat on with its recommendation.
+IMPORTER_CAVEATS = {
+    ".dae": "Blender 5.0 and later have no Collada importer; mesh-convert needs Blender 4.x for a .dae "
+            "(set BLENDER_EXE to one), or convert the .dae to .fbx/.glb with another tool first",
+}
 
 
 def godot_import_check(provider: dict, source: Path, timeout: float = 300) -> dict:
@@ -211,9 +215,14 @@ def magick_dds(provider: dict, source: Path, target: Path, compression: str = "d
         raise AdapterError(f"ImageMagick timed out after {timeout:g}s")
     if result["returncode"] != 0:
         raise AdapterError(f"ImageMagick exited {result['returncode']}: {_tail(result)}")
-    if not target.is_file() or target.stat().st_size < 128 or target.read_bytes()[:4] != b"DDS ":
+    if not target.is_file() or target.stat().st_size < 128 or _head(target, 4) != b"DDS ":
         raise AdapterError("ImageMagick reported success but wrote no DDS file")
     return result
+
+
+def _head(path: Path, size: int) -> bytes:
+    with open(path, "rb") as handle:
+        return handle.read(size)
 
 
 def blender_build(provider: dict, out_path: Path, timeout: float = 240) -> dict:
@@ -472,7 +481,7 @@ def img2threejs_probe(root: Path, image: Path, out_json: Path, timeout: float = 
     if result.get("timed_out"):
         raise AdapterError(f"img2threejs probe timed out after {timeout:g}s")
     if result["returncode"] != 0:
-        raise AdapterError(f"img2threejs probe exited {result['returncode']}: {result['stderr'][-800:]}")
+        raise AdapterError(f"img2threejs probe exited {result['returncode']}: {_tail(result)}")
     if not out_json.exists():
         raise AdapterError("img2threejs probe wrote no JSON")
     try:

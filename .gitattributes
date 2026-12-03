@@ -1,4 +1,4 @@
-* text=auto
+* text=auto eol=lf
 assetforge text eol=lf
 *.sh text eol=lf
 *.bat text eol=crlf
@@ -6,3 +6,4 @@ assetforge text eol=lf
 *.ps1 text eol=crlf
 *.glb binary
 *.png binary
+*.zip binary

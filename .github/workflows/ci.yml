@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
@@ -17,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
-        python: ["3.12", "3.13", "3.14"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -26,14 +30,14 @@ jobs:
       - name: Install
         run: python -m pip install -e ".[dev]"
       - name: Validate JSON contracts
-        run: python -c "import json, pathlib; [json.loads(p.read_text(encoding='utf-8-sig')) for p in pathlib.Path('.').rglob('*.json') if '.venv' not in p.parts and '.tools' not in p.parts]"
+        run: python -c "import json, pathlib; [json.loads(p.read_text(encoding='utf-8-sig')) for p in pathlib.Path('.').rglob('*.json') if '.venv' not in p.parts and '.tools' not in p.parts and 'node_modules' not in p.parts]"
       - name: Test suite
-        run: python -m unittest discover -s tests -v
-      - name: CLI smoke
+        run: python -W error::DeprecationWarning -m unittest discover -s tests -v
+      - name: Self-check (the gate a maintainer runs)
         run: |
           python -m assetforge --version
+          python -m assetforge verify --json
           python -m assetforge doctor --json
-          python -m assetforge recipes list
           python -m assetforge capabilities --json
           python -m assetforge probe examples/assets --json
           python -m assetforge probe examples/assets/enchanted-fire-sword.glb
@@ -48,11 +52,13 @@ jobs:
           python -m assetforge run pixel-art --input ../examples/assets/source.png --set palette=pico8 --json
 
   package:
-    name: wheel packaging
+    name: wheel and release archive
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -65,5 +71,57 @@ jobs:
       - name: Wheel contents and CLI
         run: |
           assetforge --version
-          assetforge recipes list
+          assetforge verify --quick --json
           python -c "import zipfile, pathlib; w=next(pathlib.Path('dist').glob('*.whl')); z=zipfile.ZipFile(w); names=z.namelist(); assert any(n.endswith('data/recipes/img2threejs-codegen.json') for n in names); assert any(n.endswith('data/validate_glb.mjs') for n in names); assert any(n.endswith('data/blender/sprites.py') for n in names); assert any(n.endswith('data/recipes/comfy-3d.json') for n in names); print(w.name, len(names), 'entries')"
+      - name: Wheel builds twice to the same bytes
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python -m build --wheel --outdir w1 && python -m build --wheel --outdir w2
+          test "$(sha256sum < w1/*.whl)" = "$(sha256sum < w2/*.whl)"
+      - name: Release archive builds twice to the same bytes
+        run: python scripts/build_release.py HEAD --out release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-archive
+          path: release/
+          if-no-files-found: error
+
+  installer:
+    name: installer and updater (Windows)
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-archive
+          path: release
+      - name: Install twice, roll back, update check, uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem release -Filter 'AssetForge-*.zip' | Select-Object -First 1
+          $dest = Join-Path $env:RUNNER_TEMP 'af install (x) !y'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dest
+          $root = (Get-ChildItem -LiteralPath $dest -Directory | Select-Object -First 1).FullName
+          function Step($label, $block) { Write-Host "== $label"; & $block; if ($LASTEXITCODE -ne 0) { throw "$label failed with exit $LASTEXITCODE" } }
+          Step 'install with images and node tools' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" -WithImages -WithNodeTools }
+          Step 'second install keeps the choices' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" }
+          $state = Get-Content -LiteralPath "$root\INSTALLATION.json" -Raw | ConvertFrom-Json
+          if (-not $state.with_images -or -not $state.with_node_tools) { throw 'the second install dropped Pillow or the Node tools' }
+          Step 'doctor' { & "$root\assetforge.cmd" doctor --json }
+          Step 'verify' { & "$root\assetforge.cmd" verify --json }
+          $providers = (& "$root\assetforge.cmd" providers --json) | ConvertFrom-Json
+          foreach ($id in 'pillow', 'gltf-transform', 'gltf-validator') {
+            if (-not ($providers.providers | Where-Object { $_.id -eq $id }).available) { throw "$id is not available after the install" }
+          }
+          Step 'rollback' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" -Rollback }
+          Step 'update check on a zip install' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Update.ps1" -Check }
+          Step 'uninstall' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" -Uninstall }
+          if (Test-Path -LiteralPath "$root\.venv") { throw 'uninstall left .venv' }

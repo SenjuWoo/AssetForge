@@ -113,7 +113,16 @@ def release_version(root: Path) -> str | None:
 
 
 def _frontmatter(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8-sig")
+    """name, description, license and version from SKILL.md frontmatter.
+    Tolerant: a UTF-16 or damaged file yields what can be read, never an error."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return {}
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+    else:
+        text = raw.decode("utf-8-sig", errors="replace")
     if not text.startswith("---"):
         return {}
     end = text.find("\n---", 3)

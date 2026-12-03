@@ -1,5 +1,122 @@
 # Plan
 
+## 0.11.0 - owner upgrade audit (2026-12-03)
+
+Goal: every audited defect fixed at its cause, the forge-standard gaps closed (`verify`, JSON errors,
+doctor by cause, reproducible verified release), and the numbers in STATE.md improved or held.
+Baseline @ `7b79202`: 444 tests OK / 2 skipped, 620 s; `--version` 395 ms; `doctor --json` 1.75 s;
+`audio info` 1.59 s; wheel not reproducible; AGENTS.md 7,177 B. IDs: A = core engine audit,
+B = providers/adapters/GLB audit, C = media/installer/docs audit, S = forge standard. Ranked by cost:
+broken or untrue, fragile, slow, untidy. Verify for every code row is the full gate unless a row names
+its own: `cmd:python -m unittest discover -s tests` (and `cmd:assetforge verify` once U-S1 lands).
+
+### Broken or untrue
+
+| ID | Task | Status | Depends on | Verify | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| A1 | A FAILED job's output validates PASS and exports: record run checks on failure; `validate` FAILs a non-COMPLETE asset | complete | - | cmd:python -m unittest discover -s tests | - |
+| A2 | `write_json`/`write_text`: retry `os.replace` on Windows sharing violation (1671/2000 failed under a reader) | complete | - | gate | - |
+| A3 | `create_asset` claims the folder atomically (6 processes got one id) | complete | - | gate | - |
+| A4 | Undeclared or misspelled `--input name=` is rejected with the declared names | complete | - | gate | - |
+| A5 | Validation/budget failure inside a run exits 5, and `--json` prints the job + error | complete | - | gate | - |
+| A6 | Required providers checked before any step runs | complete | - | gate | - |
+| A7 | Input kind checked before an asset is created (exit 2, no junk asset) | complete | - | gate | - |
+| A8 | Schemas accept what the code writes (`kind: audio`, null `artifact`); records validated in tests | complete | - | gate | - |
+| A9 | `--json` on every command; errors as JSON on stdout with `--json`; no traceback exits | complete | - | gate | - |
+| B1 | `util.run` timeout kills the whole process tree (timeout=2 took 12.1 s) | complete | - | gate | - |
+| B2 | `.cmd`/`.bat` launch quotes every argument (`x&y` ran `y`; `%VAR%` expanded) | complete | - | gate | - |
+| B3 | `validate_glb` never raises on hostile input (1e400 count, deep nesting, negative stride) | complete | - | gate | - |
+| B4 | GLB-005 rejects negative offsets, strides and indices | complete | - | gate | - |
+| B5 | External image URIs contained to the GLB folder (UNC/absolute/`..` refused, not opened) | complete | - | gate | - |
+| B6 | `mesh-gameready` reports Blender's own error (payload checked before the file) | complete | - | gate | - |
+| B7 | `mesh-gameready` works on instanced meshes (multi-user transform apply) | complete | B6 | gate | - |
+| B9 | Godot detection requires 4.x | complete | - | gate | - |
+| B10 | Empty/UTF-16 VERSION or SKILL.md cannot crash detection | complete | - | gate | - |
+| C1 | `video timecode` cannot hang when the encoder dies | complete | - | gate | - |
+| C2 | 16-bit images scaled, not clipped to white | complete | - | gate | - |
+| C3 | `image-finish` keeps palette transparency | complete | - | gate | - |
+| C5 | One GPU lock around backend start + job for comfy images, music and 3D (field lesson: parallel generators) | complete | - | gate | - |
+| C7 | `Update.ps1` keeps Pillow (`with_images` remembered) | complete | - | cmd:Install.ps1/Update.ps1 twice in a scratch copy | - |
+| C8 | Update path for a release-zip install; companion file tells the truth | complete | C7 | same | - |
+| C13 | No machine path in tracked text; guard test covers every tracked `.md` and backslash forms | complete | - | gate | - |
+
+### Fragile
+
+| ID | Task | Status | Depends on | Verify | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| A10 | A bad project file in a parent folder does not break project-less commands | complete | A9 | gate | - |
+| A11 | `export --dry-run` writes nothing (and its test really asserts it) | complete | - | gate | - |
+| A12 | `validate` judges the deliverable mesh; `source` meshes are informational | complete | - | gate | - |
+| A13 | Export exit code by exception type, not message text | complete | - | gate | - |
+| A14 | A run whose saved checks hold a FAIL exits 5 | complete | A5 | gate | - |
+| A20 | One broken project recipe does not block the others | complete | - | gate | - |
+| B8 | A set `*_EXE` variable is probed alone and reported, never bypassed | complete | - | gate | - |
+| B11 | GIMP: image id re-resolved before every indexed call and before close | complete | - | gate | - |
+| B13 | Temporary SwarmUI/ComfyUI and audio workers die with AssetForge (job object) | complete | B1 | gate | - |
+| B15 | A found-but-failing tool reports its own output, not "not on PATH" | complete | - | gate | - |
+| B16 | Node available only when `node --version` works | complete | - | gate | - |
+| B19 | GIMP reply size capped; no quadratic re-parse | complete | - | gate | - |
+| B20 | GIMP open/close inside the try; close failure does not hide the error | complete | - | gate | - |
+| B21 | Subprocess output decoded as UTF-8 with replacement | complete | - | gate | - |
+| B22 | `.dae` offered only when Blender has the importer | complete | - | gate | - |
+| C4 | EXIF orientation applied on open | complete | - | gate | - |
+| C10 | Zero duration, timeout and OSError in `video`/`audio` are errors with exit 6, not tracebacks | complete | A9 | gate | - |
+| C11 | `video frames` clears stale frames | complete | - | gate | - |
+| C12 | Odd-sized video encodes (even-dimension scale) | complete | - | gate | - |
+| C14 | `.ogg` from `assetforge audio` is Vorbis; export checks the codec | complete | - | gate | - |
+| C15 | MOSS model freed before CLAP loads | complete | - | gate | - |
+| C16 | Offline miss in Whisper/CLAP retried online once | complete | - | gate | - |
+| C17 | `bar_levels` checks FFmpeg's exit and a missing ffprobe | complete | - | gate | - |
+| C21 | Installer pins `Pillow>=10.3` | complete | - | scratch install | - |
+| C22 | Installer finds Python through `py -3` and reports the probe output | complete | - | scratch install | - |
+| C23 | POSIX launcher is executable (git mode) | complete | - | cmd:git ls-files -s assetforge | - |
+| C34 | `--link` re-stats before replace and sweeps `.aflink` | complete | - | gate | - |
+| D1 | `requires-python >=3.11` (3.10 EOL 2026-10); CI 3.11-3.15; SPDX `license = "MIT"`, setuptools >=77.0.3; Pillow `getdata` deprecation | complete | - | CI on the SHA | - |
+
+### Slow or wasteful
+
+| ID | Task | Status | Depends on | Verify | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| A15/B14 | `providers.get(id)` probes one tool; full sweep runs in threads; GIMP port probe 0.1 s | complete | - | before/after ms | - |
+| S4 | Lazy imports in `cli.py` (195 ms import; exporters/runner/adapters/urllib eager) | complete | - | before/after ms | - |
+| A16 | Manifest saved once per step, not per file; one hash per input | complete | - | gate | - |
+| A17 | `export` reuses a validation whose artifact hashes still match | complete | A11 | gate | - |
+| B12 | `find_running` probes ports in parallel (28 s -> under 1 s) | complete | - | before/after s | - |
+| B17/B18 | GLB: index decode bounded by the cap; one parse per validate | complete | - | gate | - |
+| C19 | `audio trim` scans a buffer, not a Python list of every sample | complete | - | gate | - |
+| C20 | Atlas budget checked before frames are decoded | complete | - | gate | - |
+| S5 | AGENTS.md cut to what changes a decision; detail on demand in docs | complete | - | bytes before/after | - |
+
+### Untidy and standard gaps
+
+| ID | Task | Status | Depends on | Verify | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| S1 | `assetforge verify [--quick]`: every self-check, ends with a `failures` list | complete | A9 | cmd:assetforge verify --json | - |
+| S2 | `doctor` grouped by cause (toolchain, providers, payload) with a fix per failure; exit 5 on FAIL (A22) | complete | A9 | cmd:assetforge doctor --json | - |
+| S3 | Release workflow: zip built in CI from the tag, built twice, SHA256SUMS, manifest/receipt, attestation; installer run twice in CI (C26) | complete | - | CI on the SHA | - |
+| S6 | `uabs-companion.json`, `SECURITY.md`, `DECISIONS.md`; `.tools` pinned with a lockfile and `npm ci` (C27) | complete | - | file | - |
+| A18/A19/A21 | Failing check named in the message; did-you-mean for recipe/param; `recipes show ID` | complete | - | gate | - |
+| A23/A24 | Dead `--engine`, `default_profile`; `routes` shape; image step tables complete | complete | - | gate | - |
+| A25/B26 | Table-sync test (HANDLERS / STEP_NAMES / schema enum); tests for untested adapters | complete | - | gate | - |
+| B23/B24/B25/B27 | Tool output in two error paths; validator version; one `stop_tree`/`console_exe`; DDS header read | complete | B1 | gate | - |
+| C24/C25 | `INSTALLATION.json` without BOM; `Install.ps1 -Rollback` | complete | C7 | scratch install | - |
+| C28-C33 | README counts/table/synopsis, audio size, check-ID tables, undocumented params, `eol=lf`, dead links in the zip | complete | - | file:README.md, docs/ | - |
+| W1 | Workspace: `dist/` (0.9.2, 0.9.3), `build/`, egg-info removed; `prune_backups.py` report | complete | - | cmd:prune_backups.py | - |
+
+### Decisions
+
+- Findings with file:line, reproducer output and the proposed fix are the three audit reports of
+  2026-12-03 (core 25, providers 27, media/installer/docs 34); the tables above carry each one.
+  Reproducers live in the session scratch, not the repo; each broken-tier fix gets a regression test.
+- **One GPU lock, reentrant in-process.** comfy images/music/3D and audio workers take the same
+  `gpu.lock`; a nested entry in the holding process does not lock again (audio-music runs CLAP inside
+  its own job). This answers the parallel-batches lesson: AssetForge never starts two generators in one
+  invocation, the gap was two invocations racing the backend start.
+- **Python floor 3.11.** 3.10 is end-of-life and was never in CI; Pillow 13 needs 3.11.
+- **Exit codes stay 0/2/3/4/5/6.** `doctor` FAIL moves from 1 to 5; unexpected errors map to 6.
+- **Release bytes come from CI.** `git archive` is reproducible on one machine but line endings
+  depend on the checkout; `* text=auto eol=lf` plus a CI build removes the machine from the result.
+
 ## 0.9.2 - GIMP provider through gimp-mcp (2026-11-29)
 
 Goal: AssetForge can delegate raster edits to GIMP 3 through the gimp-mcp plug-in's local

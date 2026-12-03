@@ -37,8 +37,15 @@ class RecipeTests(unittest.TestCase):
                 "steps": ["subprocess.exec"],
             }
             (project.root / "recipes" / "bad.json").write_text(json.dumps(bad), encoding="utf-8")
-            with self.assertRaises(recipes.RecipeError):
-                recipes.load_all(project)
+            # Skipped, so the other recipes still load, and reported...
+            self.assertNotIn("bad-recipe", recipes.load_all(project))
+            self.assertIn("image-prep", recipes.load_all(project))
+            self.assertEqual([item["stem"] for item in recipes.problems(project)], ["bad"])
+            self.assertIn("subprocess.exec", recipes.problems(project)[0]["error"])
+            # ...and asking for it by its file name says why it does not load.
+            with self.assertRaises(recipes.RecipeError) as caught:
+                recipes.get("bad", project)
+            self.assertIn("subprocess.exec", str(caught.exception))
 
     def test_project_recipe_overrides_builtin(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -25,9 +25,10 @@ MESH_SUFFIXES = {".glb"}
 
 # Steps that turn one picture into another. A step followed by one of these
 # writes an intermediate, not the deliverable.
-IMAGE_WORK = {"image.convert", "image.tileable", "image.pbr", "image.cutout", "image.pixelate", "image.slice",
-              "gimp.cutout", "gimp.text"}
-STEP_SUFFIXES = ("-tileable", "-cutout", "-pixel", "-basecolor")
+IMAGE_WORK = {"image.convert", "image.tileable", "image.pbr", "image.cutout", "image.finish", "image.pixelate",
+              "image.slice", "gimp.cutout", "gimp.text"}
+# Longest first: "-gimp-cutout" must go before "-cutout" would leave "x-gimp".
+STEP_SUFFIXES = ("-gimp-cutout", "-gimp-text", "-basecolor", "-finished", "-tileable", "-cutout", "-pixel")
 
 
 def _base(path: Path) -> str:
@@ -55,6 +56,11 @@ class ProviderMissing(RunFailed):
     pass
 
 
+class ValidationFailed(RunFailed):
+    """A run stopped because what it made failed a check or a budget (exit 5),
+    not because a tool or input broke (exit 6)."""
+
+
 def _provider(ctx, provider_id: str) -> dict:
     item = providers.get(provider_id, ctx.project)
     if not item.get("available"):
@@ -62,9 +68,13 @@ def _provider(ctx, provider_id: str) -> dict:
     return item
 
 
-def _mark_failed(asset: Asset) -> None:
+def _mark_failed(asset: Asset, checks: list[dict] | None = None) -> None:
     try:
         asset.manifest["status"] = "FAILED"
+        if checks:
+            # Keep what the run measured before it stopped: `validate` carries
+            # run-only evidence forward and reports why the asset failed.
+            asset.manifest["validation"] = list(checks)
         asset.save()
     except Exception:
         # A failed status write must not hide the original job failure.
@@ -235,15 +245,19 @@ def _image_atlas(ctx: Context) -> dict:
         )
     copied = []
     provenance = ctx.job.data.setdefault("sources", {}).setdefault("source_frames", [])
-    for path in files:
-        record = ctx.asset.add_input(path, "image")
-        copied.append(ctx.project.root / record["path"])
-        provenance.append({
-            "name": path.name,
-            "original": str(path.resolve()),
-            "sha256": record["sha256"],
-            "input": record["path"],
-        })
+    try:
+        for path in files:
+            record = ctx.asset.add_input(path, "image", save=False)
+            copied.append(ctx.project.root / record["path"])
+            provenance.append({
+                "name": path.name,
+                "original": str(path.resolve()),
+                "sha256": record["sha256"],
+                "input": record["path"],
+            })
+    finally:
+        # One manifest write for the batch; a crash mid-loop still records what was copied.
+        ctx.asset.save()
     ctx.job.save()
     target = ctx.asset.path("outputs", "atlas.png")
     metadata = ctx.asset.path("outputs", "atlas.json")
@@ -267,7 +281,12 @@ def _glb_inspect(ctx: Context) -> dict:
     ctx.artifact(source, "mesh", "converted" if "convert" in ctx.outputs else "source")
     if ctx.asset.primary("mesh") is None:
         ctx.asset.set_primary("mesh", source)
-    stats = inspect_glb(source)
+    try:
+        stats = inspect_glb(source)
+    except GlbError as exc:
+        # A file that cannot be read as a GLB is a validation result, not a crash.
+        ctx.validation.append({"id": "GLB-001", "status": "FAIL", "artifact": source.name, "detail": str(exc)})
+        return {"status": "FAIL", "detail": str(exc)}
     ctx.outputs["stats"] = stats
     ctx.report(f"{source.stem}-inspect.json", stats)
     return {
@@ -292,7 +311,11 @@ def _glb_validate(ctx: Context) -> dict:
     ctx.report(f"{source.stem}-validation.json", report)
     for check in report["checks"]:
         ctx.validation.append({"artifact": source.name, **check})
-    return {"status": report["status"], "detail": ", ".join(f"{key}={value}" for key, value in report["summary"].items())}
+    detail = ", ".join(f"{key}={value}" for key, value in report["summary"].items())
+    failing = [check for check in report["checks"] if check["status"] == "FAIL"]
+    if failing:
+        detail += "; " + "; ".join(f"{check['id']}: {check['detail']}" for check in failing[:3])
+    return {"status": report["status"], "detail": detail}
 
 
 def _glb_optimize(ctx: Context) -> dict:
@@ -385,7 +408,7 @@ def _blender_gameready(ctx: Context) -> dict:
         gameready.reject_over_cap(stats["triangles"], hard_cap, budget_name)
     except ValueError as exc:
         target.unlink(missing_ok=True)
-        raise RunFailed(f"{exc} Source had {before}.") from exc
+        raise ValidationFailed(f"{exc} Source had {before}.") from exc
     ctx.outputs["mesh"] = target
     report = result.get("report") or {}
     report["triangle_cap"] = hard_cap
@@ -630,14 +653,14 @@ def _blender_skills_qa(ctx: Context) -> dict:
     }
     ctx.asset.save()
     if errors:
-        raise RunFailed(f"blender-asset-qa gate failed: {errors[0]}")
+        raise ValidationFailed(f"blender-asset-qa gate failed: {errors[0]}")
     if warnings and not warnings_accepted:
-        raise RunFailed(
+        raise ValidationFailed(
             f"blender-asset-qa reported {len(warnings)} warning(s); fix them or "
             "pass --set warning_note=<reason for accepting>"
         )
     if not passed:
-        raise RunFailed("blender-asset-qa reported failure without error or warning details")
+        raise ValidationFailed("blender-asset-qa reported failure without error or warning details")
     return {
         "status": "PASS",
         "detail": f"{triangles} tris; QA {len(warnings)} warning(s); 2 review sheets; visual {visual_review}",
@@ -870,10 +893,13 @@ def _comfykit_import(ctx: Context) -> dict:
     if not files:
         raise RunFailed(f"no images in {source_dir}")
     imported = []
-    for path in files[:limit]:
-        record = ctx.asset.add_input(path, "image")
-        imported.append(record)
-        ctx.artifact(Path(ctx.project.root) / record["path"], "image", "imported")
+    try:
+        for path in files[:limit]:
+            record = ctx.asset.add_input(path, "image", save=False)
+            imported.append(record)
+            ctx.artifact(Path(ctx.project.root) / record["path"], "image", "imported", save=False)
+    finally:
+        ctx.asset.save()
     ctx.outputs["images"] = [Path(ctx.project.root) / item["path"] for item in imported]
     ctx.outputs["image"] = ctx.outputs["images"][0]
     ctx.asset.set_primary("image", ctx.outputs["image"])
@@ -997,9 +1023,12 @@ def _teardown_build(ctx: Context) -> dict:
         raise RunFailed(str(exc)) from exc
     # The page and anything the build placed beside it (external models,
     # decoders listed in <name>.assets.json) are the deliverable.
-    for path in sorted((out / "dist").rglob("*")):
-        if path.is_file():
-            ctx.artifact(path, "page" if path == page else "page-asset", path.name)
+    try:
+        for path in sorted((out / "dist").rglob("*")):
+            if path.is_file():
+                ctx.artifact(path, "page" if path == page else "page-asset", path.name, save=False)
+    finally:
+        ctx.asset.save()
     ctx.asset.set_primary("page", page)
     ctx.outputs.update({"page": page, "teardown_out": out, "teardown_name": sim.name})
     ctx.validation.append({
@@ -1064,8 +1093,11 @@ def _teardown_capture(ctx: Context) -> dict:
     # A review sheet comes with its full-size frames in `<sheet>-frames/`.
     frames = target.with_name(target.stem + "-frames")
     if kind == "png" and frames.is_dir():
-        for frame in sorted(frames.glob("*.png")):
-            ctx.artifact(frame, "preview-frame", f"{frames.name}/{frame.name}")
+        try:
+            for frame in sorted(frames.glob("*.png")):
+                ctx.artifact(frame, "preview-frame", f"{frames.name}/{frame.name}", save=False)
+        finally:
+            ctx.asset.save()
     ctx.asset.set_primary(role, target)
     ctx.validation = [item for item in ctx.validation if item["id"] != "TEARDOWN-RENDER"]
     ctx.validation.append({
@@ -1171,18 +1203,21 @@ def _alternates(item: dict, best: str, check=None) -> list[dict]:
 
 
 def _record_takes(ctx: Context, result: dict, work: Path) -> None:
-    for item in result.get("items", []):
-        for take in item.get("takes", []):
-            path = Path(take["path"])
+    try:
+        for item in result.get("items", []):
+            for take in item.get("takes", []):
+                path = Path(take["path"])
+                if path.is_file():
+                    ctx.artifact(path, "audio-take", f"takes/{path.name}", save=False)
+        for audition in result.get("auditions") or []:
+            path = Path(audition["path"])
             if path.is_file():
-                ctx.artifact(path, "audio-take", f"takes/{path.name}")
-    for audition in result.get("auditions") or []:
-        path = Path(audition["path"])
-        if path.is_file():
-            ctx.artifact(path, "audio-take", f"takes/{path.name}")
-    reference = result.get("reference_audio")
-    if reference and Path(reference).is_file() and Path(reference).resolve().is_relative_to(work):
-        ctx.artifact(Path(reference), "audio-reference", "reference voice")
+                ctx.artifact(path, "audio-take", f"takes/{path.name}", save=False)
+        reference = result.get("reference_audio")
+        if reference and Path(reference).is_file() and Path(reference).resolve().is_relative_to(work):
+            ctx.artifact(Path(reference), "audio-reference", "reference voice", save=False)
+    finally:
+        ctx.asset.save()
     ctx.report("audio-generation.json", {k: v for k, v in result.items() if k != "traceback"})
 
 
@@ -1343,9 +1378,12 @@ def _audio_source(ctx: Context) -> dict:
         if len(files) > 200:
             raise RunFailed("at most 200 audio files per run")
         copies = []
-        for path in files:
-            record = ctx.asset.add_input(path, "audio")
-            copies.append(ctx.project.root / record["path"])
+        try:
+            for path in files:
+                record = ctx.asset.add_input(path, "audio", save=False)
+                copies.append(ctx.project.root / record["path"])
+        finally:
+            ctx.asset.save()
     else:
         if source.suffix.lower() not in audio.AUDIO_SUFFIXES:
             raise RunFailed(f"{source.name} is not an audio file AssetForge finishes")
@@ -1558,7 +1596,8 @@ def _comfyforge_music(ctx: Context) -> dict:
                 take["music_seconds"] = round(min(tail), 2) if tail else seconds
             except audio.AudioError:
                 pass
-        ctx.artifact(Path(take["path"]), "audio-take", f"takes/{Path(take['path']).parent.name}-{Path(take['path']).name}")
+        ctx.artifact(Path(take["path"]), "audio-take", f"takes/{Path(take['path']).parent.name}-{Path(take['path']).name}", save=False)
+    ctx.asset.save()
 
     def rank(take: dict) -> tuple:
         full = take["music_seconds"] is None or take["music_seconds"] >= 0.9 * seconds
@@ -1927,7 +1966,7 @@ def _blender_sprites(ctx: Context) -> dict:
     ctx.validation.append({"artifact": name, "id": "SPRITE-VISUAL", "status": "NOT_TESTED",
                            "detail": "frames were rendered, not looked at; open the sheet before using it"})
     if empty:
-        raise RunFailed(f"{len(empty)} rendered frame(s) are empty: {', '.join(empty[:5])}")
+        raise ValidationFailed(f"{len(empty)} rendered frame(s) are empty: {', '.join(empty[:5])}")
     return {"status": "WARNING" if clipped or notes else "PASS",
             "detail": f"{len(report['files'])} frame(s), sheet {sheet['width']}x{sheet['height']}"
                       + (f"; {len(clipped)} touch the edge" if clipped else "") + (f"; {'; '.join(notes)}" if notes else "")}
@@ -2022,6 +2061,41 @@ HANDLERS = {
 }
 
 
+# What a declared input kind accepts. `file` stays open: audio-process takes a
+# file or a folder of sounds, mesh-convert any format Blender reads, and a
+# palette is a text file or a picture.
+KIND_SUFFIXES = {
+    "image": IMAGE_SUFFIXES | {".tif", ".tiff"},
+    "mesh": MESH_SUFFIXES,
+}
+
+
+def _declared_kinds(recipe: dict) -> dict[str, str]:
+    kinds = {}
+    spec = recipe.get("input") or {}
+    if spec.get("kind"):
+        kinds[spec.get("name") or "input"] = spec["kind"]
+    for name, item in (recipe.get("inputs") or {}).items():
+        if item.get("kind"):
+            kinds[name] = item["kind"]
+    return kinds
+
+
+def _check_kind(recipe: dict, name: str, path: Path, kind: str) -> None:
+    path = Path(path)
+    if kind == "directory":
+        if not path.is_dir():
+            raise RecipeError(f"recipe {recipe['id']} takes a folder as --input {name}=<folder>; {path} is a file")
+        return
+    if kind in KIND_SUFFIXES:
+        accepted = KIND_SUFFIXES[kind]
+        if path.is_dir() or path.suffix.lower() not in accepted:
+            what = "a folder" if path.is_dir() else (path.suffix.lower() or "a file without an extension")
+            hint = " (convert other formats with mesh-convert)" if kind == "mesh" else ""
+            raise RecipeError(f"input {name!r} of recipe {recipe['id']} must be {'an' if kind == 'image' else 'a'} {kind} "
+                              f"file ({', '.join(sorted(accepted))}); got {what}{hint}")
+
+
 def _check_inputs(recipe: dict, inputs: dict[str, Path]) -> None:
     spec = recipe.get("input") or {}
     if spec.get("required"):
@@ -2031,20 +2105,28 @@ def _check_inputs(recipe: dict, inputs: dict[str, Path]) -> None:
     for name, item in (recipe.get("inputs") or {}).items():
         if item.get("required") and name not in inputs:
             raise RecipeError(f"recipe {recipe['id']} requires --input {name}=<path>")
+    kinds = _declared_kinds(recipe)
     for name, path in inputs.items():
         if not Path(path).exists():
             raise RecipeError(f"input {name!r} does not exist: {path}")
+        # Only declared names are checked, so direct API callers passing an
+        # extra name keep working; the CLI rejects undeclared names itself.
+        if name in kinds:
+            _check_kind(recipe, name, path, kinds[name])
 
 
 def _voice_needs(params: dict) -> list[str]:
     runtime = audio.ENGINE_RUNTIME.get(str(params.get("engine") or "qwen3-tts"), "speech")
-    # Kokoro's words are checked by Whisper, which lives in the speech runtime.
-    return [f"audio-{runtime}"] + (["audio-speech"] if params.get("check", True) else [])
+    # Kokoro's words are checked by Whisper, which lives in the speech runtime;
+    # without it the transcript check is NOT_TESTED, so it is optional there.
+    return [f"audio-{runtime}"] + (["audio-speech?"] if params.get("check", True) and runtime != "speech" else [])
 
 
 # What each step calls. A dry run lists these, so a new step must be entered
-# here (the tests compare this table with recipes.STEP_NAMES). Checkers that
-# only add evidence when present (the official validator, CLAP) are listed too.
+# here (the tests compare this table with recipes.STEP_NAMES). A trailing "?"
+# marks a checker the step uses only when present (the official validator,
+# CLAP, Whisper for Kokoro): it is listed, but a real run does not wait for it.
+# Every other entry is required: a real run refuses to start without it.
 STEP_PROVIDERS = {
     "image.inspect": ["pillow"], "image.thumbnail": ["pillow"],
     "image.convert": lambda params: ["pillow"] + (["imagemagick"] if params.get("format") == "dds" else []),
@@ -2052,12 +2134,12 @@ STEP_PROVIDERS = {
     "image.tileable": ["pillow"], "image.pbr": ["pillow"], "image.cutout": ["pillow"], "image.finish": ["pillow"],
     "gimp.cutout": ["gimp"], "gimp.text": ["gimp"],
     "image.pixelate": ["pillow"], "image.slice": ["pillow"],
-    "glb.inspect": [], "glb.validate": ["gltf-validator"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
+    "glb.inspect": [], "glb.validate": ["gltf-validator?"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
     "blender.sample": ["blender"], "blender.gameready": ["blender"], "blender.convert": ["blender"],
     "blender.sprites": ["blender", "pillow"],
     **{f"blender.skills.{name}": ["blender-skills", "blender"] for name in ("build", "material", "qa", "export", "run")},
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
-    "comfyforge.music": lambda params: ["comfy-forge"] + (["audio-sfx"] if params.get("check", True) else []),
+    "comfyforge.music": lambda params: ["comfy-forge"] + (["audio-sfx?"] if params.get("check", True) else []),
     "comfyforge.model3d": ["comfy-forge"],
     "img2threejs.probe": ["img2threejs"], "img2threejs.codegen": ["img2threejs"],
     "teardown.build": ["teardown", "node"],
@@ -2068,21 +2150,57 @@ STEP_PROVIDERS = {
 }
 
 
-def plan(recipe: dict, inputs: dict[str, Path], params: dict, project: Project | None = None) -> dict:
-    providers_now = {item["id"]: item for item in providers.detect(project)}
-    needs = []
+def needs(recipe: dict, params: dict) -> tuple[list[str], list[str]]:
+    """(required, optional) provider ids for a recipe with these params."""
+    required: list[str] = []
+    optional: list[str] = []
     for step in recipe["steps"]:
         entry = STEP_PROVIDERS.get(step, [])
-        needs.extend(entry(params) if callable(entry) else entry)
+        for item in (entry(params) if callable(entry) else entry):
+            name, soft = (item[:-1], True) if item.endswith("?") else (item, False)
+            bucket = optional if soft else required
+            if name not in bucket:
+                bucket.append(name)
+    optional = [name for name in optional if name not in required]
+    return required, optional
+
+
+def plan(recipe: dict, inputs: dict[str, Path], params: dict, project: Project | None = None) -> dict:
+    providers_now = {item["id"]: item for item in providers.detect(project)}
+    required, optional = needs(recipe, params)
     return {
         "recipe": recipe["id"],
         "asset": None,
         "inputs": {name: str(path) for name, path in inputs.items()},
         "params": params,
         "steps": recipe["steps"],
-        "providers": {item: providers_now.get(item) for item in sorted(set(needs))},
+        "providers": {item: providers_now.get(item) for item in sorted(set(required) | set(optional))},
+        "optional_providers": sorted(optional),
         "dry_run": True,
     }
+
+
+def _check_params(recipe: dict, params: dict) -> None:
+    """Parameter ranges a step would refuse, refused before an asset or job exists (exit 2)."""
+    if "blender.gameready" in recipe.get("steps", []):
+        try:
+            gameready.resolve_budget(str(params.get("budget") or "game"), int(params.get("tris") or 0),
+                                     int(params.get("texture") or 0))
+        except ValueError as exc:
+            raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+
+
+def _check_providers(recipe: dict, params: dict, project: Project) -> None:
+    """Refuse a real run before anything is created when a step's required
+    provider is missing, instead of failing after an hour of earlier steps."""
+    required, _ = needs(recipe, params)
+    missing = []
+    for provider_id in required:
+        item = providers.get(provider_id, project)
+        if not item.get("available"):
+            missing.append(f"{provider_id} is unavailable: {item.get('reason') or 'not installed'}")
+    if missing:
+        raise ProviderMissing(f"recipe {recipe['id']} cannot run: " + "; ".join(missing))
 
 
 def execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dict, name: str | None = None, dry_run: bool = False):
@@ -2093,8 +2211,10 @@ def execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dic
 
 def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dict, name: str | None, dry_run: bool):
     _check_inputs(recipe, inputs)
+    _check_params(recipe, params)
     if dry_run:
         return plan(recipe, inputs, params, project), None, None
+    _check_providers(recipe, params, project)
 
     # Name the asset after what went in, so a folder of results is readable.
     # A `name` the caller chose (a voice line, an effect, a track) names the
@@ -2130,16 +2250,18 @@ def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: di
             status = result.get("status", "PASS")
             job.step(step, "OK" if status in ("PASS", "WARNING", "NOT_TESTED") else "FAIL", result.get("detail", ""), outcome=status)
             if status == "FAIL":
-                raise RunFailed(f"{step} failed: {result.get('detail', '')}")
+                # The step ran and what it made failed its checks: exit 5, not 6.
+                raise ValidationFailed(f"{step} failed: {result.get('detail', '')}")
         asset.manifest["status"] = "COMPLETE"
         asset.save()
         job.finish("SUCCEEDED")
         return job, asset, ctx
     except (RunFailed, StoreError, RecipeError, images.ImageError, adapters.AdapterError, gimp.GimpError, GlbError, OSError) as exc:
         message = str(exc) or type(exc).__name__
-        _mark_failed(asset)
+        _mark_failed(asset, ctx.validation)
         job.step("failed", "FAIL", message)
         job.finish("FAILED", message)
+        exc.job = job  # the CLI reports the job record with the error
         raise
     except KeyboardInterrupt:
         # The user stopped it. The job ends CANCELLED (the schema's reserved
@@ -2152,7 +2274,9 @@ def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: di
         # still finish FAILED with the real type and message instead of hanging
         # in RUNNING.
         message = f"unexpected {type(exc).__name__}: {exc}"
-        _mark_failed(asset)
+        _mark_failed(asset, ctx.validation)
         job.step("failed", "FAIL", message)
         job.finish("FAILED", message)
-        raise RunFailed(message) from exc
+        failure = RunFailed(message)
+        failure.job = job
+        raise failure from exc

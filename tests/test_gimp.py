@@ -152,9 +152,11 @@ class ProtocolTests(unittest.TestCase):
         with Image.open(target) as image:
             self.assertEqual(image.getpixel((0, 0))[3], 0)
             self.assertEqual(image.getpixel((32, 24))[3], 255)
+        # The image's index is looked up again before every indexed call: an
+        # image the user opens mid-job shifts GIMP's list.
         self.assertEqual([item["type"] for item in self.plugin.requests],
                          ["check_server", "open_image", "list_images", "call_api",
-                          "export_image", "close_image"])
+                          "list_images", "export_image", "list_images", "close_image"])
         script = self.plugin.requests[3]["params"]["args"][1][0]
         self.assertIn("gimp-image-select-contiguous-color", script)
         self.assertIn("context_set_sample_threshold_int(20)", script)

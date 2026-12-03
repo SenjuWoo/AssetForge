@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import re
 import struct
 from pathlib import Path
 from urllib.parse import unquote
@@ -31,6 +33,7 @@ class GlbError(RuntimeError):
 
 def _parse(path: Path):
     data = Path(path).read_bytes()
+    view = memoryview(data)  # chunk slices without copying the BIN chunk
     if len(data) < 12:
         raise GlbError("file is shorter than a GLB header")
     magic, version, declared = struct.unpack_from("<III", data, 0)
@@ -46,7 +49,7 @@ def _parse(path: Path):
     while offset + 8 <= len(data):
         length, kind = struct.unpack_from("<II", data, offset)
         offset += 8
-        payload = data[offset : offset + length]
+        payload = view[offset : offset + length]
         if len(payload) != length:
             problems.append(f"chunk at {offset - 8} is truncated")
         chunks.append((kind, payload))
@@ -55,10 +58,12 @@ def _parse(path: Path):
     if json_chunk is None:
         raise GlbError("GLB has no JSON chunk")
     try:
-        text = json_chunk.decode("utf-8").rstrip("\x00 \t\r\n")
+        text = bytes(json_chunk).decode("utf-8").rstrip("\x00 \t\r\n")
         doc = json.loads(text)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise GlbError(f"JSON chunk does not parse: {exc}") from exc
+    except RecursionError:
+        raise GlbError("JSON chunk nests too deeply to read") from None
     _require_shape(doc)
     bin_chunk = next((payload for kind, payload in chunks if kind == CHUNK_BIN), b"")
     return doc, bin_chunk, {"bytes": len(data), "declared": declared, "problems": problems}
@@ -86,6 +91,54 @@ def _require_shape(doc) -> None:
             raise GlbError(f"mesh {index} primitives must be an array of objects")
         if any(not isinstance(item.get("attributes", {}), dict) for item in primitives):
             raise GlbError(f"mesh {index} has a primitive whose attributes are not an object")
+
+
+def _uint(value, default: int | None = 0) -> int | None:
+    """A glTF index, offset or count: a non-negative integer, or None.
+
+    JSON integers arrive as int, sometimes as an integral float (3.0). A bool,
+    a negative number, a fraction, an infinity or a string is not one; Python
+    would otherwise accept -1 as "the last item" or raise on 1e400."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer() and value >= 0:
+        return int(value)
+    return None
+
+
+def _stride(view: dict, element: int) -> int | None:
+    """A bufferView's byteStride: absent means tightly packed (`element`);
+    present it must be a multiple of 4 from 4 to 252 (glTF 2.0, 3.6.2.4)."""
+    value = view.get("byteStride")
+    if value is None:
+        return element
+    stride = _uint(value, None)
+    if stride is None or not 4 <= stride <= 252 or stride % 4:
+        return None
+    return stride
+
+
+def _layout(doc: dict, accessor: dict, element: int):
+    """(view, start, stride, count) of an accessor in buffer 0, every field
+    checked: non-negative integer indexes, offsets and count and a valid
+    stride. None when any is malformed; the bounds check reports it."""
+    view_index = _uint(accessor.get("bufferView"), None)
+    views = doc.get("bufferViews") or []
+    if view_index is None or view_index >= len(views):
+        return None
+    view = views[view_index]
+    buffer_index = _uint(view.get("buffer"))
+    view_offset = _uint(view.get("byteOffset"))
+    accessor_offset = _uint(accessor.get("byteOffset"))
+    count = _uint(accessor.get("count"))
+    stride = _stride(view, element)
+    if None in (buffer_index, view_offset, accessor_offset, count, stride):
+        return None
+    return view, buffer_index, view_offset + accessor_offset, stride, count
 
 
 def _accessor_count(doc: dict, index) -> int:
@@ -133,23 +186,28 @@ def _bbox(doc: dict):
     return {"min": low, "max": high, "size": [round(high[i] - low[i], 6) for i in range(3)]}
 
 
-def _read_indices(doc: dict, binary: bytes, accessor_index: int):
-    """Return index values, or None when the accessor layout is unsupported."""
-    try:
-        accessor = doc["accessors"][int(accessor_index)]
-        buffer_view = doc["bufferViews"][accessor["bufferView"]]
-    except (KeyError, TypeError, ValueError, IndexError):
+def _read_indices(doc: dict, binary: bytes, accessor_index: int, limit: int | None = None):
+    """Return index values, at most `limit` of them, or None when the
+    accessor layout is unsupported or malformed."""
+    index = _uint(accessor_index, None)
+    accessors = doc.get("accessors") or []
+    if index is None or index >= len(accessors):
         return None
+    accessor = accessors[index]
     if accessor.get("type") != "SCALAR" or accessor.get("componentType") not in INDEX_TYPES:
         return None
-    if accessor.get("sparse") or buffer_view.get("buffer", 0) != 0:
-        return None
     fmt, width = INDEX_TYPES[accessor["componentType"]]
-    start = int(buffer_view.get("byteOffset", 0)) + int(accessor.get("byteOffset", 0))
-    stride = int(buffer_view.get("byteStride") or width)
-    count = int(accessor.get("count", 0))
-    if start < 0 or count < 0 or start + stride * max(count - 1, 0) + width > len(binary):
+    layout = _layout(doc, accessor, width)
+    if layout is None or accessor.get("sparse") or layout[1] != 0:
         return None
+    _, _, start, stride, count = layout
+    if start + stride * max(count - 1, 0) + width > len(binary):
+        return None
+    if limit is not None:
+        count = min(count, max(int(limit), 0))
+    if stride == width:
+        # Tightly packed (the usual case): one cast instead of a call per value.
+        return memoryview(binary)[start:start + count * width].cast(fmt[1]).tolist()
     return [struct.unpack_from(fmt, binary, start + i * stride)[0] for i in range(count)]
 
 
@@ -164,7 +222,8 @@ def _degenerate_triangles(doc: dict, binary: bytes):
             if total >= DEGENERATE_LIMIT:
                 capped = True
                 break
-            values = _read_indices(doc, binary, primitive["indices"])
+            # Decode no more indices than the remaining cap can inspect.
+            values = _read_indices(doc, binary, primitive["indices"], limit=(DEGENERATE_LIMIT - total) * 3)
             if values is None:
                 capped = True
                 continue
@@ -235,17 +294,44 @@ def image_size(data: bytes):
 
 
 def _view_bytes(doc: dict, binary: bytes, view_index):
+    index = _uint(view_index, None)
+    views = doc.get("bufferViews") or []
+    if index is None or index >= len(views):
+        return None
+    view = views[index]
+    start = _uint(view.get("byteOffset"))
+    length = _uint(view.get("byteLength"))
+    if _uint(view.get("buffer")) != 0 or start is None or length is None:
+        return None
+    end = start + length
+    if end > len(binary):
+        return None
+    return bytes(binary[start:end])
+
+
+_URI_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def external_image_path(folder: Path, uri: str) -> Path | None:
+    """The file an external image URI names, or None when the URI may not be
+    opened: one with a scheme (http:, file:, a drive letter), an absolute or
+    UNC path (`/x`, `\\x`, `//host/share`), a colon anywhere (an NTFS stream)
+    or one that leaves the GLB's folder through `..`. Decided on the decoded
+    text alone, before anything touches the filesystem, so a hostile URI
+    cannot make AssetForge reach a network share (and send it credentials)."""
+    text = unquote(str(uri or ""))
+    if not text or "\x00" in text or _URI_SCHEME.match(text) or ":" in text:
+        return None
+    if text.startswith(("/", "\\")):
+        return None
+    base = os.path.abspath(str(folder))  # lexical: no filesystem access
+    joined = os.path.abspath(os.path.join(base, text))
     try:
-        view = doc["bufferViews"][int(view_index)]
-    except (KeyError, TypeError, ValueError, IndexError):
+        if os.path.commonpath([base, joined]) != base:
+            return None
+    except ValueError:  # different drives
         return None
-    if view.get("buffer", 0) != 0:
-        return None
-    start = int(view.get("byteOffset", 0))
-    end = start + int(view.get("byteLength", 0))
-    if start < 0 or end > len(binary):
-        return None
-    return binary[start:end]
+    return Path(joined)
 
 
 def _image_details(doc: dict, binary: bytes, folder: Path) -> list[dict]:
@@ -268,11 +354,12 @@ def _image_details(doc: dict, binary: bytes, folder: Path) -> list[dict]:
                 data = None
         elif image.get("uri"):
             item["source"] = "external"
-            target = folder / unquote(str(image["uri"]))
+            target = external_image_path(folder, image["uri"])
             try:
-                with open(target, "rb") as handle:
-                    data = handle.read(1 << 16)
-                item["bytes"] = target.stat().st_size
+                if target is not None:
+                    with open(target, "rb") as handle:
+                        data = handle.read(1 << 16)
+                    item["bytes"] = target.stat().st_size
             except OSError:
                 data = None
         if data is not None:
@@ -287,21 +374,23 @@ def _image_details(doc: dict, binary: bytes, folder: Path) -> list[dict]:
 
 def _read_accessor(doc: dict, binary: bytes, accessor_index, limit: int = SAMPLE_LIMIT):
     """Rows of an accessor as tuples, at most `limit` rows. None when the layout
-    is sparse, external or out of bounds; the bounds check reports those."""
-    try:
-        accessor = doc["accessors"][int(accessor_index)]
-        view = doc["bufferViews"][accessor["bufferView"]]
-    except (KeyError, TypeError, ValueError, IndexError):
+    is sparse, external, malformed or out of bounds; the bounds check reports those."""
+    index = _uint(accessor_index, None)
+    accessors = doc.get("accessors") or []
+    if index is None or index >= len(accessors):
         return None
+    accessor = accessors[index]
     code = COMPONENT_FORMAT.get(accessor.get("componentType"))
     width = TYPE_COUNT.get(accessor.get("type"))
-    if code is None or width is None or accessor.get("sparse") or view.get("buffer", 0) != 0:
+    if code is None or width is None or accessor.get("sparse"):
         return None
     element = COMPONENT_SIZE[accessor["componentType"]] * width
-    stride = int(view.get("byteStride") or element)
-    start = int(view.get("byteOffset", 0)) + int(accessor.get("byteOffset", 0))
-    count = min(int(accessor.get("count", 0)), limit)
-    if start < 0 or count < 0 or start + stride * max(count - 1, 0) + element > len(binary):
+    layout = _layout(doc, accessor, element)
+    if layout is None or layout[1] != 0:
+        return None
+    _, _, start, stride, count = layout
+    count = min(count, limit)
+    if start + stride * max(count - 1, 0) + element > len(binary):
         return None
     fmt = "<" + code * width
     return [struct.unpack_from(fmt, binary, start + row * stride) for row in range(count)]
@@ -552,7 +641,7 @@ def _rig_checks(doc: dict, binary: bytes) -> list[dict]:
 
 
 # What a reader raises when a value has the wrong type or points nowhere.
-MALFORMED = (TypeError, ValueError, AttributeError, KeyError, IndexError)
+MALFORMED = (TypeError, ValueError, AttributeError, KeyError, IndexError, OverflowError, RecursionError, struct.error)
 
 
 def inspect_glb(path: Path) -> dict:
@@ -562,8 +651,8 @@ def inspect_glb(path: Path) -> dict:
         raise GlbError(f"glTF JSON is malformed: {type(exc).__name__}: {exc}") from exc
 
 
-def _inspect(path: Path) -> dict:
-    doc, binary, container = _parse(path)
+def _inspect(path: Path, parsed=None) -> dict:
+    doc, binary, container = parsed if parsed is not None else _parse(path)
     primitives = 0
     triangles = 0
     vertices = 0
@@ -635,34 +724,46 @@ def _bounds_checks(doc: dict, binary: bytes) -> list[dict]:
     if not buffers:
         return [_check("GLB-005", "FAIL", "document declares no buffers")]
     for index, buffer in enumerate(buffers):
-        length = int(buffer.get("byteLength", 0))
+        length = _uint(buffer.get("byteLength"))
+        if length is None:
+            checks.append(_check("GLB-005", "FAIL", f"buffer {index} byteLength is not a non-negative integer"))
+            break
         if index == 0 and not buffer.get("uri") and length > len(binary):
             checks.append(_check("GLB-005", "FAIL", f"buffer {index} declares {length} bytes but BIN has {len(binary)}"))
     for index, view in enumerate(doc.get("bufferViews", [])):
-        length = int(view.get("byteLength", 0))
-        offset = int(view.get("byteOffset", 0))
-        buffer_index = int(view.get("buffer", 0))
-        buffer_length = int(buffers[buffer_index].get("byteLength", 0)) if buffer_index < len(buffers) else 0
-        if offset < 0 or length <= 0 or offset + length > buffer_length:
+        length = _uint(view.get("byteLength"))
+        offset = _uint(view.get("byteOffset"))
+        buffer_index = _uint(view.get("buffer"))
+        if buffer_index is None or buffer_index >= len(buffers):
+            checks.append(_check("GLB-005", "FAIL", f"bufferView {index} names missing buffer {view.get('buffer')}"))
+            break
+        buffer_length = _uint(buffers[buffer_index].get("byteLength")) or 0
+        if offset is None or not length or offset + length > buffer_length:
             checks.append(_check("GLB-005", "FAIL", f"bufferView {index} is outside buffer {buffer_index}"))
+            break
+        if "byteStride" in view and _stride(view, 4) is None:
+            checks.append(_check("GLB-005", "FAIL", f"bufferView {index} byteStride {view.get('byteStride')!r} is not a multiple of 4 from 4 to 252"))
             break
     for index, accessor in enumerate(doc.get("accessors", [])):
         view_index = accessor.get("bufferView")
         if view_index is None:
             continue
-        if not isinstance(view_index, int) or view_index >= len(doc.get("bufferViews", [])):
+        if _uint(view_index, None) is None or view_index >= len(doc.get("bufferViews", [])):
             checks.append(_check("GLB-005", "FAIL", f"accessor {index} names missing bufferView {view_index}"))
             break
-        view = doc["bufferViews"][view_index]
         component = COMPONENT_SIZE.get(accessor.get("componentType"))
         count = TYPE_COUNT.get(accessor.get("type"))
         if component is None or count is None:
             checks.append(_check("GLB-005", "WARNING", f"accessor {index} has an unusual component/type"))
             continue
         element = component * count
-        stride = int(view.get("byteStride") or element)
-        needed = int(accessor.get("byteOffset", 0)) + stride * max(int(accessor.get("count", 0)) - 1, 0) + element
-        if needed > int(view.get("byteLength", 0)):
+        layout = _layout(doc, accessor, element)
+        if layout is None:
+            checks.append(_check("GLB-005", "FAIL", f"accessor {index} has a negative, fractional or invalid offset, count or stride"))
+            break
+        view = layout[0]
+        needed = (_uint(accessor.get("byteOffset")) or 0) + layout[3] * max(layout[4] - 1, 0) + element
+        if needed > (_uint(view.get("byteLength")) or 0):
             checks.append(_check("GLB-005", "FAIL", f"accessor {index} reads past its bufferView"))
             break
     if not checks:
@@ -694,10 +795,13 @@ def validate_glb(path: Path) -> dict:
 def _validate(path: Path) -> dict:
     checks: list[dict] = []
     try:
-        doc, binary, container = _parse(path)
-        stats = inspect_glb(path)
+        parsed = _parse(path)
     except (GlbError, OSError) as exc:
         return _unreadable(path, str(exc))
+    doc, binary, container = parsed
+    # One parse serves both; a malformed value raises MALFORMED, which
+    # validate_glb turns into the same "glTF JSON is malformed" report.
+    stats = _inspect(path, parsed)
 
     checks.append(_check("GLB-001", "PASS", "GLB header and version 2"))
     checks.append(
@@ -784,19 +888,27 @@ def _validate(path: Path) -> dict:
     )
 
     missing_images = 0
+    outside = 0
     for image in doc.get("images", []):
         if image.get("bufferView") is None and not image.get("uri"):
             missing_images += 1
         elif image.get("uri") and not str(image["uri"]).startswith("data:"):
             # A URI is percent-encoded: "my%20tex.png" names the file "my tex.png".
-            target = path.parent / unquote(str(image["uri"]))
-            if not target.exists():
+            target = external_image_path(path.parent, image["uri"])
+            if target is None:
+                outside += 1  # never opened: a scheme, an absolute/UNC path or a way out
+            elif not target.exists():
                 missing_images += 1
+    problems = []
+    if missing_images:
+        problems.append(f"{missing_images} image reference(s) cannot be resolved")
+    if outside:
+        problems.append(f"{outside} image reference(s) point outside the GLB's folder (absolute, UNC, a scheme or ..) and were not opened")
     checks.append(
         _check(
             "GLB-012",
-            "FAIL" if missing_images else "PASS",
-            f"{missing_images} image reference(s) cannot be resolved" if missing_images else "image references resolve",
+            "FAIL" if problems else "PASS",
+            "; ".join(problems) if problems else "image references resolve",
         )
     )
 
@@ -853,18 +965,20 @@ def repair_unit_vectors(path: Path) -> dict:
 
     def layout(index, width):
         """(first byte, step, count) of a float accessor in the GLB buffer."""
-        try:
-            accessor = doc["accessors"][int(index)]
-            view = doc["bufferViews"][int(accessor["bufferView"])]
-        except (KeyError, IndexError, TypeError, ValueError):
+        position = _uint(index, None)
+        accessors = doc.get("accessors") or []
+        if position is None or position >= len(accessors):
             return None
-        if accessor.get("componentType") != 5126 or accessor.get("sparse") or view.get("buffer", 0) != 0:
+        accessor = accessors[position]
+        if accessor.get("componentType") != 5126 or accessor.get("sparse"):
             return None
         if accessor.get("type") != ("VEC3" if width == 3 else "VEC4"):
             return None
-        step = int(view.get("byteStride") or 4 * width)
-        start = base + int(view.get("byteOffset", 0)) + int(accessor.get("byteOffset", 0))
-        count = int(accessor.get("count", 0))
+        found = _layout(doc, accessor, 4 * width)
+        if found is None or found[1] != 0:
+            return None
+        _, _, offset, step, count = found
+        start = base + offset
         if count < 1 or start + (count - 1) * step + 4 * width > len(data):
             return None
         return start, step, count

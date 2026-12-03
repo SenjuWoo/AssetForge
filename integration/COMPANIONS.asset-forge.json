@@ -5,29 +5,75 @@
     "install": {
       "kind": "release_zip",
       "asset": "AssetForge-*.zip",
+      "checksums": "SHA256SUMS",
       "entrypoint": "Install.ps1"
     },
     "update": {
-      "entrypoint": "Update.ps1"
+      "entrypoint": "Update.ps1",
+      "note": "fast-forwards a Git checkout; a release-zip install downloads the latest release and checks its SHA-256"
+    },
+    "uninstall": {
+      "entrypoint": [
+        "Install.ps1",
+        "-Uninstall"
+      ]
     },
     "doctor": {
-      "entrypoint": ["python", "-m", "assetforge", "doctor", "--json"]
+      "entrypoint": [
+        "assetforge",
+        "doctor",
+        "--json"
+      ]
     },
-    "markers": ["VERSION", "src/assetforge/__init__.py", "Install.ps1"],
+    "verify": {
+      "entrypoint": [
+        "assetforge",
+        "verify",
+        "--quick",
+        "--json"
+      ]
+    },
+    "launchers": [
+      "assetforge.cmd",
+      "assetforge"
+    ],
+    "markers": [
+      "VERSION",
+      "src/assetforge/__init__.py",
+      "Install.ps1"
+    ],
     "capabilities": {
       "cli": "assetforge",
+      "list": [
+        "assetforge",
+        "capabilities",
+        "--json"
+      ],
+      "route": [
+        "assetforge",
+        "probe",
+        "<path>",
+        "--json"
+      ],
       "mcp": false,
       "skills": [],
       "gui": false
     },
     "requires": [
-      "python 3.10+",
+      "python 3.11+",
       "Pillow optional",
-      "glTF-Transform optional",
+      "Node.js with glTF-Transform and the Khronos validator optional",
       "Blender optional",
+      "Godot 4 optional",
+      "FFmpeg optional",
+      "GIMP 3 with gimp-mcp optional",
       "comfy-forge optional"
     ],
-    "platforms": ["windows", "linux", "macos"],
+    "platforms": [
+      "windows",
+      "linux",
+      "macos"
+    ],
     "notes": "Owns asset production, validation and export. Optional providers are detected, never installed by the bundle."
   }
 }

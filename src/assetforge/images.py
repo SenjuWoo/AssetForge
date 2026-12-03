@@ -7,6 +7,7 @@ implemented here.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from .util import sha256_file, write_json
@@ -37,14 +38,73 @@ def _pillow():
     return Image
 
 
-def open_image(path: Path):
+EXIF_ORIENTATION = 0x0112
+SIXTEEN_BIT = {"I;16": 1, "I;16L": 1, "I;16B": 0, "I;16N": 1 if sys.byteorder == "little" else 0}
+
+
+def open_image(path: Path, raw: bool = False):
+    """Open and decode an image for processing: turned upright by its EXIF orientation, and 16-bit or float
+    grayscale scaled to 8-bit "L" (Pillow's own convert clips those, so 32768 of 65535 became 255). `raw` returns
+    the file as stored, for reporting what the file is (`inspect_image`)."""
     Image = _pillow()
     try:
         image = Image.open(path)
         image.load()
-        return image
     except Exception as exc:  # Pillow raises several unrelated exception types
         raise ImageError(f"cannot read image {path}: {exc}") from exc
+    if raw:
+        return image
+    _upright(image)
+    return to_8bit(image)
+
+
+def _orientation(image) -> int:
+    try:
+        return int(image.getexif().get(EXIF_ORIENTATION, 1) or 1)
+    except Exception:  # a damaged EXIF block must not make the picture unreadable
+        return 1
+
+
+def _upright(image) -> None:
+    """Apply the EXIF orientation in place. Only when the tag asks for a turn: an ordinary picture keeps its
+    identity (format, frames) and costs no copy."""
+    if _orientation(image) not in (2, 3, 4, 5, 6, 7, 8):
+        return
+    from PIL import ImageOps
+
+    ImageOps.exif_transpose(image, in_place=True)
+
+
+def to_8bit(image):
+    """16-bit, 32-bit integer and float grayscale as 8-bit "L", scaled rather than clipped; other modes as they
+    are. 16-bit keeps its high byte (v >> 8, the usual 16-to-8 mapping), read straight from the raw bytes so no
+    version-dependent Pillow conversion is involved. Mode "I" is how older Pillow opened a 16-bit PNG, so values
+    inside 0..65535 are taken as 16-bit; anything outside is stretched min..max. Float "F" (EXR/TIFF heightmaps):
+    data already inside 0..1 maps 0..1 to 0..255, so tiles of one terrain keep the same levels; data outside 0..1 is
+    in some other unit (metres, for one) and is stretched min..max, since a fixed mapping would clip it flat."""
+    mode = image.mode
+    if mode in SIXTEEN_BIT:
+        Image = _pillow()
+        return Image.frombytes("L", image.size, image.tobytes()[SIXTEEN_BIT[mode]::2])
+    if mode not in ("I", "F"):
+        return image
+    low, high = image.getextrema()
+    if mode == "I" and 0 <= low and high <= 65535:
+        low, high = 0, 65535
+    elif mode == "F" and 0.0 <= low and high <= 1.0:
+        low, high = 0.0, 1.0
+    scale = 255.0 / (high - low) if high > low else 0.0
+    # Pillow's F -> L truncates; the +0.5 makes it round.
+    return image.convert("F").point(lambda v: v * scale - low * scale + 0.5).convert("L")
+
+
+def has_alpha(image) -> bool:
+    """True when the picture carries transparency in any form: an alpha band, or a tRNS / transparency entry
+    (a palette PNG with tRNS has no "A" band, so a getbands() test misses it)."""
+    probe = getattr(image, "has_transparency_data", None)  # Pillow 10.1+ (a property)
+    if probe is not None:
+        return bool(probe() if callable(probe) else probe)
+    return image.mode in ("RGBA", "RGBa", "LA", "La", "PA") or "transparency" in image.info
 
 
 def flat_pixels(image) -> list:
@@ -73,8 +133,8 @@ def save_image(image, target: Path, fmt: str = "PNG", **options) -> Path:
 
 def inspect_image(path: Path) -> dict:
     path = Path(path)
-    image = open_image(path)
-    alpha = image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info)
+    image = open_image(path, raw=True)  # what the file is: its own mode, depth and orientation
+    alpha = has_alpha(image)
     return {
         "path": str(path),
         "bytes": path.stat().st_size,
@@ -223,6 +283,45 @@ ATLAS_MAX_PIXELS = 33_554_432
 ATLAS_MEMORY_BUDGET = 512 * 1024 * 1024
 
 
+def _header_size(path: Path) -> tuple[int, int]:
+    """Width and height, upright, from the file header without decoding the pixels."""
+    Image = _pillow()
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+            # A PNG's eXIf chunk may sit after the pixels, and Pillow decodes the whole file to look for it; such a
+            # file is measured as stored here and checked again once decoded.
+            turned = (image.format != "PNG" or "exif" in image.info) and _orientation(image) in (5, 6, 7, 8)
+    except Exception as exc:  # Pillow raises several unrelated exception types
+        raise ImageError(f"cannot read image {path}: {exc}") from exc
+    return (height, width) if turned else (width, height)
+
+
+def _atlas_layout(sizes: list[tuple[int, int]], columns: int, padding: int) -> tuple[int, int, int, int, int, int]:
+    """Cell, grid and canvas size for `sizes`, or ImageError when a limit is passed."""
+    cell_w = max(size[0] for size in sizes)
+    cell_h = max(size[1] for size in sizes)
+    cols = min(columns, len(sizes))
+    rows = (len(sizes) + cols - 1) // cols
+    width = padding + cols * (cell_w + padding)
+    height = padding + rows * (cell_h + padding)
+    if width > ATLAS_MAX_SIDE or height > ATLAS_MAX_SIDE:
+        raise ImageError(
+            f"atlas would be {width}x{height}, above the {ATLAS_MAX_SIDE}px side limit; "
+            "reduce frame size, columns or padding"
+        )
+    pixels = width * height
+    if pixels > ATLAS_MAX_PIXELS:
+        raise ImageError(
+            f"atlas would be {width}x{height} ({pixels} pixels), above the {ATLAS_MAX_PIXELS} pixel limit; "
+            "split the folder or reduce frame size"
+        )
+    source_bytes = sum(w * h * 4 for w, h in sizes)
+    if pixels * 4 + source_bytes > ATLAS_MEMORY_BUDGET:
+        raise ImageError("atlas would exceed the configured memory budget; split the folder or reduce frame size")
+    return cell_w, cell_h, cols, rows, width, height
+
+
 def make_atlas(sources: list[Path], target: Path, metadata: Path, columns: int = 4, padding: int = 2) -> dict:
     """Pack images into a fixed grid and write frame metadata. Cell size is the
     largest source image; frames record their original dimensions. Rejects
@@ -241,27 +340,11 @@ def make_atlas(sources: list[Path], target: Path, metadata: Path, columns: int =
         raise ImageError("atlas columns must be a positive integer")
     if not isinstance(padding, int) or padding < 0:
         raise ImageError("atlas padding must be zero or greater")
+    # The limits are checked on sizes read from the file headers before any frame is decoded (256 4K frames were
+    # ~16 GB in memory before the refusal), then once more on the decoded, upright frames.
+    _atlas_layout([_header_size(path) for path in paths], columns, padding)
     images = [open_image(path) for path in paths]
-    cell_w = max(image.width for image in images)
-    cell_h = max(image.height for image in images)
-    cols = min(columns, len(paths))
-    rows = (len(paths) + cols - 1) // cols
-    width = padding + cols * (cell_w + padding)
-    height = padding + rows * (cell_h + padding)
-    if width > ATLAS_MAX_SIDE or height > ATLAS_MAX_SIDE:
-        raise ImageError(
-            f"atlas would be {width}x{height}, above the {ATLAS_MAX_SIDE}px side limit; "
-            "reduce frame size, columns or padding"
-        )
-    pixels = width * height
-    if pixels > ATLAS_MAX_PIXELS:
-        raise ImageError(
-            f"atlas would be {width}x{height} ({pixels} pixels), above the {ATLAS_MAX_PIXELS} pixel limit; "
-            "split the folder or reduce frame size"
-        )
-    source_bytes = sum(image.width * image.height * 4 for image in images)
-    if pixels * 4 + source_bytes > ATLAS_MEMORY_BUDGET:
-        raise ImageError("atlas would exceed the configured memory budget; split the folder or reduce frame size")
+    cell_w, cell_h, cols, rows, width, height = _atlas_layout([image.size for image in images], columns, padding)
     canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     frames = []
     for index, (path, image) in enumerate(zip(paths, images)):
@@ -411,6 +494,9 @@ def finish(source: Path, target: Path, radius: float = 1.1, amount: float = 0.32
     if curve not in CURVES:
         raise ImageError(f"curve must be one of {', '.join(CURVES)}")
     image = open_image(source)
+    if has_alpha(image):
+        # A palette PNG with tRNS has no "A" band until converted; its transparency would be lost otherwise.
+        image = image.convert("RGBA")
     alpha = image.getchannel("A") if "A" in image.getbands() else None
     rgb = image.convert("RGB")
     out = rgb

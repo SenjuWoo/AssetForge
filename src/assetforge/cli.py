@@ -3,27 +3,22 @@
 Exit codes are part of the public contract:
     0 success, 2 usage/recipe error, 3 missing project/asset/job,
     4 provider unavailable, 5 validation or budget failure, 6 run failure.
+
+With `--json`, a successful command prints its report and a failing one
+prints exactly one `{"schema": 1, "error": {...}}` object on stdout (the
+plain `error: ...` line still goes to stderr, with the same exit code).
+
+Imports of the working modules happen inside each command, so `--version`
+and `--help` start without loading the runner, the exporters or providers.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
-import re
+import os
 import sys
-from pathlib import Path
 
-from . import __version__, adapters, audio, exporters, images, providers
-from . import blenderskills
-from . import video as video_lib
-from . import audioedit
-from . import probe as probe_lib
-from . import recipes as recipe_lib
-from .adapters import AdapterError
-from .glb import GlbError
-from .runner import ProviderMissing, RunFailed, execute
-from .store import Job, Project, StoreError
-from .util import human_bytes
+from . import __version__
 
 EXIT_OK = 0
 EXIT_USAGE = 2
@@ -32,78 +27,176 @@ EXIT_PROVIDER = 4
 EXIT_VALIDATION = 5
 EXIT_RUN = 6
 
+ERROR_KINDS = {
+    EXIT_USAGE: "usage",
+    EXIT_NOT_FOUND: "not_found",
+    EXIT_PROVIDER: "provider",
+    EXIT_VALIDATION: "validation",
+    EXIT_RUN: "run",
+}
 
-def _project(required: bool = True) -> Project | None:
-    project = Project.find()
-    if project is None and required:
-        raise SystemExit(_fail("no AssetForge project here; run `assetforge init` first", EXIT_NOT_FOUND))
-    return project
+# Set by main(): whether this invocation asked for JSON, and its argv (so an
+# argparse error, raised before the arguments exist, can still answer in JSON).
+_JSON = False
+_ARGV: list[str] = []
 
 
-def _fail(message: str, code: int) -> int:
+def _fail(message: str, code: int, hint: str | None = None, job: dict | None = None) -> int:
+    """Report an error and return its exit code. Plain text always goes to
+    stderr; with --json one error object also goes to stdout."""
     print(f"error: {message}", file=sys.stderr)
+    if _JSON:
+        error = {"message": message, "code": code, "kind": ERROR_KINDS.get(code, "run")}
+        if hint:
+            error["hint"] = hint
+        payload: dict = {"schema": 1, "error": error}
+        if job is not None:
+            payload["job"] = job
+        print(json.dumps(payload, indent=2))
     return code
 
 
-def _parse_inputs(values: list[str], recipe: dict) -> dict[str, Path]:
-    spec_name = (recipe.get("input") or {}).get("name") or "input"
-    declared = {spec_name, *(recipe.get("inputs") or {})}
-    inputs: dict[str, Path] = {}
+def _project(required: bool = True):
+    from .store import Project
+
+    project = Project.find()
+    if project is None and required:
+        raise SystemExit(_fail("no AssetForge project here; run `assetforge init` first", EXIT_NOT_FOUND,
+                               hint="assetforge init . --json"))
+    return project
+
+
+def _soft_project():
+    """(project or None, problem or None). Commands that work without a
+    project must not fail because a parent folder holds a bad project file."""
+    from .store import Project, StoreError
+
+    try:
+        return Project.find(), None
+    except StoreError as exc:
+        return None, str(exc)
+
+
+def _parse_inputs(values: list[str], recipe: dict) -> dict:
+    """`--input PATH` or `--input NAME=PATH` against the recipe's declared
+    inputs. An undeclared name is an error with the declared names and a
+    suggestion; a recipe with named inputs only needs `NAME=`."""
+    import re
+    from pathlib import Path
+
+    from .recipes import RecipeError, suggest
+
+    rid = recipe["id"]
+    spec = recipe.get("input") or {}
+    # A main input spec without a name is called "input", as the runner calls it.
+    spec_name = (spec.get("name") or "input") if spec else None
+    declared = ([spec_name] if spec_name else []) + [name for name in (recipe.get("inputs") or {}) if name != spec_name]
+
+    def undeclared(name: str) -> RecipeError:
+        if not declared:
+            return RecipeError(f"recipe {rid} takes no --input (got {name!r})")
+        return RecipeError(f"recipe {rid} has no input {name!r}{suggest(name, declared)}; its inputs: {', '.join(declared)}")
+
+    parsed: list[tuple[str | None, str]] = []
     for raw in values:
-        name = None
-        value = raw
         match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*)=(.+)$", raw)
-        if match and Path(match.group(2)).expanduser().exists():
+        if match:
             name, value = match.group(1), match.group(2)
-        elif match and match.group(1) in declared and not Path(raw).expanduser().exists():
-            # A path may contain '=', so only a declared input name counts here.
-            raise recipe_lib.RecipeError(f"input {match.group(1)!r}: no such file or folder: {match.group(2)}")
+            whole_exists = Path(raw).expanduser().exists()
+            if name in declared:
+                if Path(value).expanduser().exists():
+                    parsed.append((name, value))
+                    continue
+                if not whole_exists:
+                    # A path may contain '=', so only a declared name counts here.
+                    raise RecipeError(f"input {name!r}: no such file or folder: {value}")
+            elif not whole_exists:
+                raise undeclared(name)
+        parsed.append((None, raw))
+
+    unnamed = sum(1 for name, _ in parsed if name is None)
+    taken = {name for name, _ in parsed if name}
+    inputs: dict = {}
+    for name, value in parsed:
         path = Path(value).expanduser().resolve()
         if name is None:
-            name = spec_name if len(values) == 1 else path.stem
+            if not declared:
+                raise RecipeError(f"recipe {rid} takes no --input (got {value})")
+            if unnamed == 1 and spec_name and spec_name not in taken:
+                name = spec_name
+            elif path.stem in declared:
+                # occlusion.png, roughness.png, metallic.png name themselves.
+                name = path.stem
+            elif not spec_name:
+                raise RecipeError(f"recipe {rid} takes named inputs ({', '.join(declared)}); "
+                                  f"pass --input {declared[0]}=<path>")
+            else:
+                raise RecipeError(f"say which input {value} is: --input NAME={value} with NAME one of {', '.join(declared)}")
         if name in inputs:
-            raise recipe_lib.RecipeError(f"input {name!r} was given twice")
+            raise RecipeError(f"input {name!r} was given twice")
         inputs[name] = path
     return inputs
 
 
 def _parse_sets(values: list[str]) -> dict[str, str]:
+    from .recipes import RecipeError
+
     overrides = {}
     for item in values:
         name, sep, value = item.partition("=")
         if not sep or not name:
-            raise recipe_lib.RecipeError(f"--set expects key=value, got {item!r}")
+            raise RecipeError(f"--set expects key=value, got {item!r}")
         overrides[name] = value
     return overrides
 
 
+# ------------------------------------------------------------------ doctor
 def cmd_doctor(args) -> int:
-    project = Project.find()
+    from . import providers, recipes, selfcheck
+
+    project, problem = _soft_project()
     checks = []
-    python_ok = sys.version_info >= (3, 10)
+    python_ok = sys.version_info >= (3, 11)
     checks.append({
         "id": "python",
+        "group": "toolchain",
         "status": "PASS" if python_ok else "FAIL",
         "detail": f"{sys.version.split()[0]} ({sys.executable})",
+        **({} if python_ok else {"fix": "install Python 3.11 or newer and reinstall AssetForge with it"}),
     })
-    checks.append({"id": "core", "status": "PASS", "detail": f"assetforge {__version__} imports"})
-    checks.append({
-        "id": "project",
-        "status": "PASS" if project else "WARNING",
-        "detail": str(project.root) if project else "no project in this folder; run `assetforge init`",
-    })
+    checks.append({"id": "core", "group": "toolchain", "status": "PASS", "detail": f"assetforge {__version__} imports"})
+    for item in selfcheck.payload_checks():
+        checks.append({key: value for key, value in item.items() if key in ("id", "status", "detail", "fix", "file")}
+                      | {"group": "payload"})
+    if problem:
+        checks.append({"id": "project", "group": "project", "status": "FAIL", "detail": problem,
+                       "fix": "repair or remove that assetforge.json, or run AssetForge from another folder"})
+    elif project:
+        checks.append({"id": "project", "group": "project", "status": "PASS", "detail": str(project.root)})
+        for item in recipes.problems(project):
+            checks.append({"id": f"project-recipe:{item['stem']}", "group": "project", "status": "FAIL",
+                           "detail": item["error"], "file": item["file"],
+                           "fix": f"repair or remove {item['file']}; the other recipes still work"})
+    else:
+        checks.append({"id": "project", "group": "project", "status": "WARNING",
+                       "detail": "no project in this folder", "fix": "run `assetforge init` in the folder that will hold the assets"})
     provider_list = providers.detect(project)
     for item in provider_list:
-        checks.append({
+        check = {
             "id": item["id"],
+            "group": "providers",
             "status": "PASS" if item["available"] else "WARNING",
             "detail": (f"{item.get('version') or 'available'} {item.get('path') or ''}").strip()
             if item["available"]
             else item.get("reason", "not available"),
-        })
+        }
+        if not item["available"]:
+            check["fix"] = item.get("reason") or f"install {item['id']} or set the variable that selects it"
+        checks.append(check)
         if item.get("notice"):
             # Something beside the provider will mislead an agent, e.g. a stale pointer skill.
-            checks.append({"id": f"{item['id']}-notice", "status": "WARNING", "detail": item["notice"]})
+            checks.append({"id": f"{item['id']}-notice", "group": "providers", "status": "WARNING",
+                           "detail": item["notice"], "fix": item["notice"]})
     failed = any(item["status"] == "FAIL" for item in checks)
     degraded = any(item["status"] == "WARNING" for item in checks)
     report = {
@@ -120,12 +213,39 @@ def cmd_doctor(args) -> int:
         print(json.dumps(report, indent=2))
     else:
         print(f"AssetForge {__version__}  {report['state']}")
-        for item in checks:
-            print(f"  {item['status']:<9} {item['id']:<16} {item['detail']}")
-    return 0 if not failed else 1
+        for group in ("toolchain", "payload", "project", "providers"):
+            items = [item for item in checks if item["group"] == group]
+            if not items:
+                continue
+            print(f"{group}:")
+            for item in items:
+                print(f"  {item['status']:<9} {item['id']:<16} {item['detail']}")
+                if item.get("fix") and item["fix"] != item["detail"]:
+                    print(f"  {'':<9} {'':<16} fix: {item['fix']}")
+    return EXIT_VALIDATION if failed else EXIT_OK
+
+
+def cmd_verify(args) -> int:
+    from . import selfcheck
+
+    project, _ = _soft_project()
+    payload = selfcheck.run(quick=args.quick, project=project)
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        for item in payload["checks"]:
+            print(f"{item['status']:<8} {item['id']:<28} {item['seconds']:>6.2f}s  {item['detail']}")
+        for item in payload["failures"]:
+            where = f" ({item['file']})" if item.get("file") else ""
+            print(f"FAILURE  {item['check']}{where}: {item['cause']}", file=sys.stderr)
+        print(f"{payload['mode']} verify: {len(payload['failures'])} failure(s) in {payload['seconds']:.1f}s")
+    return EXIT_OK if not payload["failures"] else EXIT_VALIDATION
 
 
 def capabilities_payload(project=None) -> dict:
+    from . import providers
+    from . import probe as probe_lib
+
     now = {item["id"]: item for item in providers.detect(project)}
     capabilities = [
         {"id": "image-processing", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"]},
@@ -175,11 +295,12 @@ def capabilities_payload(project=None) -> dict:
         {"id": "graphite-integration", "status": "PLANNED"},
         {"id": "mcp-server", "status": "PLANNED"},
     ]
-    return {"schema": 1, "version": __version__, "capabilities": capabilities}
+    return {"schema": 1, "version": __version__, "capabilities": capabilities, "commands": command_list()}
 
 
 def cmd_capabilities(args) -> int:
-    payload = capabilities_payload(Project.find())
+    project, _ = _soft_project()
+    payload = capabilities_payload(project)
     if args.json:
         print(json.dumps(payload, indent=2))
     else:
@@ -190,7 +311,9 @@ def cmd_capabilities(args) -> int:
 
 
 def cmd_providers(args) -> int:
-    project = Project.find()
+    from . import providers
+
+    project, _ = _soft_project()
     items = providers.detect(project)
     if args.json:
         print(json.dumps({"schema": 1, "providers": items}, indent=2))
@@ -203,7 +326,13 @@ def cmd_providers(args) -> int:
 
 
 def cmd_blender_skills(args) -> int:
-    project = Project.find()
+    from pathlib import Path
+
+    from . import blenderskills, providers
+
+    if args.route and args.route not in blenderskills.ROUTES:
+        return _fail(f"unknown route {args.route!r}; choose from {', '.join(sorted(blenderskills.ROUTES))}", EXIT_USAGE)
+    project, _ = _soft_project()
     provider = providers.get("blender-skills", project)
     if not provider.get("available"):
         if args.json:
@@ -211,7 +340,7 @@ def cmd_blender_skills(args) -> int:
                 "schema": 1,
                 "provider": provider,
                 "skills": [],
-                "routes": sorted(blenderskills.ROUTES),
+                "routes": blenderskills.ROUTES,
             }, indent=2))
         else:
             print(f"blender-skills unavailable: {provider.get('reason')}", file=sys.stderr)
@@ -236,12 +365,13 @@ def cmd_blender_skills(args) -> int:
     return 0
 
 
-
 def _gib(value: int) -> str:
     return f"{value / 2**30:.2f} GiB"
 
 
 def cmd_audio_setup(args) -> int:
+    from . import audio
+
     names = args.runtime or ["speech", "sfx", "kokoro"]
     unknown = [name for name in names if name not in audio.RUNTIMES]
     if unknown:
@@ -289,6 +419,10 @@ def cmd_audio_setup(args) -> int:
 
 
 def cmd_probe(args) -> int:
+    from pathlib import Path
+
+    from . import probe as probe_lib
+
     try:
         report = probe_lib.probe(Path(args.path))
     except FileNotFoundError as exc:
@@ -302,7 +436,7 @@ def cmd_probe(args) -> int:
 
 def cmd_gimp_mcp(args) -> int:
     """gimp-mcp's MCP server with a headless GIMP behind it, on stdin/stdout."""
-    from . import gimp
+    from . import gimp, providers
 
     item = providers.get("gimp")
     try:
@@ -312,11 +446,52 @@ def cmd_gimp_mcp(args) -> int:
         return EXIT_PROVIDER
 
 
+def _ffmpeg(providers):
+    """The FFmpeg path, or the exit code after reporting why there is none."""
+    item = providers.get("ffmpeg")
+    if item.get("available") and item.get("path"):
+        return item["path"]
+    reason = item.get("reason") or "ffmpeg is not on PATH"
+    return _fail(f"ffmpeg is not available: {reason}", EXIT_PROVIDER,
+                 hint="install FFmpeg, or set FFMPEG_EXE to the real ffmpeg executable")
+
+
+def _video_usage(args) -> str | None:
+    """A value FFmpeg would reject with its own text; named here instead (exit 2)."""
+    import re as _re
+
+    for name in ("duration", "fps", "speed", "fade", "crf"):
+        value = getattr(args, name, None)
+        if value is not None and name in ("duration", "fps", "speed") and value <= 0:
+            return f"--{name} must be greater than 0 (got {value:g})"
+        if value is not None and name in ("fade", "crf") and value < 0:
+            return f"--{name} cannot be negative (got {value:g})"
+    crop = getattr(args, "crop", None)
+    if crop and not _re.fullmatch(r"\d+:\d+:\d+:\d+", crop):
+        return f"--crop expects W:H:X:Y in pixels, e.g. --crop 640:360:0:0 (got {crop!r})"
+    scale = getattr(args, "scale", None)
+    if scale and not _re.fullmatch(r"-?\d+x-?\d+", scale):
+        return f"--scale expects WxH, e.g. --scale 1280x-2 (got {scale!r})"
+    if getattr(args, "count", None) is not None and args.count < 1:
+        return f"--count must be at least 1 (got {args.count})"
+    if getattr(args, "frame", None) is not None and args.frame < 0:
+        return f"--frame cannot be negative (got {args.frame})"
+    return None
+
+
 def cmd_video(args) -> int:
     """Video editing through FFmpeg; prints one JSON object."""
-    ff = providers.get("ffmpeg").get("path")
-    if not ff:
-        return _fail("ffmpeg is not available; install it or set FFMPEG_EXE", EXIT_PROVIDER)
+    from pathlib import Path
+
+    from . import providers
+    from . import video as video_lib
+
+    problem = _video_usage(args)
+    if problem:
+        return _fail(problem, EXIT_USAGE)
+    ff = _ffmpeg(providers)
+    if isinstance(ff, int):
+        return ff
     src = Path(args.src).expanduser().resolve()
     if not src.exists():
         return _fail(f"no such file: {src}", EXIT_NOT_FOUND)
@@ -341,15 +516,21 @@ def cmd_video(args) -> int:
             result = video_lib.frames(ff, src, out, args.count, crop=args.crop, scale=args.scale, gray=args.gray)
     except video_lib.VideoError as exc:
         return _fail(str(exc), EXIT_RUN)
-    print(json.dumps(result, indent=2))
+    print(json.dumps({"schema": 1, **result}, indent=2))
     return 0
 
 
 def cmd_audio(args) -> int:
     """Small audio edits through FFmpeg; prints one JSON object."""
-    ff = providers.get("ffmpeg").get("path")
-    if not ff:
-        return _fail("ffmpeg is not available; install it or set FFMPEG_EXE", EXIT_PROVIDER)
+    from pathlib import Path
+
+    from . import audioedit, providers
+
+    if args.op == "muffle" and args.preset not in audioedit.MUFFLE:
+        return _fail(f"unknown muffle preset {args.preset!r}; choose from {', '.join(sorted(audioedit.MUFFLE))}", EXIT_USAGE)
+    ff = _ffmpeg(providers)
+    if isinstance(ff, int):
+        return ff
     src = Path(args.src).expanduser().resolve()
     if not src.is_file():
         return _fail(f"no such file: {src}", EXIT_NOT_FOUND)
@@ -367,23 +548,30 @@ def cmd_audio(args) -> int:
             result = audioedit.fade(ff, src, out, fade_in=args.fade_in, fade_out=args.fade_out)
     except audioedit.AudioEditError as exc:
         return _fail(str(exc), EXIT_RUN)
-    print(json.dumps(result, indent=2))
+    print(json.dumps({"schema": 1, **result}, indent=2))
     return 0
 
 
 def cmd_engine_check(args) -> int:
+    from pathlib import Path
+
+    from . import adapters, providers
+
     source = Path(args.path)
     if not source.is_file():
         return _fail(f"no such file: {source}", EXIT_NOT_FOUND)
     if source.suffix.lower() != ".glb":
-        return _fail("engine-check reads a .glb; convert other formats first with the mesh-convert recipe", EXIT_USAGE)
-    provider = providers.get("godot", Project.find())
+        return _fail("engine-check reads a .glb; convert other formats first with the mesh-convert recipe", EXIT_USAGE,
+                     hint=f"assetforge run mesh-convert --input {source.name} --json")
+    project, _ = _soft_project()
+    # --engine names the engine; Godot 4 is the only one AssetForge launches.
+    provider = providers.get(args.engine, project)
     if not provider["available"]:
         return _fail(provider["reason"], EXIT_PROVIDER)
     try:
         result = adapters.godot_import_check(provider, source, timeout=args.timeout)
     except adapters.AdapterError as exc:
-        report = {"schema": 1, "source": str(source), "engine": "godot", "engine_version": provider.get("version"),
+        report = {"schema": 1, "source": str(source), "engine": args.engine, "engine_version": provider.get("version"),
                   "status": "FAIL", "error": str(exc)}
         if args.json:
             print(json.dumps(report, indent=2))
@@ -392,7 +580,7 @@ def cmd_engine_check(args) -> int:
         return EXIT_VALIDATION
     # A scene with no mesh loads, but it is not what an asset export means.
     status = "PASS" if result["meshes"] > 0 and not result["engine_errors"] else "WARNING"
-    report = {"schema": 1, "source": str(source), "status": status,
+    report = {"schema": 1, "source": str(source), "status": status, "engine": args.engine,
               "evidence": "godot --headless --import, then load and instantiate the imported scene",
               "not_tested": ["rendering", "materials on screen", "animation playback", "physics"], **result}
     if args.json:
@@ -407,34 +595,70 @@ def cmd_engine_check(args) -> int:
 
 
 def cmd_init(args) -> int:
+    from pathlib import Path
+
+    from .store import Project
+
     root = Path(args.path).expanduser().resolve()
+    if root.exists() and not root.is_dir():
+        return _fail(f"{root} is a file; `assetforge init` needs a folder (new or existing)", EXIT_USAGE,
+                     hint=f"assetforge init {root.parent / (root.stem + '-assets')} --json")
     project = Project.init(root, args.name)
-    print(f"project {project.data['name']} at {project.root}")
+    if args.json:
+        print(json.dumps({"schema": 1, "project": project.data["name"], "root": str(project.root)}, indent=2))
+    else:
+        print(f"project {project.data['name']} at {project.root}")
     return 0
 
 
+def _show_recipe(recipe: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(recipe, indent=2))
+        return
+    print(f"{recipe['id']}  {recipe['title']}")
+    print(recipe.get("description", ""))
+    spec = recipe.get("input") or {}
+    inputs = ([f"{spec['name']} ({spec.get('kind', 'file')}{', required' if spec.get('required') else ''})"] if spec.get("name") else [])
+    inputs += [f"{name} ({item.get('kind', 'file')}{', required' if item.get('required') else ''})"
+               for name, item in (recipe.get("inputs") or {}).items() if name != spec.get("name")]
+    print("inputs: " + (", ".join(inputs) or "none"))
+    print("params: " + (", ".join(recipe.get("params", {})) or "none"))
+    print("steps:  " + " -> ".join(recipe["steps"]))
+
+
 def cmd_recipes(args) -> int:
-    project = Project.find()
-    if args.recipe and args.recipe not in ("list", "show"):
-        recipe = recipe_lib.get(args.recipe, project)
-        if args.json:
-            print(json.dumps(recipe, indent=2))
-        else:
-            print(f"{recipe['id']}  {recipe['title']}")
-            print(recipe.get("description", ""))
-            print("params: " + (", ".join(recipe.get("params", {})) or "none"))
-            print("steps:  " + " -> ".join(recipe["steps"]))
+    from . import recipes as recipe_lib
+
+    project, _ = _soft_project()
+    if args.recipe == "show":
+        if not args.name:
+            return _fail("`recipes show` needs a recipe id", EXIT_USAGE, hint="assetforge recipes show image-prep --json")
+        _show_recipe(recipe_lib.get(args.name, project), args.json)
         return 0
-    items = list(recipe_lib.load_all(project).values())
+    if args.recipe and args.recipe != "list":
+        _show_recipe(recipe_lib.get(args.recipe, project), args.json)
+        return 0
+    broken: list[dict] = []
+    items = list(recipe_lib.load_all(project, broken).values())
     if args.json:
+        # A bare list, as always; broken project recipes are reported by doctor and verify.
         print(json.dumps(items, indent=2))
     else:
         for item in items:
             print(f"{item['id']:<24} {item['title']}")
+        for item in broken:
+            print(f"warning: skipped {item['file']}: {item['error']}", file=sys.stderr)
     return 0
 
 
+def _validation_failures(asset) -> list[dict]:
+    return [item for item in (asset.manifest.get("validation") or []) if isinstance(item, dict) and item.get("status") == "FAIL"]
+
+
 def cmd_run(args) -> int:
+    from . import recipes as recipe_lib
+    from .runner import ProviderMissing, ValidationFailed, execute
+
     project = _project()
     recipe = recipe_lib.get(args.recipe, project)
     inputs = _parse_inputs(args.input, recipe)
@@ -447,19 +671,29 @@ def cmd_run(args) -> int:
             print(f"dry run: {recipe['id']}")
             for step in report["steps"]:
                 print(f"  {step}")
+            optional = set(report.get("optional_providers") or [])
             for name, item in report["providers"].items():
                 state = "available" if item and item.get("available") else "MISSING"
-                print(f"  provider {name}: {state}")
+                print(f"  provider {name}: {state}{' (optional)' if name in optional else ''}")
         return 0
+
+    def job_of(exc):
+        job = getattr(exc, "job", None)
+        return job.data if job is not None else None
+
     try:
         job, asset, _ = execute(project, recipe, inputs, params, args.asset, dry_run=False)
     except ProviderMissing as exc:
-        return _fail(str(exc), EXIT_PROVIDER)
+        return _fail(str(exc), EXIT_PROVIDER, hint="assetforge doctor --json", job=job_of(exc))
     except recipe_lib.RecipeError as exc:
         # A missing or wrong input is a usage error (exit 2), as documented.
-        return _fail(str(exc), EXIT_USAGE)
-    except (RunFailed, StoreError, images.ImageError, AdapterError, GlbError, OSError) as exc:
-        return _fail(str(exc), EXIT_RUN)
+        return _fail(str(exc), EXIT_USAGE, hint=f"assetforge recipes show {recipe['id']} --json", job=job_of(exc))
+    except ValidationFailed as exc:
+        return _fail(str(exc), EXIT_VALIDATION, job=job_of(exc))
+    except Exception as exc:
+        # RunFailed, StoreError, a tool's own error, OSError: the run broke.
+        return _fail(str(exc) or type(exc).__name__, EXIT_RUN, hint="assetforge status --last --json", job=job_of(exc))
+    failures = _validation_failures(asset)
     if args.json:
         print(json.dumps({"job": job.data, "asset": asset.manifest}, indent=2))
     else:
@@ -467,10 +701,18 @@ def cmd_run(args) -> int:
         print(f"asset {asset.id}")
         for step in job.data["steps"]:
             print(f"  {step['status']:<4} {step['name']:<20} {step.get('detail', '')}")
-    return EXIT_OK if job.data["status"] == "SUCCEEDED" else EXIT_RUN
+        if failures:
+            print(f"validation: {len(failures)} FAIL check(s) in the asset; see `assetforge validate {asset.id}`", file=sys.stderr)
+    if job.data["status"] != "SUCCEEDED":
+        return EXIT_RUN
+    # The job finished, but part of what it made failed a check (an audio
+    # batch with a lost item): the asset is not clean, so exit 5.
+    return EXIT_VALIDATION if failures else EXIT_OK
 
 
 def cmd_status(args) -> int:
+    from .store import Job
+
     project = _project()
     job = Job.latest(project) if args.last or not args.job_id else Job.load(project, args.job_id)
     if job is None:
@@ -487,6 +729,9 @@ def cmd_status(args) -> int:
 
 
 def cmd_inspect(args) -> int:
+    from .store import StoreError
+    from .util import human_bytes
+
     project = _project()
     try:
         asset = project.asset(args.asset)
@@ -514,6 +759,9 @@ def cmd_inspect(args) -> int:
 
 
 def cmd_validate(args) -> int:
+    from . import exporters
+    from .store import StoreError
+
     project = _project()
     try:
         asset = project.asset(args.asset)
@@ -524,20 +772,26 @@ def cmd_validate(args) -> int:
         print(json.dumps(report, indent=2))
     else:
         for item in report["checks"]:
-            print(f"{item['status']:<10} {item['id']:<12} {item.get('artifact', '')}  {item['detail']}")
+            print(f"{item['status']:<10} {item['id']:<12} {item.get('artifact') or ''}  {item['detail']}")
         print("summary: " + ", ".join(f"{key}={value}" for key, value in report["summary"].items()))
     return EXIT_VALIDATION if report["status"] == "FAIL" else 0
 
 
 def cmd_export(args) -> int:
+    from . import exporters
+    from .glb import GlbError
+    from .store import StoreError
+
     project = _project()
     try:
         asset = project.asset(args.asset)
         result = exporters.export(project, asset, args.target, dry_run=args.dry_run, namespace=args.namespace or "")
     except StoreError as exc:
         return _fail(str(exc), EXIT_NOT_FOUND)
+    except exporters.ExportBlocked as exc:
+        return _fail(str(exc), EXIT_VALIDATION, hint=f"assetforge validate {args.asset} --json")
     except exporters.ExportError as exc:
-        return _fail(str(exc), EXIT_VALIDATION if "blocked" in str(exc) else EXIT_USAGE)
+        return _fail(str(exc), EXIT_USAGE)
     except (GlbError, OSError) as exc:
         return _fail(str(exc), EXIT_VALIDATION)
     if args.json:
@@ -551,80 +805,113 @@ def cmd_export(args) -> int:
     return EXIT_VALIDATION if result["status"] == "FAIL" else 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="assetforge", description="AI-assisted asset production, validation and export")
+# ------------------------------------------------------------------ parser
+_PARSER_CLASS = None
+
+
+def _parser_class():
+    """argparse.ArgumentParser whose usage errors answer in JSON when the
+    command line holds --json (exit 2 either way). Subparsers inherit it."""
+    global _PARSER_CLASS
+    if _PARSER_CLASS is None:
+        import argparse
+
+        class AssetForgeParser(argparse.ArgumentParser):
+            def error(self, message):
+                if "--json" in _ARGV:
+                    self.print_usage(sys.stderr)
+                    global _JSON
+                    _JSON = True
+                    self.exit(_fail(f"{self.prog}: {message}", EXIT_USAGE, hint=f"{self.prog} --help"))
+                super().error(message)
+
+        _PARSER_CLASS = AssetForgeParser
+    return _PARSER_CLASS
+
+
+def _profile_ids() -> list[str]:
+    """Export targets: the profile file names. Read without importing the exporters."""
+    from pathlib import Path
+
+    return sorted(path.stem for path in (Path(__file__).resolve().parent / "data" / "profiles").glob("*.json"))
+
+
+JSON_HELP = "print JSON; errors become one {\"schema\":1,\"error\":{...}} object on stdout"
+
+
+def build_parser():
+    parser = _parser_class()(prog="assetforge", description="AI-assisted asset production, validation and export")
     parser.add_argument("--version", action="version", version=f"assetforge {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    doctor = sub.add_parser("doctor", help="report core and provider status")
-    doctor.add_argument("--json", action="store_true")
-    doctor.set_defaults(func=cmd_doctor)
+    def command(name: str, text: str, func, json_flag: bool = True, parent=None):
+        item = (parent or sub).add_parser(name, help=text, description=text)
+        if json_flag:
+            item.add_argument("--json", action="store_true", help=JSON_HELP)
+        if func is not None:
+            item.set_defaults(func=func)
+        return item
 
-    caps = sub.add_parser("capabilities", help="list implemented and planned capabilities")
-    caps.add_argument("--json", action="store_true")
-    caps.set_defaults(func=cmd_capabilities)
+    command("doctor", "report core, payload, project and provider status, grouped by cause", cmd_doctor)
 
-    prov = sub.add_parser("providers", help="detect external providers")
-    prov.add_argument("--json", action="store_true")
-    prov.set_defaults(func=cmd_providers)
+    verify = command("verify", "run every self-check (tables, recipes, dry runs, an end-to-end smoke) and list failures", cmd_verify)
+    verify.add_argument("--quick", action="store_true", help="skip provider probes and external tools (about 3 s)")
 
-    bskills = sub.add_parser("blender-skills", help="list or route blender-skills workflows")
-    bskills.add_argument("--route", choices=sorted(blenderskills.ROUTES))
-    bskills.add_argument("--json", action="store_true")
-    bskills.set_defaults(func=cmd_blender_skills)
+    command("capabilities", "list implemented and planned capabilities, and every command", cmd_capabilities)
+    command("providers", "detect external providers", cmd_providers)
 
-    probe = sub.add_parser("probe", help="inspect a file or folder and name the recipes that fit (no project needed)")
+    bskills = command("blender-skills", "list or route blender-skills workflows", cmd_blender_skills)
+    bskills.add_argument("--route", help="a route name; `blender-skills --json` lists them")
+
+    probe = command("probe", "inspect a file or folder and name the recipes that fit (no project needed)", cmd_probe)
     probe.add_argument("path")
-    probe.add_argument("--json", action="store_true")
-    probe.set_defaults(func=cmd_probe)
 
-    asetup = sub.add_parser("audio-setup", help="install or check the local audio runtimes (speech, sfx, kokoro) with uv")
+    asetup = command("audio-setup", "install or check the local audio runtimes (speech, sfx, kokoro) with uv", cmd_audio_setup)
     asetup.add_argument("runtime", nargs="*", help="speech, sfx or kokoro; default all")
     asetup.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     asetup.add_argument("--list", action="store_true", help="show what is installed and its size on disk, without changing anything")
     asetup.add_argument("--link", action="store_true",
                         help="replace identical files in the runtimes and the model cache with hardlinks to one copy; nothing is downloaded")
-    asetup.add_argument("--json", action="store_true")
-    asetup.set_defaults(func=cmd_audio_setup)
 
-    gmcp = sub.add_parser("gimp-mcp", help="run gimp-mcp's MCP server on stdio with a headless GIMP behind it "
-                                             "(register this as the MCP server; no GIMP window needed)")
+    gmcp = command("gimp-mcp", "run gimp-mcp's MCP server on stdio with a headless GIMP behind it "
+                               "(register this as the MCP server; no GIMP window needed; a stdio server, so no --json)",
+                   cmd_gimp_mcp, json_flag=False)
     gmcp.add_argument("--root", help="a gimp-mcp checkout (default GIMP_MCP_ROOT, else the published package "
                                      "at the installed plug-in's version)")
-    gmcp.set_defaults(func=cmd_gimp_mcp)
 
-    aud = sub.add_parser("audio", help="edit an audio clip with FFmpeg: info, trim to the hit, seamless loop, muffle, fade (no project needed)")
+    aud = command("audio", "edit an audio clip with FFmpeg: info, trim to the hit, seamless loop, muffle, fade (no project needed)",
+                  cmd_audio, json_flag=False)
     asub = aud.add_subparsers(dest="op", required=True)
-    a = asub.add_parser("info", help="codec, sample rate, channels, duration")
+    a = command("info", "codec, sample rate, channels, duration", None, parent=asub)
     a.add_argument("src")
-    a = asub.add_parser("trim", help="cut the silence before a hit (start just before its transient)")
+    a = command("trim", "cut the silence before a hit (start just before its transient)", None, parent=asub)
     a.add_argument("src")
     a.add_argument("out")
     a.add_argument("--pre", type=float, default=0.04, help="seconds kept before the transient (default 0.04)")
     a.add_argument("--threshold", type=float, default=-24.0, help="dB below the peak that counts as the transient (default -24)")
-    a = asub.add_parser("loop", help="seamless loop: crossfade the tail into the head")
+    a = command("loop", "seamless loop: crossfade the tail into the head", None, parent=asub)
     a.add_argument("src")
     a.add_argument("out")
     a.add_argument("--fade", type=float, default=2.0, help="crossfade seconds (default 2)")
     a.add_argument("--start", type=float, default=0.0)
     a.add_argument("--end", type=float)
-    a = asub.add_parser("muffle", help="as if heard through sand, a wall or water")
+    a = command("muffle", "as if heard through sand, a wall or water", None, parent=asub)
     a.add_argument("src")
     a.add_argument("out")
-    a.add_argument("--preset", choices=sorted(audioedit.MUFFLE), default="sand")
-    a = asub.add_parser("fade", help="fade in and/or out")
+    a.add_argument("--preset", default="sand", help="muffle preset (default sand); an unknown name lists the presets")
+    a = command("fade", "fade in and/or out", None, parent=asub)
     a.add_argument("src")
     a.add_argument("out")
     a.add_argument("--in", dest="fade_in", type=float, default=0.0, help="fade-in seconds")
     a.add_argument("--out-fade", dest="fade_out", type=float, default=1.5, help="fade-out seconds (default 1.5)")
-    aud.set_defaults(func=cmd_audio)
 
-    vid = sub.add_parser("video", help="edit video with FFmpeg: info, edit, loop, retime, timecode, frames (no project needed)")
+    vid = command("video", "edit video with FFmpeg: info, edit, loop, retime, timecode, frames (no project needed)",
+                  cmd_video, json_flag=False)
     vsub = vid.add_subparsers(dest="op", required=True)
-    v = vsub.add_parser("info", help="size, fps, duration, codec, pixel format")
+    v = command("info", "size, fps, duration, codec, pixel format", None, parent=vsub)
     v.add_argument("src")
     v.add_argument("--count-frames", action="store_true", help="decode to count frames exactly")
-    v = vsub.add_parser("edit", help="cut, crop, scale, speed, reverse, boomerang, frame rate; H.264 yuv420p out")
+    v = command("edit", "cut, crop, scale, speed, reverse, boomerang, frame rate; H.264 yuv420p out", None, parent=vsub)
     v.add_argument("src")
     v.add_argument("out")
     v.add_argument("--start", type=float)
@@ -637,14 +924,14 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--boomerang", action="store_true", help="forward then backward; loops seamlessly")
     v.add_argument("--mute", action="store_true")
     v.add_argument("--crf", type=int, default=18)
-    v = vsub.add_parser("loop", help="seamless loop: crossfade the tail into the head")
+    v = command("loop", "seamless loop: crossfade the tail into the head", None, parent=vsub)
     v.add_argument("src")
     v.add_argument("out")
     v.add_argument("--fade", type=float, default=1.0, help="crossfade seconds (default 1)")
     v.add_argument("--start", type=float, default=0.0)
     v.add_argument("--end", type=float)
     v.add_argument("--crf", type=int, default=18)
-    v = vsub.add_parser("retime", help="exact length and frame count, motion-interpolated by default")
+    v = command("retime", "exact length and frame count, motion-interpolated by default", None, parent=vsub)
     v.add_argument("src")
     v.add_argument("out")
     v.add_argument("--duration", type=float, required=True, help="target seconds")
@@ -652,86 +939,116 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--no-smooth", action="store_true", help="repeat/drop frames instead of interpolating")
     v.add_argument("--not-looped", action="store_true", help="the source is not a seamless loop")
     v.add_argument("--crf", type=int, default=18)
-    v = vsub.add_parser("timecode", help="stamp a readable timecode strip into the bottom 24 rows")
+    v = command("timecode", "stamp a readable timecode strip into the bottom 24 rows", None, parent=vsub)
     v.add_argument("src")
     v.add_argument("out")
     v.add_argument("--crf", type=int, default=17)
-    v = vsub.add_parser("timecode-read", help="decode the timecode strip of one frame")
+    v = command("timecode-read", "decode the timecode strip of one frame", None, parent=vsub)
     v.add_argument("src")
     v.add_argument("--frame", type=int, default=0)
-    v = vsub.add_parser("frames", help="N evenly spaced frames as PNG (for atlases)")
+    v = command("frames", "N evenly spaced frames as PNG (for atlases)", None, parent=vsub)
     v.add_argument("src")
     v.add_argument("out", help="output folder")
     v.add_argument("--count", type=int, default=64)
     v.add_argument("--crop", help="W:H:X:Y")
     v.add_argument("--scale", help="WxH")
     v.add_argument("--gray", action="store_true")
-    vid.set_defaults(func=cmd_video)
 
-    engine = sub.add_parser("engine-check", help="import a GLB into a real engine (Godot, headless) and load it")
+    engine = command("engine-check", "import a GLB into a real engine (Godot, headless) and load it", cmd_engine_check)
     engine.add_argument("path")
-    engine.add_argument("--engine", choices=("godot",), default="godot")
+    engine.add_argument("--engine", choices=("godot",), default="godot", help="the engine to launch (Godot 4)")
     engine.add_argument("--timeout", type=float, default=300)
-    engine.add_argument("--json", action="store_true")
-    engine.set_defaults(func=cmd_engine_check)
 
-    init = sub.add_parser("init", help="create a project")
+    init = command("init", "create a project", cmd_init)
     init.add_argument("path", nargs="?", default=".")
     init.add_argument("--name")
-    init.set_defaults(func=cmd_init)
 
-    rec = sub.add_parser("recipes", help="list recipes or show one")
-    rec.add_argument("recipe", nargs="?")
-    rec.add_argument("--json", action="store_true")
-    rec.set_defaults(func=cmd_recipes)
+    rec = command("recipes", "list recipes (`recipes`, `recipes list`) or show one (`recipes ID`, `recipes show ID`)", cmd_recipes)
+    rec.add_argument("recipe", nargs="?", help="list, show, or a recipe id")
+    rec.add_argument("name", nargs="?", help="the recipe id after `show`")
 
-    run = sub.add_parser("run", help="run a recipe")
+    run = command("run", "run a recipe", cmd_run)
     run.add_argument("recipe")
     run.add_argument("--input", action="append", default=[], help="path or name=path")
     run.add_argument("--set", action="append", default=[], help="parameter override key=value")
     run.add_argument("--asset", help="asset name override")
     run.add_argument("--dry-run", action="store_true")
-    run.add_argument("--json", action="store_true")
-    run.set_defaults(func=cmd_run)
 
-    status = sub.add_parser("status", help="show a job")
+    status = command("status", "show a job", cmd_status)
     status.add_argument("job_id", nargs="?")
     status.add_argument("--last", action="store_true")
-    status.add_argument("--json", action="store_true")
-    status.set_defaults(func=cmd_status)
 
-    inspect = sub.add_parser("inspect", help="show an asset manifest")
+    inspect = command("inspect", "show an asset manifest", cmd_inspect)
     inspect.add_argument("asset")
-    inspect.add_argument("--json", action="store_true")
-    inspect.set_defaults(func=cmd_inspect)
 
-    validate = sub.add_parser("validate", help="validate an asset")
+    validate = command("validate", "validate an asset", cmd_validate)
     validate.add_argument("asset")
-    validate.add_argument("--json", action="store_true")
-    validate.set_defaults(func=cmd_validate)
 
-    export = sub.add_parser("export", help="package an asset for an engine")
+    export = command("export", "package an asset for an engine", cmd_export)
     export.add_argument("asset")
-    export.add_argument("--target", required=True, choices=sorted(exporters.profiles()))
+    export.add_argument("--target", required=True, choices=_profile_ids())
     export.add_argument("--dry-run", action="store_true")
     export.add_argument("--namespace", help="minecraft target: the mod or resource-pack namespace for sounds.json")
-    export.add_argument("--json", action="store_true")
-    export.set_defaults(func=cmd_export)
     return parser
 
 
+def command_list(parser=None) -> list[dict]:
+    """Every command and sub-command with its help and flags, read from the
+    parser itself so the list is never kept by hand."""
+    import argparse
+
+    parser = parser or build_parser()
+    found: list[dict] = []
+
+    def walk(node, prefix: str) -> None:
+        for action in node._actions:
+            if not isinstance(action, argparse._SubParsersAction):
+                continue
+            helps = {choice.dest: choice.help for choice in action._choices_actions}
+            for name, child in action.choices.items():
+                full = f"{prefix}{name}"
+                found.append({
+                    "name": full,
+                    "help": helps.get(name) or "",
+                    "flags": [flag for item in child._actions for flag in item.option_strings if flag not in ("-h", "--help")],
+                    "args": [item.dest for item in child._actions
+                             if not item.option_strings and not isinstance(item, argparse._SubParsersAction)],
+                })
+                walk(child, full + " ")
+
+    walk(parser, "")
+    return found
+
+
 def main(argv=None) -> int:
+    global _JSON, _ARGV
+    _ARGV = list(sys.argv[1:] if argv is None else argv)
+    # Set early so an error before parsing finishes can still answer in JSON.
+    _JSON = "--json" in _ARGV
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(_ARGV)
+    _JSON = bool(getattr(args, "json", False))
+
+    from . import providers
+    from .recipes import RecipeError
+    from .store import StoreError
+
     try:
         with providers.snapshot():
             return int(args.func(args))
-    except recipe_lib.RecipeError as exc:
+    except RecipeError as exc:
         return _fail(str(exc), EXIT_USAGE)
     except StoreError as exc:
         return _fail(str(exc), EXIT_NOT_FOUND)
     except KeyboardInterrupt:
         return _fail("cancelled", EXIT_RUN)
+    except Exception as exc:  # noqa: BLE001 - the last line of defence: an error object, not a traceback
+        if os.environ.get("ASSETFORGE_DEBUG") == "1":
+            import traceback
+
+            traceback.print_exc()
+        return _fail(f"unexpected {type(exc).__name__}: {exc}", EXIT_RUN,
+                     hint="set ASSETFORGE_DEBUG=1 for the traceback")
 
 
 if __name__ == "__main__":

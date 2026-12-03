@@ -1,40 +1,35 @@
-# Release checklist — AssetForge 0.10.0
+# Release process
 
-Public stable release. Earlier tags remain unchanged.
+The version lives in `VERSION`; `pyproject.toml`, `src/assetforge/__init__.py`,
+`WORKSPACE_OWNERSHIP.md` and the top `CHANGELOG.md` entry mirror it and a test checks them.
 
-## Repository metadata
+1. **Gate, locally, with the real providers installed** (Blender tests must run, not skip):
 
-**Description**
+   ```text
+   python -m unittest discover -s tests
+   assetforge verify --json
+   python scripts/build_release.py HEAD --out release
+   ```
 
-> Standalone, agent-friendly toolkit for AI-assisted 2D/3D asset production, validation and game-engine export.
+2. **Push `main`** and wait for every check on that exact commit: the test matrix, the wheel and
+   archive build, the installer job and CodeQL. Then confirm there are no open Dependabot,
+   code-scanning or secret-scanning alerts.
 
-**Release title**
+3. **Tag and push the tag** from the green commit:
 
-`AssetForge 0.10.0 — video and audio clip editing, image finishing`
+   ```text
+   git tag v<version> <sha>
+   git push origin v<version>
+   ```
 
-## Pre-publication checklist
+   The `release` workflow checks the tag against `VERSION` and the changelog, confirms CI is green
+   on the commit, builds `AssetForge-<version>.zip` twice from the tag, attests it and publishes it
+   with `SHA256SUMS`, `MANIFEST.json` and `RECEIPT.json`. The release body is the changelog entry.
 
-- [ ] Working tree is clean; `VERSION`, `pyproject.toml`, `__init__.py` and `CHANGELOG.md` agree on `0.10.0`.
-- [ ] Full local suite passes with real Blender installed (the conversion and game-ready tests run, not skip).
-- [ ] Showcase GLB inspection/validation passes and the generator reproduces the committed GLB SHA-256.
-- [ ] Fresh wheel and source distributions build successfully.
-- [ ] README and `docs/PROVIDERS.md` accurately separate discovered skills from exercised skills.
-- [ ] No machine paths, credentials, local `.tools` or generated private outputs are tracked.
-- [ ] Hosted CI is green on the exact commit.
-- [ ] Dependabot, code-scanning and secret-scanning alerts are clear.
+4. **Verify what was published**: download the zip, compare its SHA-256 with `SHA256SUMS` and with
+   a local `python scripts/build_release.py v<version>`, run
+   `gh attestation verify AssetForge-<version>.zip -R SenjuWoo/AssetForge`, extract it, run
+   `Install.ps1`, then `assetforge.cmd --version` and `assetforge.cmd doctor`.
 
-## Publication steps
-
-The release is published from the green `main` commit as `v0.10.0`. Build `AssetForge-0.10.0.zip` from the tagged source snapshot with:
-
-```bash
-git archive --format=zip --prefix=AssetForge-0.10.0/ -o AssetForge-0.10.0.zip v0.10.0 \
-  VERSION CHANGELOG.md LICENSE README.md ROADMAP.md RELEASE-NOTES.md pyproject.toml \
-  AGENTS.md START-HERE.bat Install.ps1 Update.ps1 assetforge.cmd assetforge src schemas docs examples integration
-
-gh release create v0.10.0 --repo SenjuWoo/AssetForge \
-  --title "AssetForge 0.10.0 — video and audio clip editing, image finishing" \
-  --notes-file RELEASE-NOTES.md AssetForge-0.10.0.zip
-```
-
-Verify the tag resolves to the release commit, download the asset, compare its SHA-256, extract it and run `Install.ps1`, then confirm `assetforge.cmd --version` reports `0.10.0`.
+The archive holds the runtime payload only (the list is `PAYLOAD` in `scripts/build_release.py`).
+State, plans, validation notes, tests and CI files do not ship.

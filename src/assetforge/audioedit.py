@@ -2,18 +2,23 @@
 seamless loop, muffle (as if heard through sand, a wall or water), fade.
 
 Every function takes the ffmpeg path (the `ffmpeg` provider) and returns a JSON-able dict about the result. The
-output format follows the output file's extension: .ogg/.opus (Opus), .wav (16-bit PCM), .flac, .mp3, .m4a (AAC).
+output format follows the output file's extension: .ogg (Vorbis, what Godot 4 and Minecraft read, and what recipe
+finishing writes), .opus (Opus), .wav (16-bit PCM), .flac, .mp3, .m4a (AAC).
 """
 
 from __future__ import annotations
 
 import json
 import shutil
-import struct
 import subprocess
+import sys
+from array import array
 from pathlib import Path
 
 ANALYSIS_RATE = 48000
+# Samples per slice when scanning a clip: big enough that the C-level max()/min() dominate, small enough that a
+# slice copy is cheap.
+SCAN_CHUNK = 1 << 16
 
 # Filter chains for `muffle`. "sand" is the chain that made generated lines sound buried in a finished project;
 # "wall" and "underwater" are starting points that nobody has judged by ear yet.
@@ -23,8 +28,9 @@ MUFFLE = {
     "underwater": "lowpass=f=350,lowpass=f=450,chorus=0.6:0.8:40:0.3:0.25:2,aecho=0.8:0.7:30:0.3",
 }
 
+# Kept in step with audio.FORMATS (recipe finishing) for the extensions both write.
 CODECS = {
-    ".ogg": ["-c:a", "libopus", "-b:a", "96k"],
+    ".ogg": ["-c:a", "libvorbis", "-q:a", "6"],
     ".opus": ["-c:a", "libopus", "-b:a", "96k"],
     ".wav": ["-c:a", "pcm_s16le"],
     ".flac": ["-c:a", "flac"],
@@ -46,7 +52,12 @@ def ffprobe_for(ffmpeg: str) -> str:
 
 
 def _run(cmd: list[str], timeout: float = 1800, binary: bool = False):
-    proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise AudioEditError(f"{Path(cmd[0]).name} did not finish within {timeout:g} s") from None
+    except OSError as exc:
+        raise AudioEditError(f"cannot run {cmd[0]}: {exc}") from None
     if proc.returncode != 0:
         tail = proc.stderr.decode("utf-8", "replace").strip()[-400:] or f"exit code {proc.returncode}, no message"
         raise AudioEditError(f"{Path(cmd[0]).name} failed: {tail}")
@@ -73,23 +84,44 @@ def info(ffmpeg: str, src: Path) -> dict:
             "bytes": int(data.get("format", {}).get("size") or 0)}
 
 
-def _samples(ffmpeg: str, src: Path) -> list[int]:
-    """The clip as mono 16-bit samples at ANALYSIS_RATE."""
+def _duration(ffmpeg: str, src: Path) -> float:
+    seconds = info(ffmpeg, src)["duration"]
+    if seconds <= 0:
+        raise AudioEditError(f"{src}: no duration in the container; convert it first: ffmpeg -i {src.name} out.wav")
+    return seconds
+
+
+def _samples(ffmpeg: str, src: Path):
+    """The clip as mono 16-bit samples at ANALYSIS_RATE: a sequence of ints backed by FFmpeg's output buffer (two
+    bytes a sample), not a Python list (a 10-minute clip was 29 M int objects, over 1 GB)."""
     raw = _run([ffmpeg, "-v", "error", "-i", str(src), "-ac", "1", "-ar", str(ANALYSIS_RATE), "-f", "s16le", "-"],
                binary=True)
-    count = len(raw) // 2
-    return list(struct.unpack(f"<{count}h", raw[:count * 2]))
+    even = len(raw) - len(raw) % 2
+    if sys.byteorder == "little":
+        return memoryview(raw)[:even].cast("h")  # s16le is already the native layout: no copy
+    samples = array("h")
+    samples.frombytes(raw[:even])
+    samples.byteswap()
+    return samples
 
 
-def onset(samples: list[int], rate: int, threshold_db: float = -24.0) -> float | None:
-    """Seconds to the first sample within `threshold_db` of the clip's peak; None for a silent clip."""
-    peak = max((abs(v) for v in samples), default=0)
+def onset(samples, rate: int, threshold_db: float = -24.0) -> float | None:
+    """Seconds to the first sample within `threshold_db` of the clip's peak; None for a silent clip. `samples` is
+    any sliceable sequence of ints (a list, an array or a memoryview); it is scanned a slice at a time."""
+    total = len(samples)
+    peak = 0
+    for start in range(0, total, SCAN_CHUNK):
+        part = samples[start:start + SCAN_CHUNK]
+        peak = max(peak, max(part), -min(part))
     if peak == 0:
         return None
     level = peak * 10 ** (threshold_db / 20.0)
-    for index, value in enumerate(samples):
-        if abs(value) >= level:
-            return index / rate
+    for start in range(0, total, SCAN_CHUNK):
+        part = samples[start:start + SCAN_CHUNK]
+        if max(part) >= level or -min(part) >= level:
+            for index, value in enumerate(part):
+                if abs(value) >= level:
+                    return (start + index) / rate
     return None
 
 
@@ -119,7 +151,7 @@ def trim(ffmpeg: str, src: Path, out: Path, pre: float = 0.04, threshold_db: flo
 def loop(ffmpeg: str, src: Path, out: Path, fade: float = 2.0, start: float = 0.0, end: float | None = None) -> dict:
     """A seamless loop: the last `fade` seconds crossfade (equal power) into the first, so playing the result end
     to start has no seam. Length = (end - start) - fade."""
-    length = (end if end is not None else info(ffmpeg, src)["duration"]) - start
+    length = (end if end is not None else _duration(ffmpeg, src)) - start
     if fade <= 0 or length <= 2 * fade:
         raise AudioEditError(f"a {fade:g} s crossfade needs more than {2 * fade:g} s of audio; this is {length:.2f} s")
     a, f = start, fade
@@ -151,7 +183,7 @@ def muffle(ffmpeg: str, src: Path, out: Path, preset: str = "sand") -> dict:
 
 def fade(ffmpeg: str, src: Path, out: Path, fade_in: float = 0.0, fade_out: float = 1.5) -> dict:
     """Fade in and/or out; a one-shot with a long tail (thunder) wants about 1.5 s out."""
-    duration = info(ffmpeg, src)["duration"]
+    duration = _duration(ffmpeg, src)
     parts = []
     if fade_in > 0:
         parts.append(f"afade=t=in:d={fade_in:.6f}")

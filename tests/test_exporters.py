@@ -19,6 +19,13 @@ except ImportError:
     jsonschema = None
 
 
+def complete(asset):
+    """Hand-built assets start INCOMPLETE; a finished run marks them COMPLETE."""
+    asset.manifest["status"] = "COMPLETE"
+    asset.save()
+    return asset
+
+
 class ExporterTests(unittest.TestCase):
     def _asset(self, tmp: Path):
         project = Project.init(tmp / "project", "Export Test")
@@ -28,7 +35,7 @@ class ExporterTests(unittest.TestCase):
         inside = project.root / record["path"]
         asset.add_artifact(inside, "mesh", "source")
         asset.set_primary("mesh", inside)
-        return project, asset
+        return project, complete(asset)
 
     def test_export_excludes_review_previews_from_textures(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -71,7 +78,7 @@ class ExporterTests(unittest.TestCase):
         inside = project.root / record["path"]
         asset.add_artifact(inside, "texture", "orm")
         asset.set_primary("image", inside)
-        return project, asset
+        return project, complete(asset)
 
     def test_texture_only_export_for_three_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,9 +102,13 @@ class ExporterTests(unittest.TestCase):
     def test_dry_run_writes_no_export(self):
         with tempfile.TemporaryDirectory() as tmp:
             project, asset = self._asset(Path(tmp))
+            before = sha256_file(asset.manifest_path)
             result = exporters.export(project, asset, "godot", dry_run=True)
-            self.assertTrue(result["dry_run"] if "dry_run" in result else True)
+            self.assertIn(result["status"], ("PASS", "WARNING"))
             self.assertFalse((asset.folder / "exports" / "godot").exists())
+            # Nothing at all is written: not the manifest, not a validation report.
+            self.assertEqual(sha256_file(asset.manifest_path), before)
+            self.assertFalse(asset.path("outputs", "validation.json").exists())
 
     def test_asset_without_mesh_cannot_export(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -127,6 +138,7 @@ class ExporterTests(unittest.TestCase):
             asset.add_artifact(optimized, "mesh", "optimized")
             asset.add_artifact(source, "mesh", "source")
             asset.set_primary("mesh", optimized)
+            complete(asset)
             result = exporters.export(project, asset, "generic")
             exported = Path(result["out_dir"]) / f"{asset.id}.glb"
             self.assertEqual(sha256_file(exported), sha256_file(optimized))

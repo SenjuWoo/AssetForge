@@ -11,7 +11,10 @@
       "wav",
       "ogg",
       "mp3"
-    ]
+    ],
+    "codecs": {
+      "ogg": "vorbis"
+    }
   },
   "audio_source": "https://docs.godotengine.org/en/stable/tutorials/assets_pipeline/importing_audio_samples.html (checked 2026-11-13: WAV, Ogg Vorbis, MP3)"
 }

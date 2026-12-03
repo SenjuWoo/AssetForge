@@ -1,13 +1,15 @@
 # State
 
-- **Version:** 0.10.0
-- **Milestone:** 0.10.0: `assetforge video`, `assetforge audio`, `image-finish`, voice-batch transcript gate
+- **Version:** 0.11.0
+- **Milestone:** 0.11.0: owner audit (86 findings fixed), `verify`, JSON errors, one GPU lock, verified release workflow
 - **Active task:** none
 - **Current revision:** `v0.10.0` = `65e938d` on main (released)
 - **Last known-good:** tag `v0.10.0`
-- **Build/run:** `python -m unittest discover -s tests`; `assetforge doctor`; installer `Install.ps1`. Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
+- **Build/run:** gate `python -m unittest discover -s tests` then `assetforge verify --json` (`--quick` while iterating); `assetforge doctor`; installer `Install.ps1`; release `scripts/build_release.py` + tag push (RELEASE.md). Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
 ## Completed
+
+- Owner audit and upgrade (0.11.0, 2026-12-03). Three module audits (core 25, providers/process/GLB 27, media/installer/docs 34 findings), each reproduced, fixed at the cause, then checked by an independent verifier whose 5 defects were fixed too. Worst before: a FAILED job's output validated PASS and exported; `os.replace` failed under a reader on Windows (1671/2000 writes); timeouts left grandchildren running (2 s took 10-30 s); `&`/`%` in an argument to a `.cmd` tool ran as a command; hostile GLBs crashed `validate` and an image URI could open a network path; 16-bit images clipped to white; `video timecode` hung; two runs could start two ComfyUI/SwarmUI backends (the parallel-batches lesson: now one reentrant GPU lock for audio workers and comfy backends); `Update.ps1` dropped Pillow and failed on a zip install. New: `verify [--quick]`, `--json` + JSON errors on every command, doctor by cause, `recipes show`, `Install.ps1 -WithNodeTools/-Rollback/-Uninstall`, zip-install update with SHA-256, `scripts/build_release.py` + `release` workflow (built twice, SHA256SUMS, MANIFEST, RECEIPT, attestation), `SECURITY.md`, `DECISIONS.md`, `uabs-companion.json`, pinned `node-tools/`. Python floor 3.11; CI 3.11-3.15 plus an installer job. Numbers before -> after: suite 444 tests 620 s -> 541+ tests ~280 s; CLI import 195 -> 27 ms; `--version` 395 -> 220 ms (PATH shim), 282 -> 134 ms (`python -m`); `doctor --json` 1752 -> 682 ms; `providers` 1710 -> 609 ms; `audio info` 1.59 -> 0.28 s; backend search 28 -> 0.26 s; wheel reproducible (was not); AGENTS.md 7,177 -> 6,368 B with the contract added. Evidence for the release itself is appended below when it is published.
 
 - Lessons folded (0.10.0, 2026-12-03). Source: an agent's lessons inbox from finished image/video/audio projects (docs/lessons/, local, excluded) and a field report (cleared). Field report: a voice batch whose every line failed AUDIO-ASR (drones heard as 'Thank you' loops) finished SUCCEEDED; now audio.finish FAILs the job when every transcript-checked line fails, each item carries `usable` in audio.json, and AUDIO-ASR names a repeated phrase as a take with no speech. New `assetforge audio` (audioedit.py): info, trim to transient, equal-power crossfade loop, muffle presets (sand from the lesson; wall/underwater unjudged), fade. New recipe `image-finish` (Pillow unsharp + monotone tone curve, alpha kept) and docs/IMAGE-FINISHING.md (GIMP route via gimp-mcp live filters, repair techniques). AUDIO.md working practice. Public wording kept generic (no project subjects). Video lessons were already covered by the earlier 0.10.0 video commit. Gate 444: 442 OK; 2 errors fixed (recipe schema enum lacked image.finish; RealKokoro timed out waiting on the GPU lock held by another agent's audio-sfx job, now skips when the GPU is busy); affected suites rerun OK. CI 11/11 on `65e938d`; 0 alerts; asset SHA-256 `15cfec5d…6ccc16` = download = GitHub digest; zip has no lessons/STATE/field reports; zip install exit 0; PATH assetforge 0.10.0, doctor exit 0, `audio info` from PATH ok.
 - Video editing (0.10.0, 2026-12-03, local). New `assetforge video` (src/assetforge/video.py, docs/VIDEO.md): info, edit (cut/crop/scale/speed/reverse/boomerang/fps), loop (tail crossfades into head), retime (exact frame count, minterpolate, looped source read twice), timecode / timecode-read (4-block strip, bottom 24 rows, ref-normalised decode), frames. Built from the techniques of a Wallpaper Engine hidden-form nebula (Wallpaper Forge lesson docs/lessons/hidden-form-nebula.md). Real runs on a 720x1280 8.59 s clip: loop 228 frames 7.6 s, seam 1.13 vs median adjacent 1.23; boomerang crop/scale 280x380 455 frames; retime 300/300 frames; timecode read frames 0/77/150/299 -> 0.0/77.01/150.0/299.02; frames 8. tests/test_video.py 4 OK (incl. FFmpeg end-to-end). Not pushed: release needs the user's go-ahead.
@@ -112,7 +114,13 @@ assetforge.cmd doctor
 
 ## Next action
 
-None queued. Open items:
+None queued. Resume points:
+
+- `PLAN.md` "0.11.0 - owner upgrade audit" holds every audited finding with its status and evidence.
+- Left on purpose (see the 0.11.0 entry under Completed): `Update.ps1`'s zip path replaces folders in place (not atomic; re-running finishes it); the "waiting for the GPU" notice goes to stderr even with `--json`; README/CAPABILITIES quote 16,951 triangles for the showcase sword after `mesh-gameready`, Blender 5.3 gives 16,916 (the screenshots show the older run); POSIX process-group kill and the Linux/macOS launcher are untested locally (CI runs the suite on Ubuntu).
+- Local leftovers not deleted (git-ignored build output): `dist/` (0.9.2 and 0.9.3 wheels), `build/`, `src/assetforge.egg-info`.
+
+Open items:
 
 - `comfy-3d` end to end is unproven live: four attempts on 2026-11-17/18 ran while another session's voice batch shared the 16 GB GPU; two hit comfy-forge's time limit (40 and 60 min), two were stopped (one stalled, one at the operator's request). Each failed cleanly and left no ComfyUI process. The per-job ComfyUI start and stop did run live. Rerun on an idle GPU: `assetforge run comfy-3d --input <picture>` (about 4 min expected).
 - SwarmUI started by AssetForge for an image job (`backend=auto` with nothing running) is covered by mocked tests only; SwarmUI was already running for other sessions.

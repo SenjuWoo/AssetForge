@@ -97,11 +97,21 @@ def main() -> int:
     bpy.ops.import_scene.gltf(filepath=args.input)
     meshes = _meshes()
     if not meshes:
-        raise SystemExit("imported GLB has no mesh")
+        raise RuntimeError("imported GLB has no mesh")
 
+    # Nodes that share one mesh (instances) make transform_apply refuse with
+    # "Cannot apply to a multi user". Give each object its own mesh first:
+    # the operator's isolate_users option where this Blender has it (probed,
+    # not version-pinned), else a copy of the data.
+    isolate = "isolate_users" in bpy.ops.object.transform_apply.get_rna_type().properties.keys()
     for obj in meshes:
+        if obj.data.users > 1 and not isolate:
+            obj.data = obj.data.copy()
         with _activate(obj):
-            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+            if isolate:
+                bpy.ops.object.transform_apply(location=False, rotation=True, scale=True, isolate_users=True)
+            else:
+                bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
 
     before = sum(_faces(obj) for obj in meshes)
     ratio = 1.0 if before <= args.tris else max(args.tris / before, 1.0 / before)
@@ -148,10 +158,14 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Blender exits 0 after a script raises, so a failure is reported twice:
+    # as the payload the adapter reads first, and as a non-zero exit code.
     try:
-        raise SystemExit(main())
-    except SystemExit:
-        raise
-    except Exception as exc:
+        code = main()
+    except BaseException as exc:
+        if isinstance(exc, SystemExit) and not exc.code:
+            raise
         print("GAMEREADY " + json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
-        raise
+        sys.stdout.flush()
+        os._exit(1)
+    raise SystemExit(code)

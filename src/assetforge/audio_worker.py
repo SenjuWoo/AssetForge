@@ -66,9 +66,10 @@ def device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
-def free(*objects) -> None:
-    for item in objects:
-        del item
+def free() -> None:
+    """Collect garbage and return cached CUDA memory to the driver. It frees only what nothing references any
+    more: the caller drops its own references first (`del engine`, `self.model = None`); a reference passed in
+    here would only be a second name for the same model, so nothing is passed."""
     gc.collect()
     try:
         import torch
@@ -241,8 +242,9 @@ class QwenTTS:
         from qwen_tts import Qwen3TTSModel
 
         if self.model is not None:
-            free(self.model)
             self.model = None
+            self.kind = None
+            free()
         repo = MODELS["qwen3-tts-design" if kind == "design" else "qwen3-tts-base"]
         log(f"loading {repo}")
         kwargs = {"device_map": "cuda:0" if device() == "cuda" else "cpu", "dtype": torch.bfloat16 if device() == "cuda" else torch.float32}
@@ -564,7 +566,10 @@ def sfx_job(request: dict, result: dict) -> None:
             made.append((item, {"seed": seed, "path": str(path), "stats": signal_stats(audio, sr), "seconds_to_make": round(time.time() - t0, 2)}, audio, sr))
             note_take(result, request.get("_result_path"), item, made[-1][1])
             log(f"{item['name']} take {k + 1}: {made[-1][1]['stats']}")
-    free(engine)
+    # Drop the ~10 GB MOSS model before CLAP loads: `del` removes this function's reference, then free() can
+    # actually release it (passing `engine` to free() left this name holding the model on the GPU).
+    del engine
+    free()
     clap = None
     if request.get("clap"):
         try:

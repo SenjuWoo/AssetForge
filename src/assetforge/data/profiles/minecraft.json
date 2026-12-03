@@ -8,7 +8,10 @@
     "formats": [
       "ogg"
     ],
-    "positional_mono": true
+    "positional_mono": true,
+    "codecs": {
+      "ogg": "vorbis"
+    }
   },
   "notes": "Sounds live in assets/<namespace>/sounds/ as .ogg and are declared in assets/<namespace>/sounds.json; a mono file plays from its position, a stereo file does not fade with distance (minecraft.wiki/w/Sounds.json, checked 2026-11-13). This profile packages sounds only.",
   "source": "https://minecraft.wiki/w/Sounds.json"

@@ -14,7 +14,7 @@
         "type": "object",
         "required": ["id", "status", "detail"],
         "properties": {
-          "artifact": {"type": "string"},
+          "artifact": {"type": ["string", "null"]},
           "id": {"type": "string"},
           "status": {"enum": ["PASS", "WARNING", "FAIL", "NOT_TESTED"]},
           "detail": {"type": "string"}
@@ -26,6 +26,16 @@
       "required": ["PASS", "WARNING", "FAIL", "NOT_TESTED"],
       "additionalProperties": {"type": "integer", "minimum": 0}
     },
-    "status": {"enum": ["PASS", "WARNING", "FAIL"]}
+    "status": {"enum": ["PASS", "WARNING", "FAIL"]},
+    "created": {"type": "string"},
+    "fingerprint": {
+      "type": "object",
+      "description": "what the report was computed from; export reuses the report while it still matches",
+      "properties": {
+        "version": {"type": "string"},
+        "status": {"type": ["string", "null"]},
+        "artifacts": {"type": "array"}
+      }
+    }
   }
 }

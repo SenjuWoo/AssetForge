@@ -21,6 +21,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import proc as procs
 from .util import read_json
 
 HOST = "127.0.0.1"
@@ -140,81 +141,15 @@ def console_exe(gimp_exe: Path | str | None) -> Path | None:
     return None
 
 
-class _KillOnClose:
-    """A Windows job object that ends every process in it, children included,
-    when AssetForge exits for any reason (closed chat, killed process). Without
-    it a killed AssetForge would leave a headless GIMP and its plug-in serving.
-    Does nothing elsewhere or when Windows refuses the job."""
-
-    def __init__(self):
-        self.handle = None
-        if os.name != "nt":
-            return
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class _Basic(ctypes.Structure):
-                _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
-                            ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
-                            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
-                            ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
-                            ("SchedulingClass", wintypes.DWORD)]
-
-            class _Io(ctypes.Structure):
-                _fields_ = [(name, ctypes.c_uint64) for name in (
-                    "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-                    "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-            class _Extended(ctypes.Structure):
-                _fields_ = [("BasicLimitInformation", _Basic), ("IoInfo", _Io),
-                            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
-                            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
-
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-            kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
-            kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
-            kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-            handle = kernel32.CreateJobObjectW(None, None)
-            if not handle:
-                return
-            info = _Extended()
-            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            if not kernel32.SetInformationJobObject(handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
-                kernel32.CloseHandle(handle)
-                return
-            self._kernel32, self.handle = kernel32, handle
-        except (OSError, AttributeError, ValueError):
-            self.handle = None
-
-    def add(self, proc) -> bool:
-        process = getattr(proc, "_handle", None)
-        if not self.handle or process is None:
-            return False
-        return bool(self._kernel32.AssignProcessToJobObject(self.handle, int(process)))
-
-    def close(self) -> None:
-        if self.handle:
-            self._kernel32.CloseHandle(self.handle)
-            self.handle = None
+# The job object and the tree stop are shared with util.run and comfybackend;
+# these names stay because callers and tests use them.
+_KillOnClose = procs.KillOnClose
 
 
-def _stop(proc: subprocess.Popen) -> None:
+def _stop(child: subprocess.Popen) -> None:
     """End a GIMP that AssetForge started, with its plug-in processes. Every
     image it opened was closed unsaved first, so there is nothing to save."""
-    if proc.poll() is not None:
-        return
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
-    else:
-        proc.terminate()
-    try:
-        proc.wait(timeout=15)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait(timeout=15)
+    procs.stop_tree(child, wait=15.0, kill_timeout=30.0)
 
 
 @contextlib.contextmanager
@@ -342,6 +277,17 @@ def serve_mcp(root: Path | str | None = None, gimp_exe: Path | str | None = None
         job.close()
 
 
+MAX_REPLY_BYTES = 64 << 20
+
+
+def _ends_like_json(buf: bytearray) -> bool:
+    """Whether the last non-blank byte can close a JSON document."""
+    index = len(buf) - 1
+    while index >= 0 and buf[index] in b" \t\r\n":
+        index -= 1
+    return index >= 0 and buf[index] in b"}]\"el0123456789"
+
+
 class Client:
     """One connection per command, as the plug-in's auto-disconnect expects."""
 
@@ -360,6 +306,14 @@ class Client:
                     if not chunk:
                         break
                     buf += chunk
+                    if len(buf) > MAX_REPLY_BYTES:
+                        raise GimpError(f"GIMP's MCP server sent more than {MAX_REPLY_BYTES >> 20} MiB "
+                                        f"for one {payload.get('type')!r} reply; refusing to read further")
+                    # A reply is one JSON object. Parsing after every chunk is
+                    # quadratic on a large reply, so parse only when the data
+                    # so far ends the way a JSON document ends.
+                    if not _ends_like_json(buf):
+                        continue
                     try:
                         json.loads(buf.decode("utf-8"))
                     except (ValueError, UnicodeDecodeError):
@@ -476,6 +430,37 @@ except Exception as _e:
 """
 
 
+@contextlib.contextmanager
+def _open_for_job(client: Client, source: Path):
+    """Open `source` in GIMP for one edit and always close it again, unsaved.
+
+    GIMP lists the newest image first, so an image the user opens mid-job
+    shifts every index. The body gets a function that re-resolves this
+    image's index from its id right before each indexed call; the close does
+    the same, so AssetForge can never close the user's (unsaved) image. A
+    failing close never hides the error that ended the edit."""
+    opened = client.open_image(source)
+    image_id = opened["image_id"]
+
+    def index() -> int:
+        try:
+            return client.index_of(image_id)
+        except GimpError:
+            raise GimpError(f"the image AssetForge opened in GIMP (id {image_id}) is no longer open; "
+                            "it was closed outside this job") from None
+
+    failed = True
+    try:
+        yield opened, index
+        failed = False
+    finally:
+        try:
+            client.close_image(index())
+        except GimpError:
+            if not failed:
+                raise
+
+
 def cutout(source: Path, target: Path, threshold: int = 15, grow: int = 2, feather: int = 1) -> dict:
     """Remove a flat background in GIMP and export a PNG with alpha.
 
@@ -485,18 +470,14 @@ def cutout(source: Path, target: Path, threshold: int = 15, grow: int = 2, feath
     """
     client = Client()
     client.check()
-    opened = client.open_image(source)
-    index = client.index_of(opened["image_id"])
-    try:
-        script = _cutout_script(index, threshold, grow, feather)
+    with _open_for_job(client, source) as (opened, index):
+        script = _cutout_script(index(), threshold, grow, feather)
         results = client.call("call_api", {"args": ["pyGObject-console", [script]]})
         output = "\n".join(str(item) for item in (results or []))
         if "GIMP_CUTOUT_OK" not in output:
             detail = output.strip() or "GIMP printed nothing"
             raise GimpError(f"GIMP could not cut {Path(source).name} out: {detail[-800:]}")
-        exported = client.export_image(index, target, flatten=False)
-    finally:
-        client.close_image(index)
+        exported = client.export_image(index(), target, flatten=False)
     if not Path(target).is_file() or Path(target).stat().st_size < 20:
         raise GimpError(f"GIMP reported success but wrote no PNG at {target}")
     return {
@@ -514,11 +495,9 @@ def text(source: Path, target: Path, text: str, color: str = "#ffffff", size: in
         raise GimpError("gimp-text needs text=; the layer would be empty")
     client = Client()
     client.check()
-    opened = client.open_image(source)
-    index = client.index_of(opened["image_id"])
-    try:
+    with _open_for_job(client, source) as (opened, index):
         params = {
-            "image_index": index,
+            "image_index": index(),
             "text": str(text),
             "x": int(x),
             "y": int(y),
@@ -532,10 +511,8 @@ def text(source: Path, target: Path, text: str, color: str = "#ffffff", size: in
         if not layer_name:
             raise GimpError("GIMP added no text layer")
         if shadow:
-            client.call("apply_drop_shadow", {"image_index": index, "layer_name": layer_name})
-        exported = client.export_image(index, target, flatten=False)
-    finally:
-        client.close_image(index)
+            client.call("apply_drop_shadow", {"image_index": index(), "layer_name": layer_name})
+        exported = client.export_image(index(), target, flatten=False)
     if not Path(target).is_file() or Path(target).stat().st_size < 20:
         raise GimpError(f"GIMP reported success but wrote no PNG at {target}")
     return {

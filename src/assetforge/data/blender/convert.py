@@ -63,6 +63,12 @@ def _load(source: str) -> str:
     candidates = IMPORTERS.get(suffix)
     if not candidates:
         raise RuntimeError(f"no importer is known for {suffix or 'a file without an extension'}")
+    if not any(_operator(path) for path in candidates):
+        # Asked of this Blender, not assumed from its version number.
+        if suffix == ".dae":
+            raise RuntimeError(f"this Blender ({bpy.app.version_string}) has no Collada importer; "
+                               "convert the .dae with Blender 4.x or another tool")
+        raise RuntimeError(f"this Blender build ({bpy.app.version_string}) has no importer for {suffix}")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     errors = []
     for path in candidates:

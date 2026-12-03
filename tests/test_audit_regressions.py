@@ -133,6 +133,8 @@ class ValidationKeepsRunEvidence(Temp):
         mesh = make_glb(asset.path("outputs", "crate.glb"))
         asset.add_artifact(mesh, "mesh", "deliverable")
         asset.set_primary("mesh", mesh)
+        asset.manifest["status"] = "COMPLETE"  # as a finished run leaves it
+        asset.save()
         return project, asset
 
     def test_checks_only_the_run_can_make_survive_validate(self):

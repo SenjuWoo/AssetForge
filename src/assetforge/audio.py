@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -204,17 +205,44 @@ def gpu_wait_seconds() -> float:
         raise AudioError(f"ASSETFORGE_AUDIO_GPU_WAIT must be a number of seconds, not {value!r}") from None
 
 
+# Which thread of this process holds the GPU lock, per lock file, and how deeply it has entered it.
+_GPU_GUARD = threading.Lock()
+_GPU_HELD: dict[str, list] = {}  # lock path -> [thread ident, depth]
+
+
 @contextlib.contextmanager
 def gpu_lock(wait: float | None = None):
-    """One AssetForge audio worker on the GPU at a time, across processes and
-    projects. Two workers at once filled a 16 GB card and stalled, and a third
+    """One AssetForge GPU generator at a time, across processes and projects:
+    the audio workers and the comfy-forge backends (images, music, 3D) all take
+    it. Two audio workers at once filled a 16 GB card and stalled, and a third
     ran a live batch out of memory. The lock is an OS file lock on
     `<audio home>/gpu.lock`, so it is released when its holder exits or dies;
     a waiting job queues for up to `wait` seconds (ASSETFORGE_AUDIO_GPU_WAIT,
-    default 4 hours; 0 fails at once). It only orders AssetForge's own audio
-    workers: ComfyUI or another program on the same GPU does not take it."""
+    default 4 hours; 0 fails at once). It orders AssetForge's own GPU jobs
+    only: a ComfyUI or another program that AssetForge did not start does not
+    take it.
+
+    Reentrant within one thread: a job that holds the lock and runs a nested
+    step that takes it too (a CLAP check inside the music backend's block)
+    enters at once, and the lock is released only when the outermost block
+    ends. Another thread of the same process still waits like another
+    process does."""
     wait = gpu_wait_seconds() if wait is None else max(0.0, float(wait))
     path = home() / "gpu.lock"
+    key = os.path.normcase(os.path.abspath(path))
+    me = threading.get_ident()
+    with _GPU_GUARD:
+        held = _GPU_HELD.get(key)
+        nested = held is not None and held[0] == me
+        if nested:
+            held[1] += 1
+    if nested:
+        try:
+            yield path
+        finally:
+            with _GPU_GUARD:
+                held[1] -= 1
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = open(path, "a+b")
     deadline = time.monotonic() + wait
@@ -232,9 +260,13 @@ def gpu_lock(wait: float | None = None):
                     print(f"waiting for the GPU: another AssetForge audio job holds {path}", file=sys.stderr, flush=True)
                     told = True
                 time.sleep(min(2.0, max(0.05, deadline - time.monotonic())))
+        with _GPU_GUARD:
+            _GPU_HELD[key] = [me, 1]
         try:
             yield path
         finally:
+            with _GPU_GUARD:
+                _GPU_HELD.pop(key, None)
             with contextlib.suppress(OSError):
                 _unlock_handle(handle)
     finally:
@@ -292,9 +324,18 @@ def run_worker(name: str, request: dict, work_dir: Path, timeout: float) -> dict
     with contextlib.nullcontext() if smoke else gpu_lock():
         proc, result = _attempt(argv, work_dir, result_path, timeout, dict(env, HF_HUB_OFFLINE="1") if offline else env)
         if offline and result is not None and not result.get("ok") and not result.get("items") \
-                and OFFLINE_MISS.search(str(result.get("error") or "") + (proc.get("stderr") or "")[-4000:]):
+                and OFFLINE_MISS.search(str(result.get("error") or "") + proc["stderr"][-4000:]):
             # A file the cache lacks (a model this runtime has not used yet).
             proc, result = _attempt(argv, work_dir, result_path, timeout, env, append=True)
+        elif offline and result is not None and result.get("ok") and _check_missed_offline(result):
+            # The job ran but its optional Whisper or CLAP check could not load from a partial cache, which would
+            # turn the check into NOT_TESTED without a word. The check runs inside the job (it scores and ranks the
+            # takes), so the job runs once more online. If that retry fails (no network), the first result stands.
+            first_proc, first = proc, result
+            proc, result = _attempt(argv, work_dir, result_path, timeout, env, append=True)
+            if result is None or not result.get("ok"):
+                proc, result = first_proc, first
+                result_path.write_text(json.dumps(first, indent=1), encoding="utf-8")
     saved = _saved_takes(result)
     if proc.get("timed_out"):
         raise AudioError(f"audio worker timed out after {timeout:g}s{saved}; see {work_dir / 'worker.log'}")
@@ -309,14 +350,33 @@ def run_worker(name: str, request: dict, work_dir: Path, timeout: float) -> dict
     return result
 
 
+def _check_missed_offline(result: dict) -> bool:
+    """True when the Whisper or CLAP check failed to load because the offline cache lacked a file."""
+    return any(OFFLINE_MISS.search(str(result.get(key) or "")) for key in ("asr_error", "clap_error"))
+
+
+def _text(value) -> str:
+    """Process output as text: bytes (POSIX TimeoutExpired carries raw bytes) are decoded, None is empty."""
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return str(value)
+
+
 def _attempt(argv: list, work_dir: Path, result_path: Path, timeout: float, env: dict, append: bool = False):
     if result_path.exists():
         result_path.unlink()
     proc = run(argv, timeout=timeout, cwd=work_dir, env=env)
+    for key in ("stdout", "stderr", "error"):
+        if key in proc:
+            proc[key] = _text(proc[key])
+    proc.setdefault("stdout", "")
+    proc.setdefault("stderr", "")
     log_path = work_dir / "worker.log"
     # The online retry keeps the offline attempt's log above its own.
     previous = log_path.read_text(encoding="utf-8", errors="replace") + "\n--- retry online ---\n" if append and log_path.exists() else ""
-    log_path.write_text(previous + (proc.get("stdout") or "") + (proc.get("stderr") or ""), encoding="utf-8", errors="replace")
+    log_path.write_text(previous + proc["stdout"] + proc["stderr"], encoding="utf-8", errors="replace")
     try:
         result = json.loads(result_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -414,27 +474,47 @@ def link_duplicates(roots: list[Path], min_bytes: int = LINK_MIN_BYTES, log=None
     reinstalling or downloading anything. Only whole, byte-identical files on one
     volume are linked. uv and the Hugging Face hub replace a file instead of
     writing into it, so a later update of one runtime does not change another.
+    A file whose size or modification time changed after it was hashed (an
+    install running beside this) is skipped, and `*.aflink` temp links left by
+    an interrupted earlier pass are removed first.
     """
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for folder, _dirs, names in os.walk(root):
+            for name in names:
+                if name.endswith(".aflink"):
+                    with contextlib.suppress(OSError):
+                        os.unlink(os.path.join(folder, name))
     by_size: dict = {}
     for path, info in _files(roots):
         if info.st_size < min_bytes:
             continue
         # One representative per inode: files already linked are one file.
         by_size.setdefault((info.st_dev, info.st_size), {}).setdefault(info.st_ino, path)
-    linked = saved = failed = 0
+    linked = saved = failed = skipped = 0
     for (_dev, size), inodes in by_size.items():
         if len(inodes) < 2:
             continue
         groups: dict = {}
+        hashed: dict = {}  # path -> (size, mtime_ns) when it was hashed
         for path in inodes.values():
             try:
+                before = _stamp(path)
                 groups.setdefault(_digest(path), []).append(path)
+                hashed[path] = before
             except OSError:
                 failed += 1
         for paths in groups.values():
             keep = min(paths, key=str)
             for other in paths:
                 if other == keep:
+                    continue
+                if _stamp_or_none(keep) != hashed[keep] or _stamp_or_none(other) != hashed[other]:
+                    # Written to since it was hashed: the bytes may no longer match.
+                    skipped += 1
+                    if log:
+                        log(f"skipped {other}: it or {keep.name} changed while linking")
                     continue
                 temp = other.with_name(other.name + ".aflink")
                 try:
@@ -456,7 +536,22 @@ def link_duplicates(roots: list[Path], min_bytes: int = LINK_MIN_BYTES, log=None
                     continue
                 linked += 1
                 saved += size
-    return {"linked": linked, "saved_bytes": saved, "failed": failed}
+    result = {"linked": linked, "saved_bytes": saved, "failed": failed}
+    if skipped:
+        result["skipped_changed"] = skipped
+    return result
+
+
+def _stamp(path: Path) -> tuple[int, int]:
+    info = os.stat(path)
+    return info.st_size, info.st_mtime_ns
+
+
+def _stamp_or_none(path: Path):
+    try:
+        return _stamp(path)
+    except OSError:
+        return None
 
 
 def shared_roots() -> list[Path]:
@@ -658,6 +753,8 @@ def bar_levels(ffmpeg: str, path: Path, bar_seconds: float) -> list[float]:
                   f"aresample=48000,asetnsamples=n={samples}:p=0,astats=metadata=1:reset=1,"
                   "ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=-",
                   "-f", "null", "-"], timeout=300)
+    if result.get("returncode") != 0:
+        raise AudioError(f"ffmpeg could not measure the bars of {path.name}: {_why(result)}")
     text = (result.get("stdout") or "") + (result.get("stderr") or "")
     levels = []
     for value in re.findall(r"RMS_level=(-?[\d.]+|-inf)", text):
@@ -671,7 +768,12 @@ def make_loop(ffmpeg: str, source: Path, target: Path, bar_seconds: float) -> di
     out. Its last bar is crossfaded into its first: playback wraps from where
     the body ends straight into the blend that begins with that same audio."""
     ffprobe = ffprobe_for(ffmpeg)
-    seconds = (probe(ffprobe, source) if ffprobe else {}).get("seconds") or 0.0
+    if not ffprobe:
+        raise AudioError("cannot read the length of the track to cut whole bars: ffprobe was not found next to ffmpeg or on PATH")
+    facts = probe(ffprobe, source)
+    seconds = facts.get("seconds") or 0.0
+    if seconds <= 0:
+        raise AudioError(f"cannot read the length of {source.name} to cut whole bars: {facts.get('error') or 'ffprobe reports no duration'}")
     whole = int(seconds // bar_seconds) if bar_seconds > 0 else 0
     levels = bar_levels(ffmpeg, source, bar_seconds)[:whole]
     if len(levels) < 4:

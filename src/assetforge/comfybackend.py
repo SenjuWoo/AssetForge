@@ -10,6 +10,7 @@ one job and stops it afterwards.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -19,10 +20,13 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import proc as procs
 from .util import _RawCommand, _windows_shim, run
 
 PORTS = (8188, *range(7820, 7833))
@@ -32,7 +36,31 @@ class BackendError(RuntimeError):
     pass
 
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+# A listening localhost port accepts in milliseconds; a closed one makes
+# Windows retry for about two seconds before it refuses.
+LOCAL_CONNECT_TIMEOUT = 0.25
+
+
+def _port_open(url: str, timeout: float) -> bool:
+    parts = urllib.parse.urlsplit(url)
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return False
+    try:
+        with socket.create_connection((parts.hostname or "127.0.0.1", port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 def _alive(url: str, timeout: float = 2.0) -> dict | None:
+    host = urllib.parse.urlsplit(url).hostname or ""
+    # A raw connect first: nothing listening is known at once instead of after
+    # the HTTP timeout. A remote host gets the full timeout for it.
+    if not _port_open(url, LOCAL_CONNECT_TIMEOUT if host in LOCAL_HOSTS else timeout):
+        return None
     try:
         with urllib.request.urlopen(f"{url}/system_stats", timeout=timeout) as response:
             data = json.loads(response.read().decode("utf-8", "replace"))
@@ -54,14 +82,19 @@ def find_running(explicit: str = "") -> tuple[str, dict] | None:
         return explicit, stats
     candidates = [os.environ.get("COMFYUI_URL", "")]
     candidates += [f"http://127.0.0.1:{port}" for port in PORTS]
-    for url in candidates:
-        url = url.strip().rstrip("/")
-        if not url:
-            continue
-        stats = _alive(url)
-        if stats:
-            return url, stats
-    return None
+    urls = list(dict.fromkeys(url.strip().rstrip("/") for url in candidates if url.strip()))
+    # Every candidate is probed at once; the answer is still the first one in
+    # preference order, decided as soon as every earlier candidate is known dead.
+    pool = ThreadPoolExecutor(max_workers=len(urls), thread_name_prefix="assetforge-comfy-probe")
+    try:
+        futures = [pool.submit(_alive, url) for url in urls]
+        for url, future in zip(urls, futures):
+            stats = future.result()
+            if stats:
+                return url, stats
+        return None
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def comfy_python(root: Path) -> Path:
@@ -76,7 +109,9 @@ def comfy_python(root: Path) -> Path:
         candidate = Path(line.strip().strip('"'))
         if line.strip() and candidate.suffix.lower() in (".exe", "") and candidate.is_file():
             return candidate
-    raise BackendError("comfy-forge found no ComfyUI interpreter (`image-stack.ps1 python`); install ComfyUI or SwarmUI through comfy-forge")
+    said = result.get("error") or (result.get("stderr") or result.get("stdout") or "").strip()[-800:]
+    raise BackendError("comfy-forge found no ComfyUI interpreter (`image-stack.ps1 python`); install ComfyUI or SwarmUI through comfy-forge"
+                       + (f". It said: {said}" if said else ""))
 
 
 def comfy_root(python: Path) -> Path:
@@ -130,6 +165,16 @@ def swarm(root: Path, mode: str, log_path: Path, startup_timeout: float = 420):
     port and stopped when the job ends."""
     if mode not in ("auto", "running", "start"):
         raise BackendError("backend must be auto, running or start")
+    # One comfy job on the GPU at a time: the probe for a running SwarmUI, the
+    # start of a temporary one, the job and the stop all happen under the lock,
+    # so two runs never each start their own server on the same card.
+    with gpu_turn():
+        with _swarm_body(root, mode, log_path, startup_timeout) as result:
+            yield result
+
+
+@contextmanager
+def _swarm_body(root: Path, mode: str, log_path: Path, startup_timeout: float):
     folder = swarm_root(root)
     if mode in ("auto", "running"):
         port = swarm_port(folder)
@@ -148,6 +193,9 @@ def swarm(root: Path, mode: str, log_path: Path, startup_timeout: float = 420):
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
         proc = subprocess.Popen(argv.line() if isinstance(argv, _RawCommand) else argv, cwd=folder,
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+        # A hard-killed AssetForge must not leave a GPU server holding VRAM.
+        job = procs.KillOnClose()
+        job.add(proc)
         try:
             deadline = time.time() + startup_timeout
             while time.time() < deadline:
@@ -160,7 +208,10 @@ def swarm(root: Path, mode: str, log_path: Path, startup_timeout: float = 420):
                 raise BackendError(f"SwarmUI did not answer within {startup_timeout:g}s; see {log_path}")
             yield port, f"temporary SwarmUI from {folder} on port {port}, stopped after the job"
         finally:
-            _stop(proc)
+            try:
+                _stop(proc)
+            finally:
+                job.close()
 
 
 def _free_port() -> int:
@@ -170,17 +221,27 @@ def _free_port() -> int:
 
 
 def _stop(proc: subprocess.Popen) -> None:
-    if proc.poll() is not None:
-        return
-    if sys.platform == "win32":
-        # ComfyUI can spawn helpers; /T ends the whole tree.
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
-    else:
-        proc.terminate()
-    try:
-        proc.wait(timeout=30)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+    """End a backend AssetForge started; ComfyUI can spawn helpers, so the
+    whole tree goes."""
+    procs.stop_tree(proc, wait=30.0, kill_timeout=30.0)
+
+
+@contextmanager
+def gpu_turn():
+    """Hold AssetForge's GPU lock (audio.gpu_lock, shared with the audio
+    workers) for one comfy job. It orders processes and the threads of one
+    process alike, and is reentrant within a thread, so a job inside the block
+    (audio-music runs a CLAP worker there) takes it again without waiting. A
+    queue that runs out becomes BackendError with the lock's own message; an
+    AudioError raised by the job inside the block passes through unchanged."""
+    from . import audio
+
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(audio.gpu_lock())
+        except audio.AudioError as exc:
+            raise BackendError(str(exc)) from None
+        yield
 
 
 @contextmanager
@@ -190,6 +251,15 @@ def backend(root: Path, mode: str, log_path: Path, startup_timeout: float = 240,
     starts a temporary one."""
     if mode not in ("auto", "running", "start"):
         raise BackendError("backend must be auto, running or start")
+    # The probe for a running backend happens after the GPU lock is taken, so
+    # a backend another run started while this one queued is reused.
+    with gpu_turn():
+        with _backend_body(root, mode, log_path, startup_timeout, explicit) as result:
+            yield result
+
+
+@contextmanager
+def _backend_body(root: Path, mode: str, log_path: Path, startup_timeout: float, explicit: str):
     if mode in ("auto", "running"):
         found = find_running(explicit)
         if found:
@@ -206,6 +276,8 @@ def backend(root: Path, mode: str, log_path: Path, startup_timeout: float = 240,
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
         proc = subprocess.Popen([str(python), "-s", "main.py", "--listen", "127.0.0.1", "--port", str(port), "--disable-auto-launch"],
                                 cwd=folder, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+        job = procs.KillOnClose()
+        job.add(proc)
         try:
             deadline = time.time() + startup_timeout
             stats = None
@@ -220,4 +292,7 @@ def backend(root: Path, mode: str, log_path: Path, startup_timeout: float = 240,
                 raise BackendError(f"ComfyUI did not answer within {startup_timeout:g}s; see {log_path}")
             yield url, f"temporary ComfyUI {stats['system'].get('comfyui_version', '')} from {folder}, stopped after the job"
         finally:
-            _stop(proc)
+            try:
+                _stop(proc)
+            finally:
+                job.close()
