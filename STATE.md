@@ -1,6 +1,6 @@
 # State
 
-- **Version:** 0.11.1
+- **Version:** 0.11.2
 - **Milestone:** 0.11.0: owner audit (86 findings fixed), `verify`, JSON errors, one GPU lock, verified release workflow
 - **Active task:** none
 - **Current revision:** `v0.11.1` = `0d1b588` (released)

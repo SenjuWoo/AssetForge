@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.2 — 2026-12-04
+
+### Docs
+
+- `docs/TEXTURES-SPRITES.md` explains how to get animation frames from `sprite-generate` without ControlNet: pass a flat mannequin pose sheet as `init` at `creativity=0.7` with the character in the prompt and a fixed seed. A tiled copy of the finished design as `init` keeps the design but never changes the pose.
+
 ## 0.11.1 — 2026-12-03
 
 ### Fixed

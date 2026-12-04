@@ -79,6 +79,16 @@ assetforge.cmd run comfy-generate --input init=frame.png --set "prompt=the same 
 
 `creativity` runs from 0 (keep the picture) to 1 (ignore it). `negative`, `lora`, `transparent` and `upscale` are passed the same way. An older comfy-forge is refused with a message that names the missing option, before anything renders.
 
+### Animation frames without ControlNet
+
+For a sheet of poses, the init picture should carry the poses, not the design. Draw a flat mannequin pose sheet (one figure per column, solid magenta backdrop), pass it as `init`, describe the character in the prompt and keep one `seed`:
+
+```bat
+assetforge.cmd run sprite-generate --input init=poses-walk.png --set "prompt=red-haired swordswoman, leather armour, side view, walk cycle sheet" --set creativity=0.7 --set seed=1234
+```
+
+At `creativity=0.7` the model draws the requested pose in each column while the prompt and seed hold the design. A tiled copy of the finished design as `init` keeps the design but never changes the pose (0.7 and 0.85 both returned the same front stand), and at 0.85 a pose sheet lets the prompt override the poses. Measured on one Anima checkpoint (comfy-forge 0.14.0) over three animations; check a sheet before building on it with another model.
+
 ## Pixel art
 
 `pixel-art` scales the picture so its longer side is `size` pixels (a smaller picture is not enlarged), turns alpha on or off at half coverage, and maps the colours to:
