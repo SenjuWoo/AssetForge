@@ -8,11 +8,11 @@ launching it; the verified Blender path stays headless.
 
 | ID | Task | Status | Depends on | Verify | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| B1 | `blender-mcp` provider in `providers.py`: pin constants, addon-dir discovery (env wins, newest version first), read-only addon parse, detector + aliases; doctor reports it as an optional WARNING-only provider | complete | - | cmd:python -m unittest discover -s tests -p "test_providers.py" | pending full gate |
-| B2 | Tests: current/outdated/missing addon, missing uvx, alias, env-dir precedence, non-addon file ignored | complete | B1 | cmd:python -m unittest discover -s tests -p "test_providers.py" | 12 tests OK locally 2026-12-05 (pre-release run) |
+| B1 | `blender-mcp` provider in `providers.py`: pin constants, addon-dir discovery (env wins, newest version first), read-only addon parse, detector + aliases; doctor reports it as an optional WARNING-only provider | complete | - | cmd:python -m unittest discover -s tests -p "test_providers.py" | cmd:python -m unittest discover -s tests @ 4c34c25 exit=0 (545 OK, 2 skipped); ci run 47494978627 @ 4c34c25 success |
+| B2 | Tests: current/outdated/missing addon, missing uvx, alias, env-dir precedence, non-addon file ignored | complete | B1 | cmd:python -m unittest discover -s tests -p "test_providers.py" | cmd:python -m unittest discover -s tests -p "test_providers.py" @ working tree exit=0 (12 OK incl. 4 new); full suite @ 4c34c25 exit=0 |
 | B3 | Live measurement of the pinned server (safe mode, telemetry off): initialize + tools/list; addon refreshed 16 -> 18 via pinned install-addon (`.bak` kept) | complete | - | cmd:uvx mcp-for-blender@2.5.0 install-addon; MCP tools/list probe | tools/list: 12 tools, 25,218 compact schema bytes; safe-mode `execute_blender_code` print returned from live Blender 5.3 (2026-12-05); `get_scene_info`/`get_addon_status` timed out (180-240 s, Poly Haven status handler never completed) — NOT_TESTED |
-| B4 | Docs/version: PROVIDERS, CAPABILITIES, THIRD-PARTY-NOTICES, UPSTREAM-EVALUATIONS, ROADMAP, CHANGELOG, VERSION mirrors | pending | B1 | file:CHANGELOG.md | - |
-| B5 | Full local suite + `assetforge verify`, push, CI on exact SHA, alerts, tag v0.12.1, release asset verified, zip install + doctor | pending | B4 | cmd:python -m unittest discover -s tests | - |
+| B4 | Docs/version: PROVIDERS, CAPABILITIES, THIRD-PARTY-NOTICES, UPSTREAM-EVALUATIONS, ROADMAP, CHANGELOG, VERSION mirrors | complete | B1 | file:CHANGELOG.md | file:CHANGELOG.md 0.12.1 @ 4c34c25; verify check version-mirrors PASS |
+| B5 | Full local suite + `assetforge verify`, push, CI on exact SHA, alerts, tag v0.12.1, release asset verified, zip install + doctor | complete | B4 | cmd:python -m unittest discover -s tests | cmd:assetforge verify --json @ 4c34c25 exit=0 (17 checks); ci run 47494978627 success; release run 47495166601 success; sums 3/3; attestation exit=0; Windows rebuild equals asset (8a535ea4...f9ac); scratch zip install + PATH install 0.12.1, doctor exit=0 |
 
 ### Decisions
 
