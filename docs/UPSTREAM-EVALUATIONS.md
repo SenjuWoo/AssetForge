@@ -159,4 +159,19 @@ The list mixes three kinds: engines AssetForge already uses, editorial tools who
 
 Six direct candidates evaluated: two were already integrated through existing providers (meshoptimizer via glTF-Transform, Playwright via teardown), four rejected with reasons above. Ten editorial-video candidates: one already integrated (Whisper), one optional provider and the rest reference/companion material for Video-Forge, one rejected (MotionClone). **No new dependency, provider or recipe was added to AssetForge.** The only changes are this record, the boundary decision in `DECISIONS.md`, and the scope note in `docs/VIDEO.md`.
 
+## 2026-12-05 recheck: pins brought back to level
+
+Same day, after the sweep: every existing pin was compared with upstream again.
+
+| Project | Was | Now | Evidence | Decision |
+| --- | --- | --- | --- | --- |
+| [blender-skills](https://github.com/EL4CTEO/blender-skills) | v1.4.0 `e21818b` | **v1.4.2 `9e2c3aa`** | clone was 5 commits behind; fast-forward pull (installers, WSL2/Windows-Blender autodetect in `run_in_blender.py`, `batch_process.py` fixes; no skill count change); AssetForge `test_blenderskills` (9) and real-Blender `test_blender_skill_runner` (6) pass against 1.4.2; `providers` reports 1.4.2 | **Updated; integrated.** Tested release in `docs/PROVIDERS.md` moves to 1.4.2. |
+| [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) | plug-in 0.8.0 | **plug-in 0.9.0** | `uvx gimp-mcp-plugin@latest install-plugin` replaced 0.8.0 in the GIMP 3.2 profile; 0.8.1 keeps PNG/WebP/TIFF transparency on export (the `export_image` path `gimp-cutout` uses), 0.9.0 adds server-side version-mismatch warnings; AssetForge `test_gimp` (29) passes; `providers` reports `plugin_version` 0.9.0 | **Updated.** AssetForge's own protocol calls are unchanged; no code change. |
+| [@gltf-transform/cli](https://github.com/donmccurdy/glTF-Transform) | 4.5.1 pinned | 4.5.1 | `npm view` still returns 4.5.1 as latest | **Level; no pin move.** |
+| [gltf-validator](https://github.com/KhronosGroup/gltf-validator) | 2.0.0-dev.3.10 pinned | same | `npm view` still returns the same dev build as latest | **Level; no pin move.** |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) | 1.2.0 (transitive via glTF-Transform) | npm 1.3.0 exists | glTF-Transform 4.5.1 still pins ~1.2.0; forcing 1.3.0 with an npm override would diverge from the tested glTF-Transform combination for no AssetForge benefit | **Not forced.** Recheck when the glTF-Transform pin moves. |
+| [img2threejs](https://github.com/img2threejs/img2threejs) | v2.0.1 `0c0c49b` | same | clone is level with upstream main (0 commits behind) | **Up to date.** |
+| [teardown](https://github.com/elvarofficial/teardown) | `a91262a` | same | clone is level with upstream (0 commits behind) | **Up to date.** |
+
+
 
