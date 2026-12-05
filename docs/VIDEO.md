@@ -5,6 +5,8 @@ prints one JSON object (size, fps, duration, exact frame count, codec, pixel for
 H.264 yuv420p mp4 with `+faststart`: it plays in browsers, game engines and Media Foundation (Windows players,
 Wallpaper Engine video textures), which shows H.264 High 4:4:4 as black.
 
+Scope: this is *asset* video — loops, retimes, timecode and frames whose output is a texture or a game/wallpaper asset. Finishing a clip for viewers (captions, platform reframing/exports, loudness targets, shorts, HTML-to-MP4, downloading footage) is the sibling Video-Forge's job, not AssetForge's; see the 2026-12-05 sweep in `docs/UPSTREAM-EVALUATIONS.md` and `DECISIONS.md`.
+
 | Command | Does |
 |---|---|
 | `video info SRC [--count-frames]` | Size, fps, duration, codec, pixel format, audio, `media_foundation_safe`; exact frame count with `--count-frames` |
