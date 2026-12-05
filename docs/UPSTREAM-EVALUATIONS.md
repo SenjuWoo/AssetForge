@@ -114,3 +114,12 @@ Each project was compared with its upstream repository on 2026-12-03.
 | Fyrox MCP Free | MIT | 0.1.0 | 0.1.0 (local source package; no public upstream found) | Node server tests: 3 of 3 cases pass, and the bridge test file is still marked failed because a socket closes after the test ends (`ECONNRESET`, Node 26). The Rust editor plug-in was not built. | **Documented, not integrated.** Live Fyrox editor control over MCP (scenes, nodes, build and run). Like the Unity and Godot editor bridges above, it is live editor state, not a headless asset step; a Fyrox project would take AssetForge's `generic` glTF export; that import was not tested. |
 
 Not reviewed as asset tooling: general web build tools (Nx, Turborepo, Vite, webpack) and ClibDT 6.0.0 (a GPL-3.0 Skyrim mod-development toolkit; no public repository was found to compare its version against).
+
+## 2026-12-05: Blender MCP 2.5.0 sync
+
+The bundle catalog adopted `mcp-for-blender` 2.5.0 on 2026-12-05 (its `engine-blender` profile). AssetForge previously named Blender MCP only as optional with no version, and the machine's installed addon was still the 2.2.9-era build (addon 2.0, protocol 16) — the pinned server alone does not refresh it.
+
+| Project | License | Was | Now | Evidence | Decision |
+| --- | --- | --- | --- | --- | --- |
+| [mcp-for-blender](https://github.com/ahujasid/mcp-for-blender) (formerly blender-mcp) | GPL-3.0-or-later (MIT before 2.4.0) | docs only, no pin; addon protocol 16 | **2.5.0 pinned**; addon 2.2 / protocol 18 | PyPI wheel SHA-256 matches the PyPI digest; live `initialize` + `tools/list` in safe mode: 12 tools, 25,218 compact schema bytes; `uvx mcp-for-blender@2.5.0 install-addon` refreshed the addon keeping a `.bak`; the pinned server in safe mode then executed a `print` in a live Blender 5.3 and returned its output, while `get_scene_info`/`get_addon_status` did not answer within 180-240 s (the addon's Poly Haven status handler never completed — not tested); `providers`/`doctor` report the pin, uvx and the addon protocol | **Synced; detected, not integrated.** The bundle profile owns running the server in agent chats. AssetForge never calls its tools — including the new `generate_image`/`generate_video`, which spend the owner's own Premium/fal credits when asked. Recipes stay headless. |
+

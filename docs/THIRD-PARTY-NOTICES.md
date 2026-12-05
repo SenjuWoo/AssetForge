@@ -12,6 +12,7 @@ AssetForge is MIT-licensed. It does not vendor third-party source, binaries, dat
 | Khronos glTF Validator (optional) | Apache-2.0 | Official conformance report |
 | Blender (optional, external) | GPL-2.0-or-later | Background execution and export |
 | blender-skills (optional, external) | MIT (Copyright (c) 2026 EL4CTEO) | Blender skill catalog, materials, QA and export workflows |
+| Blender MCP / mcp-for-blender (optional, external) | GPL-3.0-or-later | Optional live-editor MCP server, run pinned through uvx by an agent chat; AssetForge detects it and never bundles or calls it |
 | comfy-forge, formerly comfy-kit (optional, external) | MIT | Delegated image generation and ACE-Step 1.5 music through its ComfyUI |
 | img2threejs (optional, external) | Apache-2.0 | Technical image probe and deterministic spec-to-Three.js code generation |
 | teardown (optional, external) | MIT | Simulator pages and films |

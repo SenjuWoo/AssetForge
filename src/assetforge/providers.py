@@ -659,6 +659,157 @@ def _detect_blender_skills(ctx: _Context) -> list[dict]:
     return [blenderskills.describe(ctx.project)]
 
 
+# Blender MCP (mcp-for-blender), pinned to the bundle's catalog version. The
+# pin is repeated here on purpose: an unpinned uvx run can change its tool
+# surface mid-session. AssetForge never launches the server (detection is
+# read-only); it only reports whether the pinned server could run and whether
+# the addon inside Blender matches it.
+BLENDER_MCP_VERSION = "2.5.0"
+BLENDER_MCP_PACKAGE = f"mcp-for-blender@{BLENDER_MCP_VERSION}"
+BLENDER_MCP_ADDON_PROTOCOL = 18
+BLENDER_MCP_ENV = {"BLENDER_MCP_DISABLE_TELEMETRY": "true", "BLENDER_MCP_SAFE_MODE": "true"}
+_BMCP_NAME_RE = re.compile(r"""["']name["']\s*:\s*["'](?:MCP for Blender|Blender MCP)["']""")
+_BMCP_PROTOCOL_RE = re.compile(r"^ADDON_PROTOCOL_VERSION\s*=\s*(\d+)", re.M)
+_BMCP_VERSION_RE = re.compile(r'"version":\s*\((\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?\)')
+_BMCP_VERSION_DIR_RE = re.compile(r"^(\d+)\.(\d+)")
+
+
+def _blender_mcp_addon_dirs() -> list[Path]:
+    """Blender user addon folders, newest Blender version first.
+
+    Mirrors upstream's discover_blender_addon_dirs: an explicit
+    BLENDER_USER_ADDONS / BLENDERMCP_ADDONS_DIR wins, then per-version
+    scripts/addons and extensions/user_default under the per-user config.
+    """
+    dirs: list[Path] = []
+    env = os.environ.get("BLENDER_USER_ADDONS") or os.environ.get("BLENDERMCP_ADDONS_DIR")
+    if env:
+        dirs.append(Path(env).expanduser())
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        bases = [Path(appdata) / "Blender Foundation" / "Blender"] if appdata else []
+    elif sys.platform == "darwin":
+        bases = [Path.home() / "Library" / "Application Support" / "Blender Foundation" / "Blender"]
+    else:
+        bases = [Path.home() / ".config" / "blender",
+                 Path.home() / ".var" / "app" / "org.blender.Blender" / "config" / "blender"]
+    versions = []
+    for base in bases:
+        if not base.is_dir():
+            continue
+        for child in base.iterdir():
+            match = _BMCP_VERSION_DIR_RE.match(child.name)
+            if match and child.is_dir():
+                versions.append(((int(match.group(1)), int(match.group(2))), child))
+    for _version, child in sorted(versions, key=lambda item: item[0], reverse=True):
+        dirs.append(child / "scripts" / "addons")
+        extensions = child / "extensions" / "user_default"
+        if extensions.is_dir():
+            dirs.append(extensions)
+    unique, seen = [], set()
+    for folder in dirs:
+        if str(folder) not in seen:
+            seen.add(str(folder))
+            unique.append(folder)
+    return unique
+
+
+def _blender_mcp_addon_info(path: Path):
+    """(version label, protocol) of an installed addon file, or None.
+
+    Read the way upstream's addon_manager reads it: the bl_info name marks
+    the file as the MCP addon, then its version tuple and protocol constant
+    are parsed. Nothing is imported or executed.
+    """
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    if _BMCP_NAME_RE.search(text) is None:
+        return None
+    version = None
+    at = text.find("bl_info = {")
+    match = _BMCP_VERSION_RE.search(text, at) if at >= 0 else None
+    if match:
+        major, minor = int(match.group(1)), int(match.group(2))
+        patch = int(match.group(3) or 0)
+        version = f"{major}.{minor}.{patch}" if patch else f"{major}.{minor}"
+    protocol_match = _BMCP_PROTOCOL_RE.search(text)
+    protocol = int(protocol_match.group(1)) if protocol_match else None
+    return version, protocol
+
+
+def _blender_mcp_installed_addon():
+    for folder in _blender_mcp_addon_dirs():
+        if not folder.is_dir():
+            continue
+        candidates = []
+        installed = folder / "blender_mcp.py"
+        if installed.is_file():
+            candidates.append(installed)
+        candidates.extend(sorted(item for item in folder.glob("*.py") if item not in candidates))
+        for candidate in candidates:
+            info = _blender_mcp_addon_info(candidate)
+            if info is not None:
+                return candidate, info[0], info[1]
+        for package in sorted(item for item in folder.iterdir() if item.is_dir()):
+            init = package / "__init__.py"
+            if init.is_file():
+                info = _blender_mcp_addon_info(init)
+                if info is not None:
+                    return init, info[0], info[1]
+    return None, None, None
+
+
+def _detect_blender_mcp(ctx: _Context) -> list[dict]:
+    # Optional live-editor route (the bundle's engine-blender profile), never
+    # required by a recipe: AssetForge's verified Blender path is headless.
+    # Available means the pinned server could run (uvx present) and the addon
+    # inside Blender matches it. "The MCP executable starts" and "the addon
+    # is connected" are different claims; only a tool call into a running
+    # Blender proves the second, and detection never makes one.
+    uvx = shutil.which("uvx")
+    addon_path, addon_version, addon_protocol = _blender_mcp_installed_addon()
+    addon_current = addon_protocol is not None and addon_protocol >= BLENDER_MCP_ADDON_PROTOCOL
+    reason = ""
+    if not uvx:
+        reason = (f"uvx was not found; Blender MCP {BLENDER_MCP_VERSION} runs pinned as "
+                  f"`uvx {BLENDER_MCP_PACKAGE}` (install uv, or use the bundle's engine-blender profile)")
+    elif addon_path is None:
+        reason = (f"the MCP for Blender addon is not installed; run `uvx {BLENDER_MCP_PACKAGE} install-addon`, "
+                  "then enable Interface: MCP for Blender in Blender")
+    elif not addon_current:
+        found = f"protocol {addon_protocol}" if addon_protocol is not None else "an older release"
+        reason = (f"the MCP for Blender addon at {addon_path} is behind {BLENDER_MCP_PACKAGE} "
+                  f"({found}, expected protocol {BLENDER_MCP_ADDON_PROTOCOL}); run "
+                  f"`uvx {BLENDER_MCP_PACKAGE} install-addon`, then disable and re-enable it in Blender or restart Blender")
+    return [{
+        "id": "blender-mcp",
+        "title": "Blender MCP (mcp-for-blender, live editor)",
+        "kind": "mcp-uvx",
+        "available": bool(uvx) and addon_current,
+        "version": BLENDER_MCP_VERSION if uvx else None,
+        "path": uvx,
+        "reason": reason,
+        "capabilities": ["blender.mcp.live_scene"],
+        "details": {
+            "package": BLENDER_MCP_PACKAGE,
+            "command": ["uvx", BLENDER_MCP_PACKAGE],
+            "env": dict(BLENDER_MCP_ENV),
+            "license": "GPL-3.0-or-later",
+            "upstream": "https://github.com/ahujasid/mcp-for-blender",
+            "addon_path": str(addon_path) if addon_path else None,
+            "addon_version": addon_version,
+            "addon_protocol": addon_protocol,
+            "addon_expected_protocol": BLENDER_MCP_ADDON_PROTOCOL,
+            "addon_current": addon_current,
+        },
+        "use": "optional live-Blender control for an agent chat (the bundle's engine-blender profile runs the pinned uvx server); "
+               "AssetForge recipes stay headless and never call it, including its generate_image/generate_video tools, "
+               "which spend the owner's own Premium/fal credits and run only when asked",
+    }]
+
+
 def _detect_comfy(ctx: _Context) -> list[dict]:
     project, home, local = ctx.project, ctx.home, ctx.local
     # comfy-kit was renamed comfy-forge (its 0.6.0). The old variable and
@@ -905,6 +1056,7 @@ DETECTORS = (
     (("gltf-validator",), _detect_gltf_validator),
     (("blender",), _detect_blender),
     (("blender-skills",), _detect_blender_skills),
+    (("blender-mcp",), _detect_blender_mcp),
     (("comfy-forge",), _detect_comfy),
     (("img2threejs",), _detect_img2threejs),
     (("godot",), _detect_godot),
@@ -1011,7 +1163,7 @@ def _teardown(project, home: Path, node: str | None) -> dict:
     }
 
 
-ALIASES = {"comfy-kit": "comfy-forge"}
+ALIASES = {"comfy-kit": "comfy-forge", "blender_mcp": "blender-mcp", "mcp-for-blender": "blender-mcp"}
 
 
 def _detector_index(provider_id: str) -> int | None:

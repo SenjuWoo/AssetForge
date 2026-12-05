@@ -56,6 +56,7 @@ The installer needs Python 3.11 or newer (`python` or the `py` launcher) and wri
 |---|---|
 | Blender 5.2+ | `mesh-convert`, `mesh-gameready`, `sprite-render`, the `blender-*` recipes |
 | [blender-skills](https://github.com/EL4CTEO/blender-skills) | the Blender QA gate, PBR presets, export pipelines, LODs, retopology and UV packing |
+| Blender MCP 2.5.0 (`mcp-for-blender`, pinned, optional) | nothing in AssetForge — live-Blender control for an agent chat; `doctor` reports uvx and the addon protocol |
 | Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize` and official glTF conformance |
 | comfy-forge | `texture-generate`, `sprite-generate`, `comfy-generate`, `comfy-3d`, `audio-music` |
 | Godot 4 | `engine-check` (headless import and load) |

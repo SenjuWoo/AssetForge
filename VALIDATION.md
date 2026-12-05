@@ -4,6 +4,17 @@ Verified working tree: 0.3.0 release candidate based on `9027141dc5680a29ed4d7d4
 
 Environment: Windows 11, Python 3.14.10, Node 26.13.0, Pillow 13.0.0, jsonschema 4.x, glTF-Transform 4.5.1, Khronos glTF Validator installed locally in `.tools`, current Blender reports 5.3.0. The project works without any optional provider.
 
+## 0.12.1 Blender MCP 2.5.0 sync — 2026-12-05
+
+Environment: Windows 11, Python 3.14.10, Blender 5.3.0, uv/uvx 0.13.5, `mcp-for-blender` 2.5.0 pinned through uvx (wheel SHA-256 `920a31d3...dd757`, matching PyPI).
+
+- The bundle catalog pin (2.5.0) was adopted by the bundle on 2026-12-05; AssetForge previously named Blender MCP only as optional. The machine's installed addon was still protocol 16 (addon 2.0, 2026-11-13), and the 2.5.0 server itself warned on startup that the on-disk addon is outdated (expected protocol 18).
+- `uvx mcp-for-blender@2.5.0 install-addon` refreshed the addon to 2.2 / protocol 18 in the newest Blender version's user addons folder; the previous file is kept as `blender_mcp.py.bak`.
+- Live MCP handshake (safe mode on, telemetry off): `initialize` OK; `tools/list` = 12 tools, 25,218 bytes of compact tools JSON, including the new `generate_image` and `generate_video`.
+- Live Blender call: a GUI Blender 5.3 hosting the refreshed addon (started by a scratch script, self-quitting) received the pinned server's commands on its main thread. Safe-mode `execute_blender_code` with `print('assetforge-live-probe')` returned `Code executed successfully: assetforge-live-probe`. In the same sessions `get_addon_status` and `get_scene_info` did not answer within 180-240 s: the addon's `get_polyhaven_status` handler queued and never completed, while nine other status handlers and the `execute_code` handler completed. Those two tools are **NOT_TESTED** here; the stall is upstream of AssetForge.
+- New `blender-mcp` provider: with the refreshed addon, `providers.get("blender-mcp")` reports available, version 2.5.0, addon 2.2 / protocol 18 current. Four new tests cover current, outdated (protocol 16 names the pinned refresh), missing addon and missing uvx. Full suite: **545 OK, 2 skipped**.
+- Not run: `generate_image`/`generate_video` and the other credit-spending or network tools (Poly Haven, Sketchfab, Meshy, Tripo, Hyper3D, World Labs) — asked-for only, owner's keys/credits; AssetForge never calls any MCP tool.
+
 ## 0.9.3 mesh-gameready UV-seam weld — 2026-11-30
 
 Environment: Windows 11, Python 3.14.10, Blender 5.3.0 (Steam), Node 26.13.1, Pillow 13.0.0.

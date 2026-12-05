@@ -48,7 +48,7 @@ No project needed: `assetforge audio info|trim|loop|muffle|fade`, `assetforge vi
 
 ## External tools
 
-`assetforge providers --json` is the truth: version, path, what each is for. A missing one is a `WARNING` that names the variable selecting it (`BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of a program that is installed but not found; set its variable to the real executable.
+`assetforge providers --json` is the truth: version, path, what each is for. A missing one is a `WARNING` that names the variable selecting it (`BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, `BLENDERMCP_ADDONS_DIR`). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of a program that is installed but not found; set its variable to the real executable.
 
 - Audio runtimes: run `assetforge audio-setup` yourself (needs uv, about 35 GB). `audio-setup --list` shows what is there.
 - Node tools: `Install.ps1 -WithNodeTools` installs the pinned glTF-Transform and validator.
