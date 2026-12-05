@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.2 — 2026-12-05
+
+Everything is back to level with upstream, and the candidate sweep is recorded: editorial video now has its own forge instead of bloating this one.
+
+### Updated
+
+- blender-skills checkout moved from v1.4.0 (`e21818b`) to v1.4.2 (`9e2c3aa`): 1.4.1 adds WSL2/Windows-Blender autodetect in the runner and 1.4.2 fixes the installer and batch processing. The command lines AssetForge passes are unchanged; its real-Blender runner tests pass against 1.4.2. `providers` reports 1.4.2 from the checkout's own version files.
+- gimp-mcp plug-in updated from 0.8.0 to 0.9.0 (`uvx gimp-mcp-plugin@latest install-plugin`): 0.8.1 keeps transparency on PNG/WebP/TIFF exports instead of flattening them, and 0.9.0 makes every MCP tool report a plug-in/server version mismatch. AssetForge's own plug-in protocol calls are unchanged; `providers` reports plug-in 0.9.0.
+
+### Docs
+
+- `docs/UPSTREAM-EVALUATIONS.md`: 2026-12-05 candidate sweep (Rapier, pmndrs/postprocessing, transformers.js, meshoptimizer, Vite, Playwright, and the ten-item editorial-video list) plus a same-day provider recheck (glTF-Transform 4.5.1 and the Khronos validator are still the latest; img2threejs and teardown checkouts are level with upstream; meshoptimizer's npm 1.3.0 is not forced over the 1.2.0 glTF-Transform pins). No new dependency enters AssetForge: meshoptimizer, Playwright and Whisper were already integrated through glTF-Transform, teardown and the audio runtimes, and the editorial tools moved to the sibling Video-Forge.
+- `DECISIONS.md`, `docs/VIDEO.md` and `ROADMAP.md` record the boundary: AssetForge keeps asset-video (loops, retimes, timecode, frames); Video-Forge finishes clips for viewers.
+
 ## 0.12.1 — 2026-12-05
 
 Blender MCP is synced with the bundle's pin and reported like every other provider.
