@@ -1,5 +1,26 @@
 # Plan
 
+## 0.12.1 - Blender MCP 2.5.0 sync (2026-12-05)
+
+Goal: AssetForge reports the bundle-pinned Blender MCP (`mcp-for-blender@2.5.0`) like every other
+provider — uvx presence, installed addon version/protocol, pinned refresh command — without ever
+launching it; the verified Blender path stays headless.
+
+| ID | Task | Status | Depends on | Verify | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| B1 | `blender-mcp` provider in `providers.py`: pin constants, addon-dir discovery (env wins, newest version first), read-only addon parse, detector + aliases; doctor reports it as an optional WARNING-only provider | complete | - | cmd:python -m unittest discover -s tests -p "test_providers.py" | pending full gate |
+| B2 | Tests: current/outdated/missing addon, missing uvx, alias, env-dir precedence, non-addon file ignored | complete | B1 | cmd:python -m unittest discover -s tests -p "test_providers.py" | 12 tests OK locally 2026-12-05 (pre-release run) |
+| B3 | Live measurement of the pinned server (safe mode, telemetry off): initialize + tools/list; addon refreshed 16 -> 18 via pinned install-addon (`.bak` kept) | complete | - | cmd:uvx mcp-for-blender@2.5.0 install-addon; MCP tools/list probe | tools/list: 12 tools, 25,218 compact schema bytes; safe-mode `execute_blender_code` print returned from live Blender 5.3 (2026-12-05); `get_scene_info`/`get_addon_status` timed out (180-240 s, Poly Haven status handler never completed) — NOT_TESTED |
+| B4 | Docs/version: PROVIDERS, CAPABILITIES, THIRD-PARTY-NOTICES, UPSTREAM-EVALUATIONS, ROADMAP, CHANGELOG, VERSION mirrors | pending | B1 | file:CHANGELOG.md | - |
+| B5 | Full local suite + `assetforge verify`, push, CI on exact SHA, alerts, tag v0.12.1, release asset verified, zip install + doctor | pending | B4 | cmd:python -m unittest discover -s tests | - |
+
+### Decisions
+
+- Detection only, no launcher and no MCP client: the bundle's `engine-blender` profile owns registering
+  the pinned uvx server in agent chats; AssetForge owns reporting whether it and its addon match.
+- Available = uvx present AND addon protocol >= 18 (mirrors the gimp provider's exe + plug-in rule).
+  "Server starts" versus "addon connected" stays explicit in the docs; detection makes no live call.
+
 ## 0.11.0 - owner upgrade audit (2026-12-03)
 
 Goal: every audited defect fixed at its cause, the forge-standard gaps closed (`verify`, JSON errors,

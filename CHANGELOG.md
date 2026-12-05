@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.1 — 2026-12-05
+
+Blender MCP is synced with the bundle's pin and reported like every other provider.
+
+### New
+
+- Provider `blender-mcp`: `providers` and `doctor` report the pinned live-editor server (`uvx mcp-for-blender@2.5.0`, the same pin the Ultimate AI Starter Bundle catalog carries), whether `uvx` exists, and the installed Blender addon's version and protocol, parsed read-only. Available requires the addon at protocol 18 or newer; a missing or outdated addon is a WARNING that names the pinned `install-addon` refresh, which keeps a `.bak`. `blender_mcp` and `mcp-for-blender` are accepted as aliases. Detection never downloads, installs or launches the server, and no recipe uses it: the verified Blender path stays headless.
+- The bundle's 2.5.0 adoption measured live on 2026-12-05 (safe mode on, telemetry off): 12 tools including the new `generate_image` and `generate_video`, which run only when asked and spend the owner's own Premium/fal credits. AssetForge never calls them.
+
+### Docs
+
+- `docs/PROVIDERS.md` gains a Blender MCP section (pin, GPL-3.0-or-later licence change from MIT in 2.4.0, addon refresh, the executable-starts versus addon-connected distinction); `docs/CAPABILITIES.md`, `docs/THIRD-PARTY-NOTICES.md`, `docs/UPSTREAM-EVALUATIONS.md` and `ROADMAP.md` name the same pin.
+
 ## 0.12.0 — 2026-12-04
 
 ### New

@@ -147,6 +147,93 @@ class ProviderTests(unittest.TestCase):
         self.assertIn("BLENDER_EXE", item["reason"])
         self.assertIn("Steam", item["reason"])
 
+    def _stub_blender_mcp(self, tmp, addon=True, version=(2, 2), protocol=18, uvx=True):
+        folder = Path(tmp) / "addons"
+        folder.mkdir(parents=True, exist_ok=True)
+        if addon:
+            (folder / "blender_mcp.py").write_text(
+                'bl_info = {\n    "name": "MCP for Blender",\n    "author": "stub",\n'
+                f'    "version": ({version[0]}, {version[1]}),\n    "blender": (3, 0, 0),\n}}\n'
+                f"ADDON_PROTOCOL_VERSION = {protocol}\n", encoding="utf-8")
+        saved_which = providers.shutil.which
+        saved_dirs = providers._blender_mcp_addon_dirs
+        providers.shutil.which = lambda name: (r"C:\tools\uvx.exe" if uvx else None) if name == "uvx" else saved_which(name)
+        providers._blender_mcp_addon_dirs = lambda: [folder]
+        return folder, saved_which, saved_dirs
+
+    def _restore_blender_mcp(self, saved_which, saved_dirs):
+        providers.shutil.which = saved_which
+        providers._blender_mcp_addon_dirs = saved_dirs
+
+    def test_blender_mcp_current_addon_is_available_at_the_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_which, saved_dirs = self._stub_blender_mcp(tmp)
+            try:
+                item = providers.get("blender-mcp")
+                alias = providers.get("mcp-for-blender")
+            finally:
+                self._restore_blender_mcp(saved_which, saved_dirs)
+            self.assertTrue(item["available"])
+            self.assertEqual(item["version"], "2.5.0")
+            self.assertEqual(item["details"]["package"], "mcp-for-blender@2.5.0")
+            self.assertEqual(item["details"]["command"], ["uvx", "mcp-for-blender@2.5.0"])
+            self.assertEqual(item["details"]["env"]["BLENDER_MCP_SAFE_MODE"], "true")
+            self.assertEqual(item["details"]["env"]["BLENDER_MCP_DISABLE_TELEMETRY"], "true")
+            self.assertEqual(item["details"]["addon_version"], "2.2")
+            self.assertEqual(item["details"]["addon_protocol"], 18)
+            self.assertTrue(item["details"]["addon_current"])
+            self.assertEqual(alias["id"], "blender-mcp")
+            self.assertTrue(alias["available"])
+
+    def test_blender_mcp_outdated_addon_names_the_pinned_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_which, saved_dirs = self._stub_blender_mcp(tmp, version=(2, 0), protocol=16)
+            try:
+                item = providers.get("blender-mcp")
+            finally:
+                self._restore_blender_mcp(saved_which, saved_dirs)
+            self.assertFalse(item["available"])
+            self.assertIn("protocol 16", item["reason"])
+            self.assertIn("uvx mcp-for-blender@2.5.0 install-addon", item["reason"])
+            self.assertEqual(item["details"]["addon_version"], "2.0")
+            self.assertFalse(item["details"]["addon_current"])
+
+    def test_blender_mcp_missing_addon_and_missing_uvx(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_which, saved_dirs = self._stub_blender_mcp(tmp, addon=False)
+            try:
+                missing_addon = providers.get("blender-mcp")
+            finally:
+                self._restore_blender_mcp(saved_which, saved_dirs)
+            self.assertFalse(missing_addon["available"])
+            self.assertIn("install-addon", missing_addon["reason"])
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_which, saved_dirs = self._stub_blender_mcp(tmp, uvx=False)
+            try:
+                missing_uvx = providers.get("blender-mcp")
+            finally:
+                self._restore_blender_mcp(saved_which, saved_dirs)
+            self.assertFalse(missing_uvx["available"])
+            self.assertIn("uvx was not found", missing_uvx["reason"])
+            self.assertIsNone(missing_uvx["version"])
+
+    def test_blender_mcp_addons_dir_env_wins_and_non_addon_files_are_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "addons"
+            folder.mkdir()
+            other = folder / "blender_mcp.py"
+            other.write_text("ADDON_PROTOCOL_VERSION = 18\n", encoding="utf-8")
+            self.assertIsNone(providers._blender_mcp_addon_info(other))
+            old = os.environ.get("BLENDERMCP_ADDONS_DIR")
+            os.environ["BLENDERMCP_ADDONS_DIR"] = str(folder)
+            try:
+                self.assertEqual(providers._blender_mcp_addon_dirs()[0], folder)
+            finally:
+                if old is None:
+                    os.environ.pop("BLENDERMCP_ADDONS_DIR", None)
+                else:
+                    os.environ["BLENDERMCP_ADDONS_DIR"] = old
+
     def test_missing_provider_reports_reason(self):
         with tempfile.TemporaryDirectory() as tmp:
             old = os.environ.get("IMG2THREEJS_ROOT")
