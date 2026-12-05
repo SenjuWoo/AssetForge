@@ -806,7 +806,9 @@ def _detect_blender_mcp(ctx: _Context) -> list[dict]:
         },
         "use": "optional live-Blender control for an agent chat (the bundle's engine-blender profile runs the pinned uvx server); "
                "AssetForge recipes stay headless and never call it, including its generate_image/generate_video tools, "
-               "which spend the owner's own Premium/fal credits and run only when asked",
+               "which spend the owner's own Premium/fal credits and run only when asked. Vertex edits through "
+               "execute_blender_code: Object mode first, edit the original datablock (not an evaluated or to_mesh() "
+               "copy), assign v.co back, and re-read the original after any mode change — see docs/PROVIDERS.md",
     }]
 
 

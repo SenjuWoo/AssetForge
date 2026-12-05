@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.3 — 2026-12-05
+
+Blender MCP vertex-edit guidance: the reported safe-mode write-back trap is measured, corrected, and written where an agent using the live editor will read it.
+
+### Docs
+
+- `docs/PROVIDERS.md` (Blender MCP): measured on Blender 5.3.0 through the addon's own `exec` path with safe mode on. Safe mode is not the trap — its validator passes mesh, BMesh and `foreach_set` edits and `mode_set` alike. The silent no-ops are Edit mode (vertex edits read back changed in the same call, then revert when the mode flushes to the mesh) and copies (an evaluated depsgraph mesh or `obj.to_mesh()` result never writes to the original datablock). In Object mode `vert.co` returns a fresh Vector proxy whose mutations write through, so the earlier "vert.co is a copy" diagnosis is wrong there; assign-back remains the portable habit for detached Vectors. The safe sequence is: Object mode first, edit the original `obj.data`, assign `v.co` back, then re-read the original after any mode change.
+- The `blender-mcp` provider's `use` text (shown by `doctor`/`providers`) carries the same warning in one sentence.
+
 ## 0.12.2 — 2026-12-05
 
 Everything is back to level with upstream, and the candidate sweep is recorded: editorial video now has its own forge instead of bloating this one.
