@@ -171,6 +171,13 @@ assetforge.cmd run image-prep --input wall-normal.png --set format=dds
 
 DDS is written by ImageMagick with a full mipmap chain: `dds_compression=auto` picks DXT5 for a picture with alpha and DXT1 without; `none` writes it uncompressed. BC7 is not written. `format=tga` writes RLE TGA through Pillow.
 
+A `.dds` is also accepted as an input picture (probe, image-prep, texture recipes). Pillow decodes DXT1/3/5, BC4/5 and BC7 and ignores the header flags, so game textures that Blender and ImageMagick refuse because their header leaves out `DDSD_CAPS` and `DDSD_PIXELFORMAT` (DX10/BC7 files with flags `0x20006`) still read. When such a file has to go to Blender or ImageMagick, give it a copy with those flags set; never patch the source.
+
+### Game textures in your own Blender scripts
+
+- Do not convert a loaded texture with `image.save(filepath=...)`: Blender 5.3 writes to the image's source file, not the given path. Use `image.save_render(dst, scene=scene)` with the Standard view transform, or copy the pixels into a new generated image and save that.
+- A model-space (object-space) normal map has an unknown channel order. Sample it at the mesh's loop UVs, score all 48 signed channel permutations against the corner normals, take the best (reject under 0.8 agreement), remap, then bake a tangent-space normal map with Cycles while the mesh is still in the shape it was authored in (`normal_g=NEG_Y` for DirectX). A body that is reshaped afterwards also wants a detail-only (high-pass) variant.
+
 ## Limits
 
 - Pictures up to 8192 px a side; atlases and sheets up to 8192 px a side and 33.5 million pixels.

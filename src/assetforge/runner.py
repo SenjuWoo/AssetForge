@@ -19,7 +19,7 @@ from .recipes import RecipeError, asset_name
 from .store import Asset, Job, Project, StoreError
 from .util import human_bytes, now_iso, sha256_file, slugify, write_json
 
-IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga", ".dds"}
 MESH_SUFFIXES = {".glb"}
 
 

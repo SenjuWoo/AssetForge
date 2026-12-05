@@ -16,7 +16,7 @@ from .adapters import CONVERTIBLE, IMPORTER_CAVEATS
 from .glb import GlbError, inspect_glb, validate_glb
 from .util import human_bytes
 
-IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga", ".dds"}
 CHANNEL_WORDS = {
     "occlusion": ("ao", "occlusion", "ambientocclusion"),
     "roughness": ("rough", "roughness"),

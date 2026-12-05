@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0 — 2026-12-04
+
+### New
+
+- `.dds` is accepted as an input picture by `probe`, `image-prep` and the texture recipes. Pillow decodes it and ignores the header flags, so game textures that Blender and ImageMagick refuse (DX10/BC7 files without `DDSD_CAPS`/`DDSD_PIXELFORMAT`) still read. The source file is never changed.
+
+### Docs
+
+- `docs/GAME-READY.md`: rigged characters from game files (placing skinned vertices with the game's skinning formula, skinning rigid armour to its attach bone, proportions on fixed-length skeletons, an export gate that re-imports the file and poses a bone) and reviewing shape edits in the idle pose and in profile.
+- `docs/TEXTURES-SPRITES.md`: DDS input, Blender's `image.save(filepath=...)` writing to the source file, and solving a model-space normal map's channel order before baking to tangent space.
+
 ## 0.11.2 — 2026-12-04
 
 ### Docs

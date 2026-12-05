@@ -54,3 +54,18 @@ Checked 2026-11-12:
 - Unreal LOD groups step down by about half. Nanite is for dense environment meshes. It is not a reason to ship a 700,000-triangle weapon.
 
 20,000 is the default because it is the strict official cap that also fits a handheld weapon everywhere else. 30,000 exists only when you say `hero`.
+
+## Rigged characters from game files
+
+`mesh-convert` keeps rigs, weights and animations as Blender imports them, and GLB validation checks that the skin data is consistent. For a character pulled out of a game, the importer's result is often not the in-game shape. What worked on Bethesda characters ported to FBX, glTF, Fallout 4 and Titanfall 2:
+
+- **Place skinned vertices with the game's skinning formula**, not the importer's rest pose: read each shape raw and compute `v = sum(w * bone_global * skin_to_bone) * v_shape` with the skeleton file's global transforms, scale included. Import unbound and without the importer's skin transform so the mesh coordinates equal the file, match welded vertices by position, then move the rig bones onto the scaled joints. Importer placement gave an exploded, then squat character.
+- **Rigid armour pieces: skin them 100 % to the attach bone** instead of parenting them to it. Place the piece with the attach bone's global transform (with scale) times its local transform, give it one vertex group at weight 1 and an armature modifier, and keep the bone name as a custom property. Bone-parented objects do not survive FBX into game toolchains; the skinned form went through every target.
+- **Decide proportions before retargeting onto a fixed-length game skeleton.** Fallout 4 locks bone lengths and animates pelvis height: a rename-only retarget came out with legs 0.8x and torso 1.27x of the source. Compare the leg-to-torso ratio against the source render first and plan race height plus torso scale, or a custom skeleton. Titanfall 2: keep the donor bone names, order and rest rotations and move the joints; `r2studiomdl` applies no root rotation; RePak needs `compressLevel` 0 and an existing output folder.
+- **Gate the export by re-importing it.** In an empty headless Blender, re-import the FBX/GLB and check: one armature; bone, mesh and triangle counts against your manifest; every vertex weighted and every group a real bone; metre scale and upright; textures on disk; glTF joint count. Then rotate one bone (a jiggle bone is ideal) and require that some, but fewer than half, of the vertices move. Export with an explicit object selection so hidden set or LOD collections do not leak in. AssetForge's own rig check proves consistent data only; this gate proves the skin deforms.
+
+## Reviewing a character after shape edits
+
+- Look at it in the pose the game idles in (arms down), not the bind pose: raised arms stretch the chest, armpit and shoulder and hide junction defects. Recompute normals on the copy you render.
+- Render a true profile and a 3/4 close-up of each edited region beside the last accepted version. Read the silhouette first, the shading second.
+- To blend an added or enlarged form into its base (a horn on a skull, a cheek on a thigh), do not smooth harder: Laplacian smoothing shrinks the form and leaves a bump-dip-bump in silhouette. Per slice across the junction (about 6 mm bins, half-overlapped), take the upper convex hull of the profile between an anchor on the base and the crest of the form, lift points below it onto the hull (fill only, capped), average the bins, diffuse the displacement about 14 iterations and fade it sideways, then smooth briefly where anything moved.
