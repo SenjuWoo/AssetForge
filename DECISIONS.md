@@ -3,6 +3,11 @@
 Policy choices that outlive one release. Newest first. Task-level decisions stay with their plan in
 `PLAN.md`.
 
+## 2026-12-05
+
+- **Editorial video is not AssetForge's scope; asset-video stays.** `assetforge video` keeps the jobs whose output is a game/wallpaper *asset*: seamless loops, exact-length retimes, the timecode strip, and frames for atlases. Finishing a clip for people to watch — captions, reframing to platform shapes, loudness to a platform target, shorts extraction, HTML-to-MP4 motion graphics, downloading source footage — lives in the sibling **Video-Forge** (`Tools\Ai tools\Video-Forge`, local Git, not published). The two share providers (FFmpeg, the Whisper audio runtime) by detection, never by copying code or installs. Full candidate-by-candidate evidence: `docs/UPSTREAM-EVALUATIONS.md`, 2026-12-05 sweep.
+- **No new dependency from the 2026-12-05 sweep.** meshoptimizer (via glTF-Transform) and Playwright (via teardown) were already integrated through their owners; Rapier, pmndrs/postprocessing, transformers.js and Vite were rejected for AssetForge with reasons recorded there. A candidate earns a provider only with a named recipe it serves.
+
 ## 2026-12-03 - 0.11.0
 
 - **Python floor is 3.11.** 3.10 reached end of life in October 2026 and was never in CI; Pillow 13

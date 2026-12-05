@@ -39,6 +39,7 @@ AssetForge is built around one priority: a genuine reference-image → 3D → en
 - **Done (0.8.0):** seamless bar-aligned loops for game music (`audio-music loop=true`).
 - Graphite: documented manual/interchange workflow; no invented headless CLI.
 - Rigging validation and UniRig after the core mesh path is stable.
+- Editorial video finishing (captions, platform reframe/exports, loudness targets, footage ingest) is **not** AssetForge work: it lives in the sibling Video-Forge (0.1.0, 2026-12-05). AssetForge keeps asset-video only. See `DECISIONS.md`.
 
 ## Priority 5 — distribution and agent surface
 
