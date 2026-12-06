@@ -418,6 +418,43 @@ def cmd_audio_setup(args) -> int:
     return 0 if ok else EXIT_PROVIDER
 
 
+def cmd_motion_setup(args) -> int:
+    from . import motion
+
+    names = args.runtime or ["kimodo"]
+    unknown = [name for name in names if name != "kimodo"]
+    if unknown:
+        return _fail(f"unknown motion runtime(s) {', '.join(unknown)}; choose from kimodo", EXIT_USAGE)
+    if args.list:
+        state = motion.runtime_state()
+        payload = {"schema": 1, "home": str(motion.home()), "runtimes": [state],
+                   "disk": motion.audio.disk_usage([motion.home()])}
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(f"motion home {payload['home']}")
+            print(f"  {state['id']:<14} {'ready' if state['available'] else 'missing':<8} {state['details']['licenses']}  {state.get('reason') or ''}")
+        return 0
+    log = (lambda message: print(message, file=sys.stderr)) if args.json else print
+    try:
+        results = motion.setup(device=args.device, log=log)
+    except motion.MotionError as exc:
+        return _fail(str(exc), EXIT_PROVIDER)
+    ok = all(item["ok"] for item in results)
+    if args.json:
+        print(json.dumps({"schema": 1, "home": str(motion.home()), "results": results, "ok": ok}, indent=2))
+    else:
+        for item in results:
+            if item["ok"]:
+                print(f"ready   kimodo       torch {item.get('torch')} {'GPU ' + str(item.get('gpu')) if item.get('cuda') else 'CPU only'}")
+            else:
+                print(f"FAILED  kimodo       {item.get('error')}")
+        print("Model weights download on first generation into " + str(motion.hf_home()))
+        if not motion.hf_access():
+            print(motion.access_blocker())
+    return 0 if ok else EXIT_PROVIDER
+
+
 def cmd_probe(args) -> int:
     from pathlib import Path
 
@@ -872,6 +909,11 @@ def build_parser():
     asetup.add_argument("--list", action="store_true", help="show what is installed and its size on disk, without changing anything")
     asetup.add_argument("--link", action="store_true",
                         help="replace identical files in the runtimes and the model cache with hardlinks to one copy; nothing is downloaded")
+
+    msetup = command("motion-setup", "install or check the local Kimodo text-to-motion runtime with uv", cmd_motion_setup)
+    msetup.add_argument("runtime", nargs="*", help="kimodo (the only motion runtime)")
+    msetup.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
+    msetup.add_argument("--list", action="store_true", help="show what is installed, without changing anything")
 
     gmcp = command("gimp-mcp", "run gimp-mcp's MCP server on stdio with a headless GIMP behind it "
                                "(register this as the MCP server; no GIMP window needed; a stdio server, so no --json)",

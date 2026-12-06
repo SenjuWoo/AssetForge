@@ -13,7 +13,7 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import adapters, audio, comfybackend, gameready, gimp, images, official, providers, sprites, texture
+from . import adapters, audio, comfybackend, gameready, gimp, images, motion, official, providers, sprites, texture
 from .glb import GlbError, compare_glb, inspect_glb, repair_unit_vectors, validate_glb
 from .recipes import RecipeError, asset_name
 from .store import Asset, Job, Project, StoreError
@@ -1318,6 +1318,41 @@ def _audio_sfx(ctx: Context) -> dict:
     return {"status": "PASS", "detail": f"{len(items)} sound(s), {takes} take(s) each, {request['seconds']} s, {request['steps']} steps"}
 
 
+def _motion_generate(ctx: Context) -> dict:
+    prompt = str(ctx.params.get("prompt") or "")
+    model = str(ctx.params.get("model") or motion.DEFAULT_MODEL)
+    try:
+        duration, samples = motion.check_args(prompt, ctx.params.get("duration", "5.0"),
+                                              ctx.params.get("samples", 1), model,
+                                              str(ctx.params.get("text_encoder_device") or "cpu"))
+    except motion.MotionError as exc:
+        raise RunFailed(str(exc)) from exc
+    work = ctx.asset.path("work", "motion").resolve()
+    try:
+        work.relative_to(ctx.project.root.resolve())
+    except ValueError as exc:
+        raise RunFailed("refusing to write motion work outside the project") from exc
+    try:
+        result = motion.generate(prompt, duration=duration, samples=samples,
+                                 seed=ctx.params.get("seed", 0), model=model,
+                                 text_encoder_device=str(ctx.params.get("text_encoder_device") or "cpu"),
+                                 out_dir=work, stem="motion",
+                                 timeout=int(ctx.params.get("timeout") or 3600))
+    except motion.MotionError as exc:
+        raise RunFailed(str(exc)) from exc
+    for path in result["files"]:
+        role = "motion-bvh" if path.suffix.lower() == ".bvh" else "motion-npz"
+        ctx.artifact(path, role, path.name, save=False)
+    ctx.asset.save()
+    ctx.report("motion-generation.json", {k: result[k] for k in ("prompt", "duration", "samples", "seed", "model", "text_encoder_device")}
+               | {"files": [p.name for p in result["files"]], "argv": result["argv"]})
+    detail = (f"generated {len(result['files'])} file(s) with {model} from {prompt.strip()!r} "
+              f"({duration} s, {samples} sample(s), seed {result['seed'] or 'random'}); "
+              "SOMA-77 skeleton — retarget onto your armature in Blender (blender-skills blender-animation) before engine use")
+    ctx.validation.append({"artifact": None, "id": "MOTION-001", "status": "PASS", "detail": detail})
+    return {"status": "PASS", "detail": detail}
+
+
 def _report_items(report: Path) -> list[dict]:
     """Items from an AssetForge generation report (audio-generation.json or
     music-generation.json), so a failed or changed finish runs again from the
@@ -2057,6 +2092,7 @@ HANDLERS = {
     "audio.finish": _audio_finish,
     "comfyforge.music": _comfyforge_music,
     "comfyforge.model3d": _comfyforge_model3d,
+    "motion.generate": _motion_generate,
     "asset.record": _asset_record,
 }
 
@@ -2141,6 +2177,7 @@ STEP_PROVIDERS = {
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
     "comfyforge.music": lambda params: ["comfy-forge"] + (["audio-sfx?"] if params.get("check", True) else []),
     "comfyforge.model3d": ["comfy-forge"],
+    "motion.generate": ["kimodo"],
     "img2threejs.probe": ["img2threejs"], "img2threejs.codegen": ["img2threejs"],
     "teardown.build": ["teardown", "node"],
     "teardown.capture": lambda params: ["teardown", "node"] + ([] if str(params.get("stills") or "").strip() else ["ffmpeg"]),

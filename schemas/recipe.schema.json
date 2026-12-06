@@ -77,7 +77,7 @@
           "img2threejs.probe",
           "img2threejs.codegen",
           "teardown.build",
-          "teardown.capture", "audio.voice", "audio.sfx", "audio.source", "audio.finish", "comfyforge.music", "comfyforge.model3d",
+          "teardown.capture", "audio.voice", "audio.sfx", "audio.source", "audio.finish", "comfyforge.music", "comfyforge.model3d", "motion.generate",
           "asset.record"
         ]
       }

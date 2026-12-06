@@ -52,6 +52,7 @@ STEP_NAMES = {
     "audio.finish",
     "comfyforge.music",
     "comfyforge.model3d",
+    "motion.generate",
     "asset.record",
 }
 

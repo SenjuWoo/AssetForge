@@ -396,6 +396,22 @@ Songs and instrumentals from style tags with ACE-Step 1.5, rendered by comfy-for
 
 Steps: `comfyforge.music` → `audio.finish` → `asset.record`. Validation adds `AUDIO-CLAP` (needs the `sfx` runtime), `AUDIO-LENGTH` (WARNING when the take is under 90% of the asked length after trimming the trailing silence) and, with lyrics, `AUDIO-LYRICS` `NOT_TESTED`.
 
+## `motion-generate`
+
+Human motion from a text prompt through Kimodo-SOMA (isolated runtime, `assetforge motion-setup kimodo`). No input file: describe the motion with `--set prompt="..."` (segments separated by periods play in sequence, each with its share of `duration`).
+
+| Param | Default | Meaning |
+| --- | --- | --- |
+| `prompt` | (empty, required) | what the person does |
+| `duration` | 5.0 | seconds, 0.5–60 |
+| `samples` | 1 | variants to generate, 1–8 |
+| `seed` | 0 | 0 lets Kimodo choose; a number makes the run reproducible |
+| `model` | `Kimodo-SOMA-RP-v1.2` | or `Kimodo-SOMA-SEED-v1.1` (the SMPL-X and G1 variants are not offered: different licence, robot output) |
+| `text_encoder_device` | `cpu` | the prompt encoder is an 8B model: on GPU Kimodo wants ~17 GB VRAM, on CPU generation stays under 3 GB |
+| `timeout` | 3600 | seconds |
+
+Steps: `motion.generate` → `asset.record`. Outputs: one NPZ per sample (`motion-npz`: posed joints, rotations, foot contacts) and the matching SOMA-77 BVH (`motion-bvh`), plus `motion-generation.json` with the exact argv. Validation: `MOTION-001` PASS names the model, prompt, duration and seed. The BVH is on the SOMA skeleton, not your character's: retarget it in Blender (blender-skills `blender-animation`) and export GLB from there. Generation also needs Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` text encoder — `doctor` reports that fact separately from the runtime.
+
 ## `audio-process`
 
 Finish existing audio: one file, every audio file directly in a folder (`.wav .ogg .mp3 .flac .m4a .aac .opus .aif .aiff`), or the takes listed in an `audio-generation.json` / `music-generation.json` report. No model runs. The params are the finishing params, with `loudness` defaulting to `peak`. Steps: `audio.source` → `audio.finish` → `asset.record`.
