@@ -7,12 +7,20 @@ Python 3.12, CUDA torch and Kimodo installed from a pinned git commit —
 Kimodo is not published on PyPI. Generation runs
 `python -m kimodo.scripts.generate` inside that runtime under the same
 one-GPU lock the audio workers take, and writes NPZ + BVH (SOMA 77-joint
-skeleton) into the asset's work folder. The runtime downloads the Kimodo
-weights and the gated Llama-3-8B text encoder into the motion home's
-`hf/` cache on first use, so generation needs Hugging Face access to
-`meta-llama/Meta-Llama-3-8B-Instruct`: `runtime_state` reports that as its
-own fact (token present or model cached) instead of letting the first run
-die inside a download. AssetForge's own environment stays dependency-free.
+skeleton) into the asset's work folder. The first generation downloads
+the Kimodo weights and the two public LLM2Vec text-encoder checkpoints
+into the motion home's `hf/` cache. The encoder itself is three pieces:
+the gated Meta-Llama-3-8B weights plus two public LLM2Vec adapters on
+top of them (both adapters' configs name the gated repo as base, and
+transformers resolves it at load). Generation therefore needs one of:
+Hugging Face access to that repo (HF_TOKEN set or `hf auth login`, and
+the weights download into the cache on first use), or a complete local
+drop-in folder (`<motion home>/text-encoders`, or $TEXT_ENCODERS_DIR)
+holding the two public adapters with both adapter configs pointed at a
+local copy of the Llama weights. `runtime_state` reports which route
+exists instead of letting the first run die inside the fetch. Generation always runs the local text encoder
+(TEXT_ENCODER_MODE=local), never a remote service. AssetForge's own
+environment stays dependency-free.
 """
 
 from __future__ import annotations
@@ -36,8 +44,13 @@ KIMODO_GIT = "kimodo @ git+https://github.com/nv-tlabs/kimodo.git@e1c219c99b4b94
 # gated MPI body-model download; the G1 models make robot CSV, not assets.
 MODELS = ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-SEED-v1.1")
 DEFAULT_MODEL = MODELS[0]
+# The prompt encoder Kimodo loads (kimodo/model/load_model.py): a public
+# LLM2Vec base checkpoint plus its public PEFT adapter. The adapter's
+# config names the gated meta-llama repo as its base, and PEFT resolves
+# that config at load — the one gated fetch (see generation_blocker).
+TEXT_ENCODER_REPOS = ("McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp",
+                      "McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised")
 LLAMA_REPO = "meta-llama/Meta-Llama-3-8B-Instruct"
-LLAMA_CACHE = "models--meta-llama--Meta-Llama-3-8B-Instruct"
 MARKER = "assetforge-runtime.json"
 
 
@@ -84,6 +97,30 @@ def find_runtime() -> tuple[Path | None, Path | None, bool]:
     return (python, runtime_dir(), False) if python.exists() else (None, runtime_dir(), False)
 
 
+def _cache_roots() -> list[Path]:
+    """HF hub caches Kimodo will read: the motion home's hf/ (HF_HOME is
+    set there for generation), $HF_HOME, and the default user cache."""
+    roots = [hf_home() / "hub", Path.home() / ".cache" / "huggingface" / "hub"]
+    hf_home_env = os.environ.get("HF_HOME", "").strip()
+    if hf_home_env:
+        roots.append(Path(os.path.expandvars(os.path.expanduser(hf_home_env))) / "hub")
+    return roots
+
+
+def cached_repos() -> list[str]:
+    """Which of the public downloads already sit in a cache (a snapshot
+    directory with files in it counts; an empty folder is just a folder)."""
+    found = []
+    for repo in (*MODELS, *TEXT_ENCODER_REPOS):
+        folder = "models--" + repo.replace("/", "--")
+        for root in _cache_roots():
+            snapshots = root / folder / "snapshots"
+            if snapshots.is_dir() and any(p.is_file() for p in snapshots.rglob("*")):
+                found.append(repo)
+                break
+    return found
+
+
 def hf_token_present() -> bool:
     """Presence only — the value is never read into a report or a log line."""
     if os.environ.get("HF_TOKEN", "").strip() or os.environ.get("HUGGING_FACE_HUB_TOKEN", "").strip():
@@ -95,32 +132,74 @@ def hf_token_present() -> bool:
     return any(path.is_file() for path in candidates)
 
 
-def llama_cached() -> bool:
-    """The gated text-encoder weights already sit in a cache Kimodo will read:
-    the motion home's hf/ (HF_HOME is set there for generation) or the
-    user's default Hugging Face cache."""
-    roots = [hf_home() / "hub", Path.home() / ".cache" / "huggingface" / "hub"]
-    hf_home_env = os.environ.get("HF_HOME", "").strip()
-    if hf_home_env:
-        roots.append(Path(os.path.expandvars(os.path.expanduser(hf_home_env))) / "hub")
-    return any((root / LLAMA_CACHE).is_dir() for root in roots)
+def llama_weights_cached() -> bool:
+    """The gated repo's weights already sit in a cache transformers will
+    read by repo id (config plus at least one safetensors shard)."""
+    folder = "models--" + LLAMA_REPO.replace("/", "--")
+    for root in _cache_roots():
+        for snap in (root / folder / "snapshots").glob("*"):
+            if (snap / "config.json").is_file() and any(snap.glob("*.safetensors")):
+                return True
+    return False
 
 
-def hf_access() -> bool:
-    return hf_token_present() or llama_cached()
+def default_text_encoder_dir() -> Path:
+    return home() / "text-encoders"
 
 
-def access_blocker() -> str:
-    return (f"no Hugging Face access to {LLAMA_REPO}: request it at "
-            f"https://huggingface.co/{LLAMA_REPO}, then set HF_TOKEN or run `hf auth login`; "
-            "Kimodo's text encoder cannot download without it")
+def _base_folder_ok(adapter_config: Path) -> bool:
+    """The folder an adapter config points at holds a full base checkpoint
+    (config plus weights) — the drop-in's local Llama copy."""
+    try:
+        base = json.loads(adapter_config.read_text(encoding="utf-8")).get("base_model_name_or_path")
+    except (OSError, ValueError):
+        return False
+    if not base or base == LLAMA_REPO:
+        return False
+    folder = Path(os.path.expandvars(os.path.expanduser(str(base))))
+    return (folder / "config.json").is_file() and any(folder.glob("*.safetensors"))
+
+
+def _dropin_complete(root: Path) -> bool:
+    base, adapter = TEXT_ENCODER_REPOS
+    return ((root / base / "config.json").is_file()
+            and _base_folder_ok(root / base / "adapter_config.json")
+            and _base_folder_ok(root / adapter / "adapter_config.json"))
+
+
+def text_encoder_dir() -> Path | None:
+    """A complete local text-encoder folder, from $TEXT_ENCODERS_DIR or
+    the drop-in folder under the motion home. Complete means both public
+    adapters are present and both of their configs point at a local
+    folder holding the full Llama weights — an empty folder the user is
+    still filling does not count."""
+    env = os.environ.get("TEXT_ENCODERS_DIR", "").strip()
+    candidates = [Path(os.path.expandvars(os.path.expanduser(env)))] if env else [default_text_encoder_dir()]
+    for root in candidates:
+        if _dropin_complete(root):
+            return root
+    return None
+
+
+def generation_blocker() -> str | None:
+    """Why generation cannot start yet, or None. Two routes around the
+    one gated config fetch: HF access to the Llama repo, or the local
+    drop-in folder (which the wrapper finds via TEXT_ENCODERS_DIR)."""
+    if text_encoder_dir() is not None or hf_token_present() or llama_weights_cached():
+        return None
+    return (f"no text-encoder route: request access at https://huggingface.co/{LLAMA_REPO} "
+            "and set HF_TOKEN (or run `hf auth login`), or drop the two public LLM2Vec "
+            f"adapters into {default_text_encoder_dir()} ({TEXT_ENCODER_REPOS[0]} and "
+            f"{TEXT_ENCODER_REPOS[1]}) and a local copy of the Llama weights at "
+            f"{default_text_encoder_dir()}/{LLAMA_REPO}, with both adapter_config.json "
+            "base_model_name_or_path values pointed at that local weights folder")
 
 
 def runtime_state() -> dict:
     """What `motion-setup` proved, shaped like every other provider. The
     runtime is available only when its smoke test passed (marker written)
-    AND the gated text encoder is reachable — those are separate facts, so
-    each missing one names its own fix."""
+    AND a text-encoder route exists — those are separate facts, so each
+    missing one names its own fix."""
     python, root, external = find_runtime()
     state = {
         "id": "kimodo",
@@ -131,8 +210,10 @@ def runtime_state() -> dict:
         "available": False,
         "capabilities": ["motion.generate"],
         "details": {"runtime": "kimodo", "models": list(MODELS), "licenses": "Apache-2.0 (Kimodo code, SOMA-X); NVIDIA Open Model License (Kimodo-SOMA weights)",
-                    "home": str(home()), "hf_access": hf_access(), "llama_cached": llama_cached(),
-                    "text_encoder": LLAMA_REPO, "external_home": str(root) if external else None},
+                    "home": str(home()), "text_encoder_repos": list(TEXT_ENCODER_REPOS),
+                    "cached": cached_repos(), "hf_token_present": hf_token_present(),
+                    "text_encoder_dir": str(text_encoder_dir()) if text_encoder_dir() else None,
+                    "external_home": str(root) if external else None},
         "reason": "",
         "use": "",
     }
@@ -152,8 +233,9 @@ def runtime_state() -> dict:
             state["details"]["reason_note"] = "runs on CPU: generation is slow"
     else:
         state["version"] = KIMODO_VERSION
-    if not hf_access():
-        state["reason"] = access_blocker()
+    blocker = generation_blocker()
+    if blocker:
+        state["reason"] = blocker
         return state
     return {**state, "available": True}
 
@@ -257,8 +339,9 @@ def generate(prompt: str, duration="5.0", samples=1, seed=0, model: str = DEFAUL
         raise MotionError(f"Kimodo runtime not installed at {root}; run `assetforge motion-setup kimodo`")
     if not external and not ((root or runtime_dir()) / MARKER).is_file():
         raise MotionError("Kimodo runtime exists but its smoke test has not passed; run `assetforge motion-setup kimodo`")
-    if not hf_access():
-        raise MotionError(access_blocker())
+    blocker = generation_blocker()
+    if blocker:
+        raise MotionError(blocker)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem_path = out_dir / stem
     argv = [str(python), "-m", "kimodo.scripts.generate", str(prompt).strip(),
@@ -271,6 +354,16 @@ def generate(prompt: str, duration="5.0", samples=1, seed=0, model: str = DEFAUL
     if seed:
         argv += ["--seed", str(seed)]
     env = {"HF_HOME": str(hf_home())}
+    # Local text encoder, always: Kimodo's auto mode probes a remote
+    # encoder service first and only falls back when it is unreachable.
+    if "TEXT_ENCODER_MODE" not in os.environ:
+        env["TEXT_ENCODER_MODE"] = "local"
+    # A complete drop-in folder routes the encoder local files; the
+    # wrapper joins it with each repo id, so the adapter config (patched
+    # to the local base folder) never resolves the gated repo.
+    dropin = text_encoder_dir()
+    if dropin is not None:
+        env["TEXT_ENCODERS_DIR"] = str(dropin)
     if text_encoder_device in ("cpu", "gpu"):
         env["TEXT_ENCODER_DEVICE"] = text_encoder_device
     with audio.gpu_lock():

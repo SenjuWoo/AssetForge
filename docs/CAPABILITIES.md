@@ -68,7 +68,7 @@ AssetForge detects providers without installing or reconfiguring them.
 | teardown | Offline simulator pages and their films | `teardown-build` / `teardown-film` exit with code `4` |
 | GIMP 3 + gimp-mcp plug-in | Fuzzy-select cut-outs and text layers through GIMP's own engine; `assetforge gimp-mcp` serves gimp-mcp's tools to AI chats with GIMP headless | The GIMP recipes exit with code `4`; a closed GIMP is started headless for the job and ended afterwards |
 | audio-speech / audio-sfx / audio-kokoro | Local voice and sound-effect models, installed by `assetforge audio-setup` | `audio-voice` / `audio-sfx` exit with code `4` and name the setup command |
-| kimodo | Text-to-motion generation, installed by `assetforge motion-setup`; also needs Hugging Face access to the gated Llama-3-8B text encoder | `motion-generate` exits with code `4` naming the missing fact (runtime, smoke test, or HF access) |
+| kimodo | Text-to-motion generation, installed by `assetforge motion-setup`; generation also needs a text-encoder route (HF access to the gated Llama repo, or the local drop-in folder) | `motion-generate` exits with code `4` naming the missing fact (runtime, smoke test, or encoder route) |
 | FFmpeg | Audio finishing and measurement, video encoding | Audio recipes exit with code `4` |
 | ImageMagick | DDS output | `image-prep format=dds` exits with code `4` |
 

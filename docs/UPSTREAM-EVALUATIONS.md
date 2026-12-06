@@ -221,5 +221,14 @@ machine's GPU, and the BVH→GLB retarget path get verified before any recipe sh
 and ProtoMotions are rejected here; both stay available as standalone checkouts for runtime/RL work
 outside AssetForge.
 
+**Correction (2026-12-06, same day, after implementation):** the gate above is real but its mechanism
+is narrower than stated. Kimodo's encoder is the gated Llama weights plus two *public* LLM2Vec
+adapters; both adapters' `adapter_config.json` name the gated repo as base, and transformers resolves
+it when loading either folder (proven by two real failed runs with full tracebacks). That gives a
+second route around the account: a local drop-in folder (`TEXT_ENCODERS_DIR`, upstream-supported)
+with both adapters and a local Llama copy, both adapter configs pointed at it. The provider shipped
+with both routes detected separately, the Windows `motion-setup` install proven, and a real
+generation still pending on either route being filled. Details in `docs/PROVIDERS.md`.
+
 
 

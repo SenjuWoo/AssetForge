@@ -41,6 +41,8 @@ stem = Path(args.output)
 record = {"argv": sys.argv, "prompt": args.prompt, "model": args.model,
           "duration": args.duration, "num_samples": args.num_samples, "seed": args.seed,
           "bvh": args.bvh, "TEXT_ENCODER_DEVICE": os.environ.get("TEXT_ENCODER_DEVICE"),
+          "TEXT_ENCODER_MODE": os.environ.get("TEXT_ENCODER_MODE"),
+          "TEXT_ENCODERS_DIR": os.environ.get("TEXT_ENCODERS_DIR"),
           "HF_HOME": os.environ.get("HF_HOME")}
 stem.with_name(stem.name + ".call.json").write_text(json.dumps(record), encoding="utf-8")
 if args.num_samples == 1:
@@ -82,7 +84,7 @@ def make_runtime(home: Path, marker: bool = True) -> Path:
 
 class Env(unittest.TestCase):
     KEYS = ("ASSETFORGE_MOTION_HOME", "ASSETFORGE_AUDIO_HOME", "ASSETFORGE_KIMODO_HOME", "KIMODO_HOME",
-            "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HOME", "HOME", "USERPROFILE")
+            "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HOME", "HOME", "USERPROFILE", "TEXT_ENCODERS_DIR")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -96,7 +98,7 @@ class Env(unittest.TestCase):
         os.environ["HF_HOME"] = str(self.root / "hf")
         os.environ["HOME"] = str(self.fake_user)
         os.environ["USERPROFILE"] = str(self.fake_user)
-        for key in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "ASSETFORGE_KIMODO_HOME", "KIMODO_HOME"):
+        for key in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "ASSETFORGE_KIMODO_HOME", "KIMODO_HOME", "TEXT_ENCODERS_DIR"):
             os.environ.pop(key, None)
 
     def tearDown(self):
@@ -107,14 +109,34 @@ class Env(unittest.TestCase):
                 os.environ[key] = value
         self.tmp.cleanup()
 
-    def grant_cache_access(self):
-        cache = self.home / "hf" / "hub" / motion.LLAMA_CACHE
-        cache.mkdir(parents=True)
-        return cache
+    def seed_cache(self, repo):
+        snap = self.home / "hf" / "hub" / ("models--" + repo.replace("/", "--")) / "snapshots" / "abc123"
+        snap.mkdir(parents=True)
+        (snap / "config.json").write_text("{}", encoding="utf-8")
+        return snap
+
+    def seed_dropin(self):
+        """A complete local text-encoder folder under the motion home: both
+        public adapters, their configs pointed at a local Llama folder
+        holding config plus a weights shard."""
+        root = self.home / "text-encoders"
+        base, adapter = motion.TEXT_ENCODER_REPOS
+        llama = root / motion.LLAMA_REPO
+        llama.mkdir(parents=True)
+        (llama / "config.json").write_text("{}", encoding="utf-8")
+        (llama / "model-00001-of-00004.safetensors").write_text("stub", encoding="utf-8")
+        (root / base).mkdir(parents=True)
+        (root / base / "config.json").write_text("{}", encoding="utf-8")
+        for repo in (base, adapter):
+            (root / repo).mkdir(parents=True, exist_ok=True)
+            (root / repo / "adapter_config.json").write_text(
+                json.dumps({"base_model_name_or_path": str(llama)}), encoding="utf-8")
+        return root
 
     def cli_env(self):
         return {"ASSETFORGE_MOTION_HOME": str(self.home), "ASSETFORGE_AUDIO_HOME": str(self.root / "audio home"),
-                "HF_HOME": str(self.root / "hf"), "HOME": str(self.fake_user), "USERPROFILE": str(self.fake_user)}
+                "HF_HOME": str(self.root / "hf"), "HOME": str(self.fake_user), "USERPROFILE": str(self.fake_user),
+                "TEXT_ENCODERS_DIR": ""}
 
 
 class RuntimeState(Env):
@@ -123,13 +145,24 @@ class RuntimeState(Env):
         self.assertFalse(state["available"])
         self.assertIn("assetforge motion-setup kimodo", state["reason"])
 
-    def test_ready_runtime_without_hf_access_names_the_gate(self):
+    def test_ready_runtime_without_encoder_route_names_both(self):
+        # The PEFT adapter config resolves the gated Llama repo config at
+        # load, so with no token and no drop-in folder the runtime is not
+        # yet usable — and the reason names both routes out.
         make_runtime(self.home)
         state = motion.runtime_state()
         self.assertFalse(state["available"])
         self.assertIn("HF_TOKEN", state["reason"])
-        self.assertIn(motion.LLAMA_REPO, state["reason"])
-        self.assertFalse(state["details"]["hf_access"])
+        self.assertIn("text-encoders", state["reason"])
+        self.assertEqual(state["details"]["cached"], [])
+        self.assertIsNone(state["details"]["text_encoder_dir"])
+
+    def test_dropin_folder_makes_runtime_available(self):
+        make_runtime(self.home)
+        root = self.seed_dropin()
+        state = motion.runtime_state()
+        self.assertTrue(state["available"])
+        self.assertEqual(Path(state["details"]["text_encoder_dir"]), root)
 
     def test_ready_runtime_with_token_is_available(self):
         make_runtime(self.home)
@@ -137,12 +170,13 @@ class RuntimeState(Env):
         item = providers.get("kimodo")
         self.assertTrue(item["available"])
         self.assertIn("1.0.0", item["version"])
-        self.assertTrue(item["details"]["hf_access"])
 
-    def test_ready_runtime_with_cached_llama_is_available(self):
+    def test_cached_snapshot_files_are_reported(self):
         make_runtime(self.home)
-        self.grant_cache_access()
-        self.assertTrue(motion.runtime_state()["available"])
+        repo = motion.TEXT_ENCODER_REPOS[0]
+        self.seed_cache(repo)
+        state = motion.runtime_state()
+        self.assertEqual(state["details"]["cached"], [repo])
 
     def test_runtime_without_marker_is_not_available(self):
         make_runtime(self.home, marker=False)
@@ -152,16 +186,16 @@ class RuntimeState(Env):
 
 
 class Generate(Env):
-    def test_no_access_refuses_before_launching(self):
+    def test_generation_refuses_without_an_encoder_route(self):
         make_runtime(self.home)
         out = self.root / "work"
         with self.assertRaisesRegex(motion.MotionError, "HF_TOKEN"):
-            motion.generate("a person walks", out_dir=out)
+            motion.generate("a person walks", out_dir=out, timeout=120)
         self.assertFalse((out / "motion.call.json").exists())
 
     def test_argv_and_environment_reach_kimodo(self):
         make_runtime(self.home)
-        self.grant_cache_access()
+        dropin = self.seed_dropin()
         out = self.root / "work"
         result = motion.generate("a person walks forward and sits", duration="2.5", samples=2, seed=7,
                                  out_dir=out, timeout=120)
@@ -175,6 +209,8 @@ class Generate(Env):
         self.assertEqual(call["seed"], 7)
         self.assertTrue(call["bvh"])
         self.assertEqual(call["TEXT_ENCODER_DEVICE"], "cpu")
+        self.assertEqual(call["TEXT_ENCODER_MODE"], "local")
+        self.assertEqual(Path(call["TEXT_ENCODERS_DIR"]), dropin)
         self.assertEqual(Path(call["HF_HOME"]), self.home / "hf")
 
     def test_check_args_rejects_what_the_recipe_must_not_run(self):
@@ -192,7 +228,7 @@ class Recipe(Env):
     def setUp(self):
         super().setUp()
         make_runtime(self.home)
-        self.grant_cache_access()
+        self.seed_dropin()
         self.project = self.root / "project"
         result = run_cli(["init", str(self.project), "--name", "T"], self.root, self.cli_env())
         self.assertEqual(result.returncode, 0, result.stderr)
