@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-Text-to-motion generation joins the recipe list, behind the same isolated-runtime pattern as audio. The runtime install is proven on Windows; a real generation waits on Hugging Face access to the gated text encoder, which the provider reports as its own fact instead of failing inside a download.
+Text-to-motion generation joins the recipe list, behind the same isolated-runtime pattern as audio. The runtime install is proven on Windows; a real generation waits on a text-encoder route (Hugging Face access to the gated Llama repo, or a local drop-in folder), which the provider reports as its own fact instead of failing inside a download.
 
 ### Added
 
-- Provider `kimodo` and `assetforge motion-setup kimodo`: builds an isolated uv runtime (pinned Python 3.12, PyTorch 2.9.1 CUDA 12.8, Kimodo from the pinned git commit `e1c219c` — Kimodo is not on PyPI) under `~/.assetforge/motion`, smoke-tests it, and records the proof in a marker. Detected like the audio runtimes, plus a separate fact: Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` text encoder (token present or model cached). `doctor` names whichever fact is missing.
+- Provider `kimodo` and `assetforge motion-setup kimodo`: builds an isolated uv runtime (pinned Python 3.12, PyTorch 2.9.1 CUDA 12.8, Kimodo from the pinned git commit `e1c219c` — Kimodo is not on PyPI) under `~/.assetforge/motion`, smoke-tests it, and records the proof in a marker. Detected like the audio runtimes, plus a separate fact: a text-encoder route. Both public LLM2Vec adapters ship a config naming the gated `meta-llama/Meta-Llama-3-8B-Instruct` as base and transformers resolves it at load, so generation needs either HF access to that repo (token present or weights cached) or a complete local drop-in folder with both adapters pointed at a local copy of the Llama weights. `doctor` names whichever fact is missing.
 - Recipe `motion-generate`: a text prompt becomes Kimodo-SOMA motion — NPZ (posed joints, rotations, foot contacts) and a SOMA-77 BVH — recorded as `motion-npz` / `motion-bvh` artifacts with a `MOTION-001` validation entry, under the shared one-GPU lock. The text encoder defaults to CPU (generation stays under 3 GB VRAM instead of ~17 GB). Only the two SOMA models under the NVIDIA Open Model License are offered; the SMPL-X (R&D licence) and G1 (robot) variants are not. Retargeting the BVH onto a character armature remains the documented Blender step.
-- Proven on Windows 11 (2026-12-06): `motion-setup kimodo` installs 4.9 GB, torch 2.9.1+cu128 reports CUDA on an RTX 4080 SUPER, and the `kimodo_gen --help` smoke passes. A real generation was not run: no HF access to the gated encoder exists on that machine yet, and the recipe exits 4 saying exactly that.
+- Proven on Windows 11 (2026-12-06): `motion-setup kimodo` installs 4.9 GB, torch 2.9.1+cu128 reports CUDA on an RTX 4080 SUPER, and the `kimodo_gen --help` smoke passes. A real generation was not run there: no text-encoder route existed yet (the drop-in adapters were populated and patched, the Llama weights were not), and the recipe exits 4 naming both routes.
 
 ### Fixed
 

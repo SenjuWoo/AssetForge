@@ -12,7 +12,11 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
   holding Hugging Face access to the gated Llama-3-8B text encoder, which this machine does not have
   yet: the provider, `motion-setup` and the `motion-generate` recipe shipped reporting that gate as
   their own doctor fact (exit 4 naming the fix), the Windows runtime install is proven, and a real
-  generation gets verified as soon as that access exists.
+  generation gets verified as soon as that access exists. (Same-day correction after real runs: the
+  gated fetch is the LLM2Vec adapters' base config resolving the Llama repo at load, and the Llama
+  weights themselves are the base the adapters sit on — so the accepted routes are HF access to that
+  repo, or a complete local drop-in folder: both public adapters plus a local Llama copy, with both
+  adapter configs pointed at it. See `docs/PROVIDERS.md`.)
   The SMPL-X Kimodo variant (NVIDIA R&D license) is excluded. MotionBricks is a real-time
   pose-to-pose runtime that belongs inside the consuming game, not an offline asset producer, and
   ProtoMotions is RL policy training/sim-to-real, a downstream consumer of generated motion. Both are

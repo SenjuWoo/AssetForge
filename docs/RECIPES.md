@@ -410,7 +410,7 @@ Human motion from a text prompt through Kimodo-SOMA (isolated runtime, `assetfor
 | `text_encoder_device` | `cpu` | the prompt encoder is an 8B model: on GPU Kimodo wants ~17 GB VRAM, on CPU generation stays under 3 GB |
 | `timeout` | 3600 | seconds |
 
-Steps: `motion.generate` → `asset.record`. Outputs: one NPZ per sample (`motion-npz`: posed joints, rotations, foot contacts) and the matching SOMA-77 BVH (`motion-bvh`), plus `motion-generation.json` with the exact argv. Validation: `MOTION-001` PASS names the model, prompt, duration and seed. The BVH is on the SOMA skeleton, not your character's: retarget it in Blender (blender-skills `blender-animation`) and export GLB from there. Generation also needs Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` text encoder — `doctor` reports that fact separately from the runtime.
+Steps: `motion.generate` → `asset.record`. Outputs: one NPZ per sample (`motion-npz`: posed joints, rotations, foot contacts) and the matching SOMA-77 BVH (`motion-bvh`), plus `motion-generation.json` with the exact argv. Validation: `MOTION-001` PASS names the model, prompt, duration and seed. The BVH is on the SOMA skeleton, not your character's: retarget it in Blender (blender-skills `blender-animation`) and export GLB from there. Generation also needs a text-encoder route (see `docs/PROVIDERS.md`): Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` config the adapter resolves, or a complete local drop-in folder under the motion home. `doctor` reports which route exists.
 
 ## `audio-process`
 

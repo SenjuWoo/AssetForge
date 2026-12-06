@@ -449,9 +449,7 @@ def cmd_motion_setup(args) -> int:
                 print(f"ready   kimodo       torch {item.get('torch')} {'GPU ' + str(item.get('gpu')) if item.get('cuda') else 'CPU only'}")
             else:
                 print(f"FAILED  kimodo       {item.get('error')}")
-        print("Model weights download on first generation into " + str(motion.hf_home()))
-        if not motion.hf_access():
-            print(motion.access_blocker())
+        print("Model weights (public) download on first generation into " + str(motion.hf_home()))
     return 0 if ok else EXIT_PROVIDER
 
 
