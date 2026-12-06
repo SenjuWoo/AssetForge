@@ -228,7 +228,12 @@ it when loading either folder (proven by two real failed runs with full tracebac
 second route around the account: a local drop-in folder (`TEXT_ENCODERS_DIR`, upstream-supported)
 with both adapters and a local Llama copy, both adapter configs pointed at it. The provider shipped
 with both routes detected separately, the Windows `motion-setup` install proven, and a real
-generation still pending on either route being filled. Details in `docs/PROVIDERS.md`.
+generation verified the same day through the drop-in route filled from the public
+`NousResearch/Meta-Llama-3-8B-Instruct` mirror snapshot (sha `53346005fb0ef11d3b6a83b12c895cca40156b6c`,
+unauthenticated) — no Meta request or HF account needed. A Qwen-class encoder swap is not a viable
+shorthand: Kimodo ships exactly one encoder preset (LLM2Vec), and its diffusion conditioning was
+trained on that encoder's embedding space, so another encoder family would need retraining, not a
+config change. Details in `docs/PROVIDERS.md`.
 
 
 

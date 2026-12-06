@@ -12,7 +12,8 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
   holding Hugging Face access to the gated Llama-3-8B text encoder, which this machine does not have
   yet: the provider, `motion-setup` and the `motion-generate` recipe shipped reporting that gate as
   their own doctor fact (exit 4 naming the fix), the Windows runtime install is proven, and a real
-  generation gets verified as soon as that access exists. (Same-day correction after real runs: the
+  generation gets verified as soon as that access exists — and was, on 2026-12-06, through the
+  drop-in route filled from the public NousResearch mirror snapshot, no account needed. (Same-day correction after real runs: the
   gated fetch is the LLM2Vec adapters' base config resolving the Llama repo at load, and the Llama
   weights themselves are the base the adapters sit on — so the accepted routes are HF access to that
   repo, or a complete local drop-in folder: both public adapters plus a local Llama copy, with both
