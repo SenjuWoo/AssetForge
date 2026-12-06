@@ -10,7 +10,9 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
   it fills the one generation gap left in Priority 4 (no recipe creates animation today), outputs
   BVH/NPZ, and runs as an isolated optional runtime like the audio runtimes. It is gated on the user
   holding Hugging Face access to the gated Llama-3-8B text encoder, which this machine does not have
-  yet, so the provider and recipe land only after that access exists and a real generation is verified.
+  yet: the provider, `motion-setup` and the `motion-generate` recipe shipped reporting that gate as
+  their own doctor fact (exit 4 naming the fix), the Windows runtime install is proven, and a real
+  generation gets verified as soon as that access exists.
   The SMPL-X Kimodo variant (NVIDIA R&D license) is excluded. MotionBricks is a real-time
   pose-to-pose runtime that belongs inside the consuming game, not an offline asset producer, and
   ProtoMotions is RL policy training/sim-to-real, a downstream consumer of generated motion. Both are

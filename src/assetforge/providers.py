@@ -1216,6 +1216,14 @@ def _detect_audio(ctx: _Context) -> list[dict]:
     return found
 
 
+def _detect_kimodo(ctx: _Context) -> list[dict]:
+    from . import motion
+
+    state = motion.runtime_state()
+    state["use"] = "motion-generate: Kimodo-SOMA makes human motion from a text prompt (NPZ + SOMA-77 BVH to retarget in Blender)"
+    return [state]
+
+
 # Every provider, in the order `detect()` reports them. Each detector returns
 # its own entries and runs nothing another one needs, so `get(id)` runs only
 # its own and the full sweep runs them all at once.
@@ -1237,6 +1245,7 @@ DETECTORS = (
     (("imagemagick",), _detect_imagemagick),
     (("teardown",), _detect_teardown),
     (_audio_ids, _detect_audio),
+    (("kimodo",), _detect_kimodo),
 )
 
 

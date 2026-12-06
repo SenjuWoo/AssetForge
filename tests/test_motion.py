@@ -1,0 +1,239 @@
+"""Motion: the Kimodo runtime state, HF-access gate, generation argv and
+the motion-generate recipe.
+
+A fake runtime (a bare venv with a stub `kimodo.scripts.generate` module
+that writes stub NPZ/BVH files and records its argv and environment) stands
+in for the real model runtime, so the contract is tested everywhere. The
+real runtime is proven by `assetforge motion-setup kimodo` on a machine
+with Hugging Face access to the gated Llama-3-8B text encoder.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from helpers import ROOT, run_cli
+
+sys.path.insert(0, str(ROOT / "src"))
+
+from assetforge import motion, providers  # noqa: E402
+
+STUB_GENERATE = r'''
+import argparse, json, os, sys
+from pathlib import Path
+
+parser = argparse.ArgumentParser(description="stub kimodo_gen")
+parser.add_argument("prompt", nargs="?", default=None)
+parser.add_argument("--model", default="stub")
+parser.add_argument("--duration", default="5.0")
+parser.add_argument("--num_samples", type=int, default=1)
+parser.add_argument("--seed", type=int, default=None)
+parser.add_argument("--output", default="output")
+parser.add_argument("--bvh", action="store_true")
+parser.add_argument("--no-postprocess", action="store_true")
+args = parser.parse_args()
+
+stem = Path(args.output)
+record = {"argv": sys.argv, "prompt": args.prompt, "model": args.model,
+          "duration": args.duration, "num_samples": args.num_samples, "seed": args.seed,
+          "bvh": args.bvh, "TEXT_ENCODER_DEVICE": os.environ.get("TEXT_ENCODER_DEVICE"),
+          "HF_HOME": os.environ.get("HF_HOME")}
+stem.with_name(stem.name + ".call.json").write_text(json.dumps(record), encoding="utf-8")
+if args.num_samples == 1:
+    targets = [stem.with_suffix(".npz")] + ([stem.with_suffix(".bvh")] if args.bvh else [])
+else:
+    stem.mkdir(parents=True, exist_ok=True)
+    targets = []
+    for i in range(args.num_samples):
+        base = stem / f"{stem.name}_{i:02d}"
+        targets.append(base.with_suffix(".npz"))
+        if args.bvh:
+            targets.append(base.with_suffix(".bvh"))
+for target in targets:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f"stub {target.name}\n", encoding="utf-8")
+print("stub generation done")
+'''
+
+
+def make_runtime(home: Path, marker: bool = True) -> Path:
+    """A real but empty venv standing in for the Kimodo runtime, with the
+    stub generate module installed where the real package would be."""
+    folder = home / "envs" / "kimodo"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(folder)],
+                   check=True, capture_output=True)
+    python = motion._python_in(folder)
+    purelib = subprocess.run([str(python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+    scripts = Path(purelib) / "kimodo" / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    (scripts.parent / "__init__.py").write_text("", encoding="utf-8")
+    (scripts / "__init__.py").write_text("", encoding="utf-8")
+    (scripts / "generate.py").write_text(STUB_GENERATE, encoding="utf-8")
+    if marker:
+        (folder / motion.MARKER).write_text(
+            json.dumps({"torch": "stub", "cuda": True, "gpu": "stub GPU", "installed": "stub"}), encoding="utf-8")
+    return folder
+
+
+class Env(unittest.TestCase):
+    KEYS = ("ASSETFORGE_MOTION_HOME", "ASSETFORGE_AUDIO_HOME", "ASSETFORGE_KIMODO_HOME", "KIMODO_HOME",
+            "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_HOME", "HOME", "USERPROFILE")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.home = self.root / "motion home"
+        self.fake_user = self.root / "user"
+        self.fake_user.mkdir()
+        self._old = {k: os.environ.get(k) for k in self.KEYS}
+        os.environ["ASSETFORGE_MOTION_HOME"] = str(self.home)
+        os.environ["ASSETFORGE_AUDIO_HOME"] = str(self.root / "audio home")
+        os.environ["HF_HOME"] = str(self.root / "hf")
+        os.environ["HOME"] = str(self.fake_user)
+        os.environ["USERPROFILE"] = str(self.fake_user)
+        for key in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "ASSETFORGE_KIMODO_HOME", "KIMODO_HOME"):
+            os.environ.pop(key, None)
+
+    def tearDown(self):
+        for key, value in self._old.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self.tmp.cleanup()
+
+    def grant_cache_access(self):
+        cache = self.home / "hf" / "hub" / motion.LLAMA_CACHE
+        cache.mkdir(parents=True)
+        return cache
+
+    def cli_env(self):
+        return {"ASSETFORGE_MOTION_HOME": str(self.home), "ASSETFORGE_AUDIO_HOME": str(self.root / "audio home"),
+                "HF_HOME": str(self.root / "hf"), "HOME": str(self.fake_user), "USERPROFILE": str(self.fake_user)}
+
+
+class RuntimeState(Env):
+    def test_missing_runtime_says_what_to_run(self):
+        state = motion.runtime_state()
+        self.assertFalse(state["available"])
+        self.assertIn("assetforge motion-setup kimodo", state["reason"])
+
+    def test_ready_runtime_without_hf_access_names_the_gate(self):
+        make_runtime(self.home)
+        state = motion.runtime_state()
+        self.assertFalse(state["available"])
+        self.assertIn("HF_TOKEN", state["reason"])
+        self.assertIn(motion.LLAMA_REPO, state["reason"])
+        self.assertFalse(state["details"]["hf_access"])
+
+    def test_ready_runtime_with_token_is_available(self):
+        make_runtime(self.home)
+        os.environ["HF_TOKEN"] = "test-token"
+        item = providers.get("kimodo")
+        self.assertTrue(item["available"])
+        self.assertIn("1.0.0", item["version"])
+        self.assertTrue(item["details"]["hf_access"])
+
+    def test_ready_runtime_with_cached_llama_is_available(self):
+        make_runtime(self.home)
+        self.grant_cache_access()
+        self.assertTrue(motion.runtime_state()["available"])
+
+    def test_runtime_without_marker_is_not_available(self):
+        make_runtime(self.home, marker=False)
+        state = motion.runtime_state()
+        self.assertFalse(state["available"])
+        self.assertIn("smoke test", state["reason"])
+
+
+class Generate(Env):
+    def test_no_access_refuses_before_launching(self):
+        make_runtime(self.home)
+        out = self.root / "work"
+        with self.assertRaisesRegex(motion.MotionError, "HF_TOKEN"):
+            motion.generate("a person walks", out_dir=out)
+        self.assertFalse((out / "motion.call.json").exists())
+
+    def test_argv_and_environment_reach_kimodo(self):
+        make_runtime(self.home)
+        self.grant_cache_access()
+        out = self.root / "work"
+        result = motion.generate("a person walks forward and sits", duration="2.5", samples=2, seed=7,
+                                 out_dir=out, timeout=120)
+        names = sorted(p.name for p in result["files"])
+        self.assertEqual(names, ["motion_00.bvh", "motion_00.npz", "motion_01.bvh", "motion_01.npz"])
+        call = json.loads((out / "motion.call.json").read_text(encoding="utf-8"))
+        self.assertEqual(call["prompt"], "a person walks forward and sits")
+        self.assertEqual(call["model"], "Kimodo-SOMA-RP-v1.2")
+        self.assertEqual(call["duration"], "2.5")
+        self.assertEqual(call["num_samples"], 2)
+        self.assertEqual(call["seed"], 7)
+        self.assertTrue(call["bvh"])
+        self.assertEqual(call["TEXT_ENCODER_DEVICE"], "cpu")
+        self.assertEqual(Path(call["HF_HOME"]), self.home / "hf")
+
+    def test_check_args_rejects_what_the_recipe_must_not_run(self):
+        with self.assertRaisesRegex(motion.MotionError, "prompt"):
+            motion.check_args("  ", "5.0", 1, motion.DEFAULT_MODEL, "cpu")
+        with self.assertRaisesRegex(motion.MotionError, "duration"):
+            motion.check_args("walks", "soon", 1, motion.DEFAULT_MODEL, "cpu")
+        with self.assertRaisesRegex(motion.MotionError, "SMPL-X"):
+            motion.check_args("walks", "5.0", 1, "Kimodo-SMPL-X-RP-v1.2", "cpu")
+        with self.assertRaisesRegex(motion.MotionError, "samples"):
+            motion.check_args("walks", "5.0", 99, motion.DEFAULT_MODEL, "cpu")
+
+
+class Recipe(Env):
+    def setUp(self):
+        super().setUp()
+        make_runtime(self.home)
+        self.grant_cache_access()
+        self.project = self.root / "project"
+        result = run_cli(["init", str(self.project), "--name", "T"], self.root, self.cli_env())
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def run_recipe(self, *args):
+        result = run_cli(["run", *args, "--json"], self.project, self.cli_env())
+        payload = json.loads(result.stdout) if result.stdout.strip().startswith("{") else {}
+        return result, payload
+
+    def test_motion_becomes_recorded_npz_and_bvh(self):
+        result, payload = self.run_recipe("motion-generate", "--set", "prompt=a person waves",
+                                          "--set", "duration=2.5", "--set", "seed=7")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        asset_id = payload["asset"]["id"] if isinstance(payload.get("asset"), dict) else payload["asset"]
+        folder = next((self.project / "assets").glob(f"{asset_id}*"))
+        manifest = json.loads((folder / "asset.json").read_text(encoding="utf-8"))
+        roles = {a["role"] for a in manifest["artifacts"]}
+        self.assertIn("motion-npz", roles)
+        self.assertIn("motion-bvh", roles)
+        for artifact in manifest["artifacts"]:
+            if artifact["role"].startswith("motion-"):
+                self.assertTrue((self.project / artifact["path"]).is_file(), artifact["path"])
+        checks = manifest["validation"]
+        self.assertTrue(any(c["id"] == "MOTION-001" and c["status"] == "PASS" for c in checks))
+
+    def test_motion_needs_a_prompt(self):
+        result, _ = self.run_recipe("motion-generate")
+        self.assertEqual(result.returncode, 6)
+        self.assertIn("prompt", result.stderr + result.stdout)
+
+
+class Cli(Env):
+    def test_setup_list_reports_without_installing(self):
+        result = run_cli(["motion-setup", "--list", "--json"], self.root, self.cli_env())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual([item["id"] for item in data["runtimes"]], ["kimodo"])
+        self.assertFalse(data["runtimes"][0]["available"])
+        self.assertEqual(Path(data["home"]), self.home)
+        self.assertFalse((self.home / "envs").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

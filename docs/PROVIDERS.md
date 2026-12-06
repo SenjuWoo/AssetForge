@@ -208,6 +208,17 @@ npx playwright install chromium
   - huggingface_hub's first-download symlink race on Windows is settled before any download.
   - Kokoro's spaCy model ships in the runtime, so it never installs itself into another Python.
 
+## Kimodo motion runtime (`kimodo`)
+
+- Kind: isolated Python environment that AssetForge builds and owns, like the audio runtimes. Kimodo's code and weights stay with NVIDIA; nothing is vendored.
+- Install: `assetforge motion-setup kimodo`. It needs [uv](https://docs.astral.sh/uv/), creates the runtime with a pinned Python 3.12 (uv downloads that interpreter if the machine allows managed downloads; the create step opts in for this runtime only), installs PyTorch 2.9.1 (CUDA 12.8 when `nvidia-smi` works, CPU otherwise, or `--device`), then Kimodo from the pinned git commit `e1c219c` (Kimodo is not on PyPI), and smoke-tests `kimodo_gen --help` plus a torch import. Running it again only changes what differs. No model weights download at setup time.
+- Location: `~/.assetforge/motion` or `ASSETFORGE_MOTION_HOME`, holding `envs/kimodo` and the model cache `hf/`. `ASSETFORGE_KIMODO_HOME` (or `KIMODO_HOME`) instead selects a venv you built yourself; it is used as found, with no smoke-marker requirement.
+- Detect: two separate facts. The runtime is available only when its interpreter exists and its smoke-test marker was written; generation additionally needs Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` text encoder — an `HF_TOKEN`/`HUGGING_FACE_HUB_TOKEN`, an `hf auth login` token file, or the model already in a cache. `doctor` reports the runtime missing, unproven, or this gate missing, each naming its fix; the token value is never read into a report.
+- Models (licence): Kimodo-SOMA-RP-v1.2 (default) and Kimodo-SOMA-SEED-v1.1 — NVIDIA Open Model License, ready for commercial use. The SMPL-X variant (NVIDIA R&D Model License, gated MPI body-model download) and the G1 robot variant are deliberately not offered. Code: Apache-2.0 (Kimodo, SOMA-X).
+- How it runs: `motion-generate` runs `<runtime python> -m kimodo.scripts.generate <prompt> --model ... --duration ... --num_samples ... --output <stem> --bvh` under the same one-GPU lock as the audio workers, with `HF_HOME` pointed at the motion cache and `TEXT_ENCODER_DEVICE` from the recipe (`cpu` by default: under 3 GB VRAM instead of ~17 GB). Outputs land in the asset's `work/motion/` folder as NPZ (posed joints, rotations, foot contacts) and BVH on the SOMA 77-joint skeleton; retarget the BVH onto your armature in Blender (blender-skills `blender-animation`) before engine use.
+- First generation downloads the Kimodo weights and the 8B text encoder into `hf/` (tens of GB across both), so the first run is a download, not a generation.
+- Tested on 2026-12-06 on Windows 11: `motion-setup kimodo` exit 0 — managed Python 3.12, torch 2.9.1+cu128, CUDA true on an RTX 4080 SUPER, runtime 4.9 GB on disk, `kimodo_gen --help` smoke passed. A real generation was not run on that machine (no Hugging Face access to the gated text encoder); instead the recipe's refusal was verified end to end: `motion-generate` exits 4 naming the missing access and its fix, and `doctor` shows the same as a `kimodo` WARNING. Recipe-level behaviour (argv, environment, NPZ/BVH recording, `MOTION-001`) is proven by `tests/test_motion.py` against a stub runtime.
+
 ## Godot
 
 - Kind: external application, headless.
