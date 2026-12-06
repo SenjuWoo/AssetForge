@@ -29,6 +29,10 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
 - **Node tools are pinned.** `node-tools/package-lock.json` holds exact versions with integrity
   hashes; `Install.ps1 -WithNodeTools` runs `npm ci`. A pin moves by regenerating that lock and
   running the suite, not because a newer tag exists.
+- **Live-editor MCPs are detected, never called.** `blender-mcp`, `blender-lab-mcp` and
+  `dcc-mcp-blender` are reported read-only (installed addon/extension manifests and server
+  venvs); no recipe launches or calls them, and their code-execution tools stay behind the
+  owning chat's own wiring. Detection proves files, never a live connection (0.12.4).
 - **Release notes are the changelog entry.** There is no separate hand-kept release-notes file.
 
 ## Earlier
