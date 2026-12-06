@@ -16,3 +16,5 @@ dist/
 
 /release/
 node_modules/
+/blender-skills/
+/teardown/
