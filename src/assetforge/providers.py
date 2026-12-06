@@ -812,6 +812,174 @@ def _detect_blender_mcp(ctx: _Context) -> list[dict]:
     }]
 
 
+# Blender Lab MCP (the official Blender Foundation Lab server) and DCC-MCP
+# Blender: two more optional live-editor MCP routes, detected read-only the
+# same way as blender-mcp above. Neither is launched or called by a recipe;
+# detection is files only (installed extension manifests, server venvs), so
+# `available` means "installed and wired", never "a Blender is connected
+# right now" — only a tool call into a running Blender proves that.
+BLENDER_LAB_MCP_ADDON_RELEASE = "1.0.3"
+DCC_MCP_BLENDER_RELEASE = "0.2.30"
+_EXTENSION_ID_RE = re.compile(r'^id\s*=\s*"([^"]+)"', re.M)
+_EXTENSION_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.M)
+
+
+def _extension_manifest(subdir: str, ext_id: str):
+    """(path, version) of an installed Blender extension, or (None, None).
+
+    Parsed read-only from its blender_manifest.toml; nothing is imported.
+    """
+    for folder in _blender_mcp_addon_dirs():
+        manifest = folder / subdir / "blender_manifest.toml"
+        if not manifest.is_file():
+            continue
+        try:
+            text = manifest.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        id_match = _EXTENSION_ID_RE.search(text)
+        if id_match and id_match.group(1) == ext_id:
+            version_match = _EXTENSION_VERSION_RE.search(text)
+            return manifest, version_match.group(1) if version_match else None
+    return None, None
+
+
+def _repo_tools_dir() -> Path:
+    return Path(__file__).resolve().parents[2] / ".tools"
+
+
+def _blender_lab_server_exe():
+    """The Lab MCP server executable, or None.
+
+    BLENDER_LAB_MCP_SERVER wins as a decision (a wrong path is unavailable,
+    never bypassed). Otherwise the checkout venv under .tools. Deliberately
+    no PATH lookup: mcp-for-blender's uv tool also installs a `blender-mcp`
+    command, and reporting that as the Lab server would be wrong.
+    """
+    env = os.environ.get("BLENDER_LAB_MCP_SERVER")
+    if env:
+        candidate = Path(env).expanduser()
+        return candidate if candidate.is_file() else None
+    venv = _repo_tools_dir() / "blender-lab-mcp" / "venv"
+    for candidate in (venv / "Scripts" / "blender-mcp.exe", venv / "bin" / "blender-mcp"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _detect_blender_lab_mcp(ctx: _Context) -> list[dict]:
+    addon_path, addon_version = _extension_manifest("mcp", "mcp")
+    server = _blender_lab_server_exe()
+    mcpb_name = f"blender-{BLENDER_LAB_MCP_ADDON_RELEASE}.mcpb"
+    mcpb = _repo_tools_dir() / "blender-lab-mcp" / mcpb_name
+    reasons = []
+    if addon_path is None:
+        reasons.append(
+            f"the Blender Lab MCP addon is not installed; download mcp-{BLENDER_LAB_MCP_ADDON_RELEASE}.zip "
+            "from https://www.blender.org/lab/mcp-server/ (a copy is kept under .tools/blender-lab-mcp on the "
+            "install machine), then Preferences > Extensions > Install from Disk and enable MCP")
+    if server is None:
+        reasons.append(
+            "the Lab MCP server executable was not found; create its venv per docs/PROVIDERS.md "
+            "or set BLENDER_LAB_MCP_SERVER to its blender-mcp executable")
+    return [{
+        "id": "blender-lab-mcp",
+        "title": "Blender Lab MCP (official Blender Foundation Lab server, live editor + docs search)",
+        "kind": "mcp-stdio",
+        "available": addon_path is not None and server is not None,
+        "version": addon_version,
+        "path": str(server) if server else None,
+        "reason": "; ".join(reasons),
+        "capabilities": ["blender.lab_mcp.live_scene", "blender.lab_mcp.docs_search"],
+        "details": {
+            "command": [str(server)] if server else None,
+            "env": {"BLENDER_MCP_PORT": "9876"},
+            "license": "GPL-3.0-or-later",
+            "upstream": "https://www.blender.org/lab/mcp-server/",
+            "source": "https://projects.blender.org/lab/blender_mcp",
+            "addon_path": str(addon_path) if addon_path else None,
+            "addon_version": addon_version,
+            "mcpb_bundle": str(mcpb) if mcpb.is_file() else None,
+        },
+        "use": "optional official live-Blender MCP for an agent chat: code execution and scene summaries in a "
+               "running Blender, plus full-text search over the bundled Blender Python API reference and user "
+               "manual (search_api_docs / search_manual_docs) — the documentation grounding no other Blender "
+               "MCP ships. The addon socket defaults to localhost:9876, the same port as blender-mcp, so only "
+               "one of the two addons can serve at a time (or set the Lab addon port and BLENDER_MCP_PORT to "
+               "match). AssetForge never calls it; recipes stay headless.",
+    }]
+
+
+def _dcc_mcp_headless():
+    """(venv root, bootstrap path, version) for the headless route, or Nones.
+
+    DCC_MCP_BLENDER_VENV wins as a decision. The bootstrap runs inside
+    Blender's own interpreter (--background --python .../blender_bootstrap.py)
+    with the venv's site-packages on PYTHONPATH.
+    """
+    env = os.environ.get("DCC_MCP_BLENDER_VENV")
+    roots = [Path(env).expanduser()] if env else [_repo_tools_dir() / "dcc-mcp-venv"]
+    for root in roots:
+        sites = [root / "Lib" / "site-packages"]
+        lib = root / "lib"
+        if lib.is_dir():
+            sites.extend(sorted(p for p in lib.glob("python*/site-packages") if p.is_dir()))
+        for site in sites:
+            bootstrap = site / "dcc_mcp_blender" / "blender_bootstrap.py"
+            if not bootstrap.is_file():
+                continue
+            version = None
+            try:
+                text = (site / "dcc_mcp_blender" / "__version__.py").read_text(
+                    encoding="utf-8", errors="ignore")
+                match = re.search(r'__version__\s*=\s*"([^"]+)"', text)
+                version = match.group(1) if match else None
+            except OSError:
+                pass
+            return root, bootstrap, version
+    return None, None, None
+
+
+def _detect_dcc_mcp_blender(ctx: _Context) -> list[dict]:
+    addon_path, addon_version = _extension_manifest("dcc_mcp_blender", "dcc_mcp_blender")
+    venv, bootstrap, venv_version = _dcc_mcp_headless()
+    available = addon_path is not None or bootstrap is not None
+    reason = ""
+    if not available:
+        reason = (
+            f"DCC-MCP Blender is not installed; download "
+            f"dcc_mcp_blender_addon_win64_v{DCC_MCP_BLENDER_RELEASE}.zip from the GitHub release "
+            "(a copy is kept under .tools/dcc-mcp-blender on the install machine), then Preferences > "
+            "Extensions > Install from Disk and enable DCC MCP Blender — or create the headless venv "
+            "per docs/PROVIDERS.md and set DCC_MCP_BLENDER_VENV")
+    return [{
+        "id": "dcc-mcp-blender",
+        "title": "DCC-MCP Blender (typed tools + bundled skills, live editor)",
+        "kind": "mcp-http",
+        "available": available,
+        "version": addon_version or venv_version,
+        "path": str(addon_path) if addon_path else (str(bootstrap) if bootstrap else None),
+        "reason": reason,
+        "capabilities": ["blender.dcc_mcp.typed_tools"],
+        "details": {
+            "gateway_url": "http://127.0.0.1:9765/mcp",
+            "health_url": "http://127.0.0.1:9765/health",
+            "license": "MIT (source); the assembled extension archive is GPL-3.0-or-later with the MIT notice retained",
+            "upstream": "https://github.com/dcc-mcp/dcc-mcp-blender",
+            "extension_path": str(addon_path) if addon_path else None,
+            "extension_version": addon_version,
+            "headless_venv": str(venv) if venv else None,
+            "headless_bootstrap": str(bootstrap) if bootstrap else None,
+            "headless_version": venv_version,
+        },
+        "use": "optional typed-tools live-Blender MCP for an agent chat: 51 bundled Blender skills behind "
+               "progressive loading (32 meta tools first; through the gateway the surface is search / "
+               "describe / load_skill / call with <dcc>.<instance>.<tool> slugs). Opening Blender starts "
+               "the extension server and gateway on 127.0.0.1:9765; headless, run the bootstrap in details "
+               "inside Blender --background. AssetForge never calls it; recipes stay headless.",
+    }]
+
+
 def _detect_comfy(ctx: _Context) -> list[dict]:
     project, home, local = ctx.project, ctx.home, ctx.local
     # comfy-kit was renamed comfy-forge (its 0.6.0). The old variable and
@@ -1059,6 +1227,8 @@ DETECTORS = (
     (("blender",), _detect_blender),
     (("blender-skills",), _detect_blender_skills),
     (("blender-mcp",), _detect_blender_mcp),
+    (("blender-lab-mcp",), _detect_blender_lab_mcp),
+    (("dcc-mcp-blender",), _detect_dcc_mcp_blender),
     (("comfy-forge",), _detect_comfy),
     (("img2threejs",), _detect_img2threejs),
     (("godot",), _detect_godot),
@@ -1165,7 +1335,7 @@ def _teardown(project, home: Path, node: str | None) -> dict:
     }
 
 
-ALIASES = {"comfy-kit": "comfy-forge", "blender_mcp": "blender-mcp", "mcp-for-blender": "blender-mcp"}
+ALIASES = {"comfy-kit": "comfy-forge", "blender_mcp": "blender-mcp", "mcp-for-blender": "blender-mcp", "blender-lab": "blender-lab-mcp", "dcc-mcp": "dcc-mcp-blender"}
 
 
 def _detector_index(provider_id: str) -> int | None:

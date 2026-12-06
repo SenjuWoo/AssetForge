@@ -22,7 +22,7 @@ AssetForge is built around one priority: a genuine reference-image → 3D → en
 
 - Add controlled processing for imported `.blend` scenes (the QA-only recipe is available now).
 - Expand skill routing into repeatable recipes for rigging, animation and baking after the first pipeline is stable.
-- Keep Blender MCP optional and pinned (`mcp-for-blender` 2.5.0, synced with the bundle catalog); AssetForge detects uvx and the installed addon's protocol, and the verified path stays headless.
+- Keep Blender MCP optional and pinned (`mcp-for-blender` 2.5.0, synced with the bundle catalog); AssetForge detects uvx and the installed addon's protocol, and the verified path stays headless. The official Blender Lab MCP (1.0.3) and DCC-MCP Blender (0.2.30) are detected the same way since 0.12.4 — installed, wired into agent chats, never called by a recipe.
 
 ## Priority 3 — texture and material depth
 

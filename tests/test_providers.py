@@ -217,6 +217,131 @@ class ProviderTests(unittest.TestCase):
             self.assertIn("uvx was not found", missing_uvx["reason"])
             self.assertIsNone(missing_uvx["version"])
 
+    def _save_env(self, *names):
+        return {name: os.environ.get(name) for name in names}
+
+    def _restore_env(self, saved):
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+    def _stub_extensions(self, tmp, lab=True, dcc=True):
+        folder = Path(tmp) / "extensions" / "user_default"
+        folder.mkdir(parents=True, exist_ok=True)
+        if lab:
+            pkg = folder / "mcp"
+            pkg.mkdir()
+            (pkg / "blender_manifest.toml").write_text(
+                'schema_version = "1.0.0"\nid = "mcp"\nversion = "1.0.3"\nname = "MCP"\n',
+                encoding="utf-8")
+        if dcc:
+            pkg = folder / "dcc_mcp_blender"
+            pkg.mkdir()
+            (pkg / "blender_manifest.toml").write_text(
+                'schema_version = "1.0.0"\nid = "dcc_mcp_blender"\nversion = "0.2.30"\nname = "DCC MCP Blender"\n',
+                encoding="utf-8")
+        saved_dirs = providers._blender_mcp_addon_dirs
+        providers._blender_mcp_addon_dirs = lambda: [folder]
+        return folder, saved_dirs
+
+    def test_blender_lab_mcp_available_with_addon_and_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_dirs = self._stub_extensions(tmp)
+            saved_env = self._save_env("BLENDER_LAB_MCP_SERVER")
+            server = Path(tmp) / "blender-mcp.exe"
+            server.write_text("stub", encoding="utf-8")
+            os.environ["BLENDER_LAB_MCP_SERVER"] = str(server)
+            try:
+                item = providers.get("blender-lab-mcp")
+                alias = providers.get("blender-lab")
+            finally:
+                providers._blender_mcp_addon_dirs = saved_dirs
+                self._restore_env(saved_env)
+            self.assertTrue(item["available"])
+            self.assertEqual(item["version"], "1.0.3")
+            self.assertEqual(item["details"]["command"], [str(server)])
+            self.assertEqual(item["details"]["addon_version"], "1.0.3")
+            self.assertEqual(alias["id"], "blender-lab-mcp")
+
+    def test_blender_lab_mcp_missing_server_or_addon_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_dirs = self._stub_extensions(tmp)
+            saved_env = self._save_env("BLENDER_LAB_MCP_SERVER")
+            os.environ["BLENDER_LAB_MCP_SERVER"] = str(Path(tmp) / "nope.exe")
+            try:
+                missing_server = providers.get("blender-lab-mcp")
+            finally:
+                providers._blender_mcp_addon_dirs = saved_dirs
+                self._restore_env(saved_env)
+            self.assertFalse(missing_server["available"])
+            self.assertIn("BLENDER_LAB_MCP_SERVER", missing_server["reason"])
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_dirs = self._stub_extensions(tmp, lab=False, dcc=False)
+            saved_env = self._save_env("BLENDER_LAB_MCP_SERVER")
+            server = Path(tmp) / "blender-mcp.exe"
+            server.write_text("stub", encoding="utf-8")
+            os.environ["BLENDER_LAB_MCP_SERVER"] = str(server)
+            try:
+                missing_addon = providers.get("blender-lab-mcp")
+            finally:
+                providers._blender_mcp_addon_dirs = saved_dirs
+                self._restore_env(saved_env)
+            self.assertFalse(missing_addon["available"])
+            self.assertIn("Install from Disk", missing_addon["reason"])
+
+    def test_dcc_mcp_blender_available_via_extension(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_dirs = self._stub_extensions(tmp, lab=False)
+            saved_env = self._save_env("DCC_MCP_BLENDER_VENV")
+            os.environ["DCC_MCP_BLENDER_VENV"] = str(Path(tmp) / "nope-venv")
+            try:
+                item = providers.get("dcc-mcp-blender")
+                alias = providers.get("dcc-mcp")
+            finally:
+                providers._blender_mcp_addon_dirs = saved_dirs
+                self._restore_env(saved_env)
+            self.assertTrue(item["available"])
+            self.assertEqual(item["version"], "0.2.30")
+            self.assertEqual(item["details"]["extension_version"], "0.2.30")
+            self.assertTrue(item["details"]["gateway_url"].endswith(":9765/mcp"))
+            self.assertIsNone(item["details"]["headless_bootstrap"])
+            self.assertEqual(alias["id"], "dcc-mcp-blender")
+
+    def test_dcc_mcp_blender_available_via_headless_venv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_dirs = self._stub_extensions(tmp, lab=False, dcc=False)
+            saved_env = self._save_env("DCC_MCP_BLENDER_VENV")
+            venv = Path(tmp) / "venv"
+            pkg = venv / "Lib" / "site-packages" / "dcc_mcp_blender"
+            pkg.mkdir(parents=True)
+            (pkg / "blender_bootstrap.py").write_text("# stub\n", encoding="utf-8")
+            (pkg / "__version__.py").write_text('__version__ = "0.2.30"\n', encoding="utf-8")
+            os.environ["DCC_MCP_BLENDER_VENV"] = str(venv)
+            try:
+                item = providers.get("dcc-mcp-blender")
+            finally:
+                providers._blender_mcp_addon_dirs = saved_dirs
+                self._restore_env(saved_env)
+            self.assertTrue(item["available"])
+            self.assertEqual(item["version"], "0.2.30")
+            self.assertEqual(item["details"]["headless_version"], "0.2.30")
+            self.assertTrue(item["details"]["headless_bootstrap"].endswith("blender_bootstrap.py"))
+
+    def test_dcc_mcp_blender_missing_everything_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _folder, saved_dirs = self._stub_extensions(tmp, lab=False, dcc=False)
+            saved_env = self._save_env("DCC_MCP_BLENDER_VENV")
+            os.environ["DCC_MCP_BLENDER_VENV"] = str(Path(tmp) / "nope-venv")
+            try:
+                item = providers.get("dcc-mcp-blender")
+            finally:
+                providers._blender_mcp_addon_dirs = saved_dirs
+                self._restore_env(saved_env)
+            self.assertFalse(item["available"])
+            self.assertIn("Install from Disk", item["reason"])
+
     def test_blender_mcp_addons_dir_env_wins_and_non_addon_files_are_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "addons"

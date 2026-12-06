@@ -173,5 +173,29 @@ Same day, after the sweep: every existing pin was compared with upstream again.
 | [img2threejs](https://github.com/img2threejs/img2threejs) | v2.0.1 `0c0c49b` | same | clone is level with upstream main (0 commits behind) | **Up to date.** |
 | [teardown](https://github.com/elvarofficial/teardown) | `a91262a` | same | clone is level with upstream (0 commits behind) | **Up to date.** |
 
+## 2026-12-06 sweep: more AI help for Blender
+
+Prompt: check for recent AI tools that help an agent work in Blender; test, validate, and integrate what is good; install what is adopted so fresh chats can use it.
+
+| Candidate | Licence / state | Evidence | Decision |
+| --- | --- | --- | --- |
+| [Blender Lab MCP](https://www.blender.org/lab/mcp-server/) (official) | GPL-3.0-or-later; addon 1.0.3 (2026-09-11), ~892k addon downloads | Upstream unit tests on this machine: server/metadata 41 OK, tool listing OK, RST search 53 OK; the strict doctree-walk test dies in its process pool under Python 3.14 here. Live on Blender 5.3.0 via the official MCP SDK client: 26 tools / 22,076 compact schema bytes, `execute_blender_code` and `get_objects_summary` returned live scene data, `search_api_docs` returned the real `primitive_cube_add` signature. Installed into the real Blender profile, enabled, and re-proven; docs search also proven through the toolbox parked entry in a fresh chat. | **Integrated as the detected provider `blender-lab-mcp` (0.12.4).** The bundled API/manual search is unique among Blender MCPs. Its addon shares socket 9876 with `blender-mcp` (one at a time). |
+| [dcc-mcp-blender](https://github.com/dcc-mcp/dcc-mcp-blender) | MIT source (extension archive GPL-3.0-or-later); 0.2.30 (2026-11-20), 75 stars, very active | Upstream unit suite 2,634 passed / 9 skipped. Wheel and win64 zip SHA-256 equal the GitHub release digests; `dcc-mcp-core`/`dcc-mcp-server` PyPI digests rechecked. Live on Blender 5.3.0 by both routes: headless bootstrap (51 skills discovered, typed `list_addons` returned real addons) and GUI extension through the 9765 gateway (`search` → slug → `call` → success). | **Integrated as the detected provider `dcc-mcp-blender` (0.12.4).** Typed tools with progressive loading keep the initial surface at 32 meta tools / 26,794 bytes. |
+| [blender-mcp-ultra](https://github.com/carlosh7/blender-mcp) | Repo licence MIT, but its addon manifest declares GPL-3.0-or-later; single author; CI frozen by the owner (2026-11-19); tested on Blender 5.2 | Clone-only unit subset: 12 passed / 6 skipped. Binds the same localhost socket 9876 as both integrated addons; its 248-tool surface duplicates `execute_blender_code` plus blender-skills. | **Rejected (`reject-install` in the machine's SAFE-TOOLS record).** Socket collision, licence mismatch, one-person maintenance with CI off; never installed into Blender. |
+| [PatrykIti/blender-ai-mcp](https://github.com/PatrykIti/blender-ai-mcp) | Apache-2.0 | Self-described discontinued; last push 2026-10-12. | **Rejected.** Dead upstream. |
+| [victordibia/blenderlm](https://github.com/victordibia/blenderlm) | MIT | Last push 2025-06-05; 16 stars; an OpenAI-key agent framework. | **Rejected.** Stale, keyed, and duplicates the MCP path. |
+| [saofund/LLM-Blender-Agent](https://github.com/saofund/LLM-Blender-Agent) | Apache-2.0 | Last push 2025-03-27; a wrapper over the old BlenderMCP plugin. | **Rejected.** Stale. |
+| snake393/blender-ai-copilot | MIT | 0 stars; its README download link is still a placeholder (`puthereusername/puthererepository`). | **Rejected.** No trustworthy distribution. |
+| [FreedomIntelligence/BlenderLore](https://github.com/FreedomIntelligence/BlenderLore) | Apache-2.0 | A dataset and tutorial-reconstruction pipeline (~22K instances), 104 stars. | **Rejected for integration.** A knowledge corpus, not a Blender control tool; blender-skills already covers agent guidance with a tested headless runner. Reference only. |
+| scenario-labs/skills (Scenario MCP) | Paid API service | Needs an account and credits. | **Rejected.** The pack default is free, local and keyless (the same reason the cloud profile was withdrawn). |
+| [Bingeljell/image-to-3dlab](https://github.com/Bingeljell/image-to-3dlab) (AssetFurnace) | Apache-2.0; 1,375 stars; very active | Prompt/picture → textured, rigged, animated character locally (Pixal3D, TRELLIS.2, Hunyuan3D, SF3D). TRELLIS.2 wants a ≥24 GB-class GPU; this machine has 16 GB. | **Not integrated here.** It is an image-to-3D pipeline — comfy-forge territory, which already owns `comfy-3d` — not a Blender-control tool. Recorded as the next candidate for a comfy-forge session; no models were downloaded in this sweep. |
+| TRELLIS.2 (self-hosted) | MIT | Upstream requires a compatible NVIDIA GPU with at least 24 GB memory. | **Rejected on this machine** (16 GB). `comfy-3d` remains the local image-to-3D route. |
+
+Same-day recheck of the existing Blender pins: `mcp-for-blender` is still at 2.5.0 on PyPI (no pin move), and the blender-skills clone is level with upstream HEAD (`9e2c3aa`).
+
+### Net effect on AssetForge
+
+Two providers added, both detected-not-called like `blender-mcp`: `blender-lab-mcp` and `dcc-mcp-blender` (19 providers total), with tests, docs in `docs/PROVIDERS.md`, and this record. On the install machine both are installed (Blender extensions enabled in the real profile, server venvs under `.tools/`, Hermes `code` profile registrations, toolbox parked entries), so a fresh agent chat can use them today; a bundle catalog entry for both was filed to the bundle owner instead of editing bundle files from here. No recipe changed.
+
 
 

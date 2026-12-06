@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.12.4 — 2026-12-06
+
+Two more AI-live-Blender routes are installed, detected, and wired for fresh chats — and eight lookalikes were tested and turned away with reasons. No recipe changed.
+
+### Added
+
+- Provider `blender-lab-mcp`: the official Blender Foundation Lab MCP server (addon 1.0.3, GPL-3.0-or-later). Detected read-only from the installed extension manifest plus the server executable (`BLENDER_LAB_MCP_SERVER`, else `.tools/blender-lab-mcp/venv`; deliberately no `PATH` lookup, because mcp-for-blender also installs a `blender-mcp` command). Its distinction is documentation grounding: `search_api_docs` / `search_manual_docs` search the Blender Python API reference and manual bundled with the server. Measured on Blender 5.3.0: 26 tools, 22,076 compact schema bytes; live `execute_blender_code`, scene summary and docs-search calls returned real data. The addon shares localhost socket 9876 with `blender-mcp`, so only one of the two addons serves at a time (or move the Lab addon's port and set `BLENDER_MCP_PORT`).
+- Provider `dcc-mcp-blender`: DCC-MCP Blender 0.2.30 (MIT source), typed Blender tools plus 51 bundled skills behind progressive loading. Detected from the extension manifest or the headless venv (`DCC_MCP_BLENDER_VENV`, else `.tools/dcc-mcp-venv`). Through its gateway at `127.0.0.1:9765/mcp` the surface is four tools (`search`, `describe`, `load_skill`, `call`) with `<dcc>.<instance>.<tool>` slugs; upstream's unit suite passed 2,634 tests here, and both the headless bootstrap and the GUI extension routes returned real scene data on Blender 5.3.0.
+- On the install machine both are ready for a fresh chat: extensions enabled in the real Blender profile, server/headless venvs under `.tools/`, registrations in the Hermes `code` profile (`blender-lab`, `dcc-mcp-blender`), and toolbox parked entries. AssetForge still never launches or calls either server; detection proves files, and the docs state exactly what each live proof did and did not cover.
+
+### Docs
+
+- `docs/PROVIDERS.md`: install, wiring (Hermes, Codex, Claude Code, toolbox, MCPB), port and gateway protocol notes, measured evidence and evidence limits for both providers.
+- `docs/UPSTREAM-EVALUATIONS.md`: the 2026-12-06 Blender-AI sweep — Blender Lab MCP and dcc-mcp-blender integrated; blender-mcp-ultra rejected (socket collision with both integrated addons, licence mismatch between repo and addon manifest, single author with CI frozen), PatrykIti's discontinued server, the stale BlenderLM / LLM-Blender-Agent, a copilot addon whose download link is still a placeholder, BlenderLore (a dataset, not a control tool), the paid Scenario MCP, AssetFurnace (an image-to-3D pipeline for comfy-forge to judge, not a Blender-control tool), and TRELLIS.2 (needs ≥24 GB VRAM; this machine has 16 GB). Same-day recheck: `mcp-for-blender` is still latest at the pinned 2.5.0 and the blender-skills clone is level with upstream.
+- `docs/UABS-INTEGRATION.md`: the companion-registry verification commands now match the tool that exists (`--verify`, `--json`, `--print-doctor`); the `validate`/`status` spellings it carried were already gone.
+- `DECISIONS.md`, `ROADMAP.md`, `AGENTS.md`: live-editor MCPs join the detected-never-called rule; the two new environment variables are named where the others are.
+
 ## 0.12.3 — 2026-12-05
 
 Blender MCP vertex-edit guidance: the reported safe-mode write-back trap is measured, corrected, and written where an agent using the live editor will read it.
