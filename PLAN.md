@@ -1,5 +1,19 @@
 # Plan
 
+## Motion generation candidates (2026-12-06)
+
+Goal: record the Kimodo / MotionBricks / ProtoMotions evaluation (full evidence in
+`docs/UPSTREAM-EVALUATIONS.md`, 2026-12-06 section) and queue the one integration that belongs here.
+No provider or recipe is added by this docs change: Kimodo cannot be verified on this machine until
+the gated `meta-llama/Meta-Llama-3-8B-Instruct` text-encoder access exists.
+
+| ID | Task | Status | Depends on | Verify | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| M1 | `kimodo` provider detection (`KIMODO_EXE`/`KIMODO_HOME`, isolated runtime dir like the audio runtimes): reports install, torch, and HF Llama access as separate facts; missing access is a WARNING naming the fix | pending | HF access granted | cmd:python -m unittest discover -s tests -p "test_providers.py" | - |
+| M2 | `motion-setup kimodo`: build the isolated uv runtime (pinned Python + CUDA torch; base Kimodo only, never the demo/G1/SMPL-X extras) and prove `kimodo_gen --help` plus a CPU-text-encoder smoke | pending | M1 | cmd:assetforge doctor --json | - |
+| M3 | `motion-generate` recipe: prompt/duration/seed/samples -> BVH (SOMA 77) + NPZ asset record under the one GPU lock; `motion-retarget` via Blender + blender-skills `blender-animation` onto a target GLB armature, then the existing GLB-013 and `engine-check` evidence | pending | M2 | cmd:python -m unittest discover -s tests | - |
+| M4 | MotionBricks and ProtoMotions: rejected for AssetForge (runtime locomotion / RL training); revisit only as a sibling forge if in-engine runtime motion is ever wanted | complete | - | file:docs/UPSTREAM-EVALUATIONS.md | file:docs/UPSTREAM-EVALUATIONS.md 2026-12-06 section @ working tree |
+
 ## 0.12.1 - Blender MCP 2.5.0 sync (2026-12-05)
 
 Goal: AssetForge reports the bundle-pinned Blender MCP (`mcp-for-blender@2.5.0`) like every other
