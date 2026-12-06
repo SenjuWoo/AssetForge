@@ -3,6 +3,19 @@
 Policy choices that outlive one release. Newest first. Task-level decisions stay with their plan in
 `PLAN.md`.
 
+## 2026-12-06
+
+- **Text-to-motion belongs; runtime motion systems and RL training do not.** Kimodo (Apache-2.0 code;
+  Kimodo-SOMA weights under the NVIDIA Open Model License) is the planned `motion-generate` provider:
+  it fills the one generation gap left in Priority 4 (no recipe creates animation today), outputs
+  BVH/NPZ, and runs as an isolated optional runtime like the audio runtimes. It is gated on the user
+  holding Hugging Face access to the gated Llama-3-8B text encoder, which this machine does not have
+  yet, so the provider and recipe land only after that access exists and a real generation is verified.
+  The SMPL-X Kimodo variant (NVIDIA R&D license) is excluded. MotionBricks is a real-time
+  pose-to-pose runtime that belongs inside the consuming game, not an offline asset producer, and
+  ProtoMotions is RL policy training/sim-to-real, a downstream consumer of generated motion. Both are
+  rejected for AssetForge with reasons in `docs/UPSTREAM-EVALUATIONS.md` (2026-12-06 section).
+
 ## 2026-12-05
 
 - **Editorial video is not AssetForge's scope; asset-video stays.** `assetforge video` keeps the jobs whose output is a game/wallpaper *asset*: seamless loops, exact-length retimes, the timecode strip, and frames for atlases. Finishing a clip for people to watch — captions, reframing to platform shapes, loudness to a platform target, shorts extraction, HTML-to-MP4 motion graphics, downloading source footage — lives in the sibling **Video-Forge** (`Tools\Ai tools\Video-Forge`, local Git, not published). The two share providers (FFmpeg, the Whisper audio runtime) by detection, never by copying code or installs. Full candidate-by-candidate evidence: `docs/UPSTREAM-EVALUATIONS.md`, 2026-12-05 sweep.
