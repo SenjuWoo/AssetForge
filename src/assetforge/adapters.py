@@ -394,7 +394,7 @@ def comfy_generate_flags(root: Path) -> set[str]:
     return set(PS_PARAM.findall(text[start:end if end > start else None])) if start >= 0 else set()
 
 
-def _generate_options(root: Path, params: dict, init_image: Path | None) -> list[str]:
+def _generate_options(root: Path, params: dict, init_image: Path | None, mask_image: Path | None = None) -> list[str]:
     """Optional `generate` arguments, each checked against what the installed
     comfy-forge accepts before anything runs."""
     wanted: list[tuple[str, list[str]]] = []
@@ -414,6 +414,10 @@ def _generate_options(root: Path, params: dict, init_image: Path | None) -> list
             wanted.append(("Creativity", [f"{value:g}"]))
     elif creativity:
         raise AdapterError("creativity applies to image to image; pass --input init=<picture> with it")
+    if mask_image is not None:
+        if init_image is None:
+            raise AdapterError("a mask applies to image to image; pass --input init=<picture> with it")
+        wanted.append(("Mask", [str(mask_image)]))
     lora = str(params.get("lora") or "").strip()
     if lora:
         wanted.append(("Lora", [lora]))
@@ -440,7 +444,7 @@ def _generate_options(root: Path, params: dict, init_image: Path | None) -> list
 
 
 def comfykit_generate(root: Path, params: dict, out_dir: Path, timeout: float = 900, port: int = 0,
-                      init_image: Path | None = None) -> dict:
+                      init_image: Path | None = None, mask_image: Path | None = None) -> dict:
     """Run comfy-forge's `image-stack.ps1 generate`. `port` names a SwarmUI
     other than the one in its settings (one AssetForge started for the job);
     `init_image` makes it image to image."""
@@ -500,7 +504,7 @@ def comfykit_generate(root: Path, params: dict, out_dir: Path, timeout: float = 
         command.extend(["-Cfg", f"{value:g}"])
     if port:
         command.extend(["-Port", str(int(port))])
-    options = _generate_options(root, params, init_image)
+    options = _generate_options(root, params, init_image, mask_image)
     command.extend(options)
     result = run(command, timeout=timeout, cwd=root)
     result["command"] = command

@@ -896,11 +896,24 @@ def _comfykit_edit(ctx: Context) -> dict:
     if int(params.get("seed", -1)) < 0:
         params["seed"] = secrets.randbelow(2 ** 31 - 1)
         ctx.params["seed"] = params["seed"]
+    mask_path = ctx.copied.get("mask")
+    mask_report = mask_path.name if mask_path is not None else None
+    mask_region = str(params.get("mask_region") or "").strip().lower()
+    if mask_path is None and mask_region:
+        try:
+            lattice.validate_params({"region": mask_region}, three_dimensional=False)
+        except lattice.LatticeError as exc:
+            raise RunFailed(str(exc)) from exc
+        mask_path = ctx.asset.path("work", f"{_base(source)}-mask-{mask_region}.png")
+        mask_path.parent.mkdir(parents=True, exist_ok=True)
+        lattice.region_mask(info["width"], info["height"], mask_region).save(mask_path)
+        ctx.artifact(mask_path, "source", f"edit mask ({mask_region})")
+        mask_report = f"region:{mask_region}"
     try:
         with comfybackend.swarm(root, str(params.get("backend") or "auto"), ctx.asset.path("work", "swarmui.log")) as (port, how):
             ctx.job.log(f"comfy-forge edit: {how}")
             result = adapters.comfykit_generate(root, params, out_dir, timeout=float(params.get("timeout") or 900), port=port,
-                                                init_image=source)
+                                                init_image=source, mask_image=mask_path)
     except comfybackend.BackendError as exc:
         raise ProviderMissing(str(exc)) from exc
     files = adapters.comfykit_images(out_dir)
@@ -921,6 +934,7 @@ def _comfykit_edit(ctx: Context) -> dict:
         "creativity": str(params.get("creativity") or "") or None,
         "negative": str(params.get("negative") or "") or None,
         "source": source.name, "source_size": [info["width"], info["height"]],
+        "mask": mask_report,
         "files": [path.name for path in files],
     })
     ctx.validation.append({"artifact": files[0].name, "id": "IMAGE-EDIT", "status": "PASS",

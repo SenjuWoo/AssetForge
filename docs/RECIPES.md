@@ -614,6 +614,7 @@ Rework an existing picture with a text prompt through comfy-forge's SwarmUI (img
 | --- | --- | --- |
 | `prompt` | string (required) | the edit instruction |
 | `creativity` | string 0..1 | `0.45` |
+| `mask_region` | lattice region name | `` (auto feathered inpaint mask; a `mask=` input wins) |
 | `preset` | string | `Anima - Author Daily (Euler + SGM)` |
 | `model` | string | `` (preset's model) |
 | `negative` | string | `` |
@@ -628,7 +629,7 @@ assetforge run image-edit --input char.png --set "prompt=widen her hips and thig
 assetforge run image-edit --input char.png --set "prompt=redraw shading naturally" --set model=qwen_image_edit_2511.safetensors
 ```
 
-Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `NOT_TESTED` until the comparison is inspected and approved; img2img at high creativity can drift identity, hands and line work — compare before keeping.
+Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `NOT_TESTED` until the comparison is inspected and approved; img2img at high creativity can drift identity, hands and line work — compare before keeping. Passing `mask_region=thicc` (or a `mask=` picture: white = edit here) confines the edit to that band: everything outside the feathered mask, face included, is left alone, so creativity can run higher where it is masked. The generated mask is recorded as an artifact and named in the report.
 
 ## Custom recipes
 

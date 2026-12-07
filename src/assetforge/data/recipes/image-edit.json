@@ -8,6 +8,12 @@
     "kind": "image",
     "required": true
   },
+  "inputs": {
+    "mask": {
+      "kind": "image",
+      "required": false
+    }
+  },
   "params": {
     "prompt": {
       "type": "string",
@@ -19,6 +25,11 @@
       "type": "string",
       "default": "0.45",
       "description": "img2img strength 0..1 as a string (0.45 default; lower stays closer to the source)"
+    },
+    "mask_region": {
+      "type": "string",
+      "default": "",
+      "description": "lattice region (hips, thighs, chest, waist, belly, butt, thicc) to auto-build a feathered inpaint mask for; a mask= input wins over this"
     },
     "preset": {
       "type": "string",

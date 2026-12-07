@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0 — 2026-12-07
+
+Masked prompt edits: `image-edit` can now confine the edit to a lattice band so the face stays pixel-identical while hips/thighs get repainted harder.
+
+### Added
+
+- `image-edit` gains `mask_region=` (any lattice region name) and an optional `mask=` input: a feathered inpaint mask (white = edit here) is built from the region bands at source size, recorded as an artifact, and passed to comfy-forge's `-Mask`. Everything outside the mask is left alone, so masked edits can run creativity 0.5+ where the unmasked pass drifted identity. An explicit `mask=` input wins over `mask_region=`; the report names which mask was used.
+- Proven on Windows 11 (2026-12-07): stubbed-backend tests (auto-mask built at source size, explicit mask wins, report fields) and `region_mask` unit checks; real SwarmUI run on the owner's lattice-warped illustration with `mask_region=thicc` @ creativity 0.5 (recorded in STATE).
+
 ## 0.16.0 — 2026-12-07
 
 Prompt picture editing joins the recipe list: rework an existing picture by text instruction through comfy-forge's SwarmUI, at native size, with before/after evidence.

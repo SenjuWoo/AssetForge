@@ -275,7 +275,7 @@ class ImageEditRecipeTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_recipe(self, **overrides):
+    def run_recipe(self, inputs=None, **overrides):
         recipe = recipes.get("image-edit", self.project)
         params = recipes.resolve_params(recipe, {key: str(value) for key, value in overrides.items()})
         fake = {"comfy-forge": {"id": "comfy-forge", "available": True, "version": "0.14.1",
@@ -283,9 +283,10 @@ class ImageEditRecipeTests(unittest.TestCase):
         real_get = providers.get
         seen = {}
 
-        def stub_generate(root, gen_params, out_dir, timeout=900, port=0, init_image=None):
+        def stub_generate(root, gen_params, out_dir, timeout=900, port=0, init_image=None, mask_image=None):
             seen["params"] = dict(gen_params)
             seen["init"] = init_image
+            seen["mask"] = mask_image
             out_dir.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(self.picture, out_dir / "edited-raw.png")
             return {"prompt": gen_params.get("prompt")}
@@ -295,7 +296,7 @@ class ImageEditRecipeTests(unittest.TestCase):
              mock.patch("assetforge.runner.comfybackend.swarm",
                         return_value=contextlib.nullcontext((7831, "test SwarmUI"))), \
              mock.patch("assetforge.adapters.comfykit_generate", side_effect=stub_generate):
-            result = runner.execute(self.project, recipe, {"image": self.picture}, params)
+            result = runner.execute(self.project, recipe, inputs or {"image": self.picture}, params)
         return result, seen
 
     def test_the_picture_is_edited_at_its_own_size(self):
@@ -317,6 +318,28 @@ class ImageEditRecipeTests(unittest.TestCase):
         recipe = recipes.get("image-edit", self.project)
         with self.assertRaises(recipes.RecipeError):
             recipes.resolve_params(recipe, {})
+
+    def test_mask_region_builds_a_feathered_mask_at_source_size(self):
+        from PIL import Image
+
+        (job, _asset, _), seen = self.run_recipe(prompt="repaint shading", mask_region="hips")
+        self.assertEqual(job.data["status"], "SUCCEEDED")
+        self.assertIsNotNone(seen["mask"], seen)
+        mask = Image.open(seen["mask"])
+        self.assertEqual(mask.size, (128, 96))
+        self.assertGreater(mask.getpixel((64, 58)), 200)   # hip band centre: solid edit area
+        self.assertEqual(mask.getpixel((2, 2)), 0)          # corner: untouched
+        report = json.loads(next(self.project.root.rglob("image-edit.json")).read_text(encoding="utf-8"))
+        self.assertEqual(report["mask"], "region:hips")
+
+    def test_an_explicit_mask_input_wins(self):
+        mask = make_png(self.dir / "mask.png")
+        (job, _asset, _), seen = self.run_recipe(
+            inputs={"image": self.picture, "mask": mask}, prompt="repaint shading", mask_region="hips")
+        self.assertEqual(job.data["status"], "SUCCEEDED")
+        self.assertEqual(seen["mask"].name, "mask.png")
+        report = json.loads(next(self.project.root.rglob("image-edit.json")).read_text(encoding="utf-8"))
+        self.assertEqual(report["mask"], "mask.png")
 
 
 class ProviderDetailTests(unittest.TestCase):
