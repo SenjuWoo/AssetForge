@@ -271,6 +271,21 @@ Measured on GIMP 3.2.6 with gimp-mcp 0.8.0, from a cold start: the MCP handshake
 - Used by: `image-prep --set format=dds` (DXT1/DXT5, mipmaps). Pillow handles every other image step.
 - What it is for: formats Pillow does not write (DDS, EXR), contact sheets with `magick montage`, and one-line batch conversion. The Windows `convert.exe` in System32 is a disk tool, not ImageMagick; only `magick` is accepted.
 
+## VRM Add-on for Blender (`blender-vrm-addon`)
+
+- Detect: read-only scan of Blender's addon/extension folders for the
+  saturday06 `io_scene_vrm` package (bl_info name/version parsed, nothing
+  imported), or `BLENDER_VRM_ADDON_DIR` as a decision (the addon folder or
+  a folder containing it).
+- Used by: nothing directly. Detection tells you whether headless Blender
+  can import `.vrm` characters (VRoid Studio exports) through the addon;
+  `mesh-lattice` with `anchor=bones` recognises VRM humanoid bone names
+  with or without it, and `mesh-jiggle` drivers match `chest`/`hair`…
+  VRM names too. AssetForge never installs or enables the addon.
+- Not present on the install machine at 0.15.0: `doctor` reports it
+  unavailable with the install hint (extensions store / GitHub
+  saturday06/VRM-Addon-for-Blender).
+
 ## Adding a provider
 
 A provider needs:

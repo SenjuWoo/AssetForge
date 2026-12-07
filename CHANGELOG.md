@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0 — 2026-12-07
+
+Baked jiggle bones and skeleton-anchored lattice bands: bounce for chest, hair and skirts with no runtime addon, and band centres that follow the bones so presets survive VRoid/VRM proportions.
+
+### Added
+
+- Recipe `mesh-jiggle` (new step `blender.jiggle`): secondary bones under chest/hair/skirt drivers (found by bone-name patterns — VRM, Rigify DEF- and Daz names recognised — or named with `bones=`), driver-chain-weighted painting for chest (existing weights scaled down to compensate), inserted link bones for hair/skirt strands, and a spring simulation baked to rotation keys over the armature's animation (stiffness/damping/amplitude/gravity tuned). No addon is needed at runtime; the keys travel with the file and export with the GLB. Motion-strip previews and a `JIGGLE-VISUAL` check gated on inspection are recorded. Headless details that matter on real rigs: armatures outside the view layer (Daz exports) are linked in for the edit session only; non-UTF-8 bone names are skipped instead of crashing the match; drivers are chain roots (a matched bone whose parent is not itself matched — Rigify parents DEF-breast to a mechanism bone, so name-based root tests exclude every root).
+- `mesh-lattice` gains `anchor=bones`: band centres (and their height offsets) come from the skeleton's own `hips`/`chest`/`upperLeg`… bones instead of assumed height fractions, so VRoid-huge-head proportions still land on the right anatomy. The report names the bone used; a missing candidate bone fails naming what was tried.
+- Provider `blender-vrm-addon`: read-only detection of the saturday06 VRM Add-on for Blender (`io_scene_vrm`) in Blender's addon/extension folders, or `BLENDER_VRM_ADDON_DIR` as a decision. AssetForge never installs or enables it; detection says whether headless Blender here could import `.vrm` characters. Not present on the install machine at release.
+- Proven on Windows 11 with Blender 5.3.0 (2026-12-07): synthetic animated rig through the CLI (secondary lag measured in evaluated vertices: mid-swing delta 0.28 on a 2-unit body, ~0 at driver extremes), a painted-weights/source-invariance check, and a bone-anchor run on a VRM-named synthetic rig. Real-character jiggle runs are recorded per job; visual feel stays gated on the motion-strip previews.
+
 ## 0.14.0 — 2026-12-07
 
 Lattice character reshaping joins the recipe list: make a rigged 3D character or a flat picture thicker in a named region (hips, thighs, chest, waist, belly, butt) through the same cage semantics Blender itself uses, with before/after evidence instead of a promise.

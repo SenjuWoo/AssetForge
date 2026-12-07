@@ -40,6 +40,12 @@
       "choices": ["auto", "-y", "+y"],
       "description": "which way the character faces; depth pushes mostly toward the front"
     },
+    "anchor": {
+      "type": "string",
+      "default": "fractions",
+      "choices": ["fractions", "bones"],
+      "description": "where band centres come from: bounds fractions, or the skeleton's own bones (VRM/Daz/Rigify names recognised)"
+    },
     "objects": {
       "type": "string",
       "default": "",

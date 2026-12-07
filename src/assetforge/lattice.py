@@ -110,6 +110,9 @@ def validate_params(params: dict, *, three_dimensional: bool) -> dict:
     front = str(params.get("front") or "auto").strip().lower()
     if front not in ("auto", "-y", "+y"):
         raise LatticeError(f"front must be auto, -y or +y, got {front!r}")
+    anchor = str(params.get("anchor") or "fractions").strip().lower()
+    if anchor not in ("fractions", "bones"):
+        raise LatticeError(f"anchor must be fractions or bones, got {anchor!r}")
     return {
         "region": region,
         "amount": amount,
@@ -118,7 +121,25 @@ def validate_params(params: dict, *, three_dimensional: bool) -> dict:
         "center": centre,
         "objects": objects,
         "front": "+y" if front == "+y" else "-y",
+        "anchor": anchor,
     }
+
+
+# Bone-anchor candidates per region (lowercase substrings, precedence order):
+# VRM humanoid names first (hips/spine/chest/upperLeg), then Rigify DEF-
+# spine names, then Daz Genesis names. Used when anchor=bones so band
+# centres follow the skeleton instead of assumed height fractions — VRoid
+# proportions (huge head, short legs) break fraction presets otherwise.
+BONE_ANCHORS: dict[str, tuple[str, ...]] = {
+    "hips": ("hips", "pelvis", "hip", "spine.001"),
+    "thighs": ("upperleg", "thigh", "def-thigh"),
+    "chest": ("chest", "pectoral", "breast", "spine2", "spine.004", "spine.003"),
+    "waist": ("spine", "waist", "abdomen", "spine.002"),
+    "belly": ("spine", "abdomen"),
+    "butt": ("hips", "pelvis", "hip", "spine.001"),
+    "thicc": ("hips", "pelvis", "hip", "spine.001"),
+    "custom": (),
+}
 
 
 def bands_3d(region: str, amount: float, depth: float, falloff: float) -> list[dict]:
@@ -534,3 +555,58 @@ def compare_grid(rows: list[list[Path]], target: Path, labels: list[str] | None 
     target.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(target)
     return target
+
+
+# ---------------------------------------------------------------------------
+# Jiggle-bone pass (mesh-jiggle): driver-bone patterns and parameters
+# ---------------------------------------------------------------------------
+
+# Substrings (lowercase) that mark a bone as driving a region, in precedence
+# order. VRM humanoid names (chest/spine/hips), Rigify DEF- names and Daz
+# Genesis names all appear in real rigs; explicit `bones=` always wins.
+JIGGLE_DRIVER_PATTERNS: dict[str, tuple[str, ...]] = {
+    "chest": ("breast", "pectoral", "chest"),
+    "hair": ("hair",),
+    "skirt": ("skirt",),
+}
+JIGGLE_REGIONS = ("chest", "hair", "skirt", "all")
+
+
+def validate_jiggle_params(params: dict) -> dict:
+    """Clean and range-check mesh-jiggle parameters before any job is created."""
+    regions_raw = str(params.get("regions") or params.get("region") or "chest").strip().lower()
+    regions = [item.strip() for item in regions_raw.split(",") if item.strip()]
+    if regions == ["all"]:
+        regions = ["chest", "hair", "skirt"]
+    unknown = [name for name in regions if name not in JIGGLE_DRIVER_PATTERNS and name != "custom"]
+    if unknown or not regions:
+        raise LatticeError(f"regions must be a comma list from chest, hair, skirt, custom or all, got {regions_raw!r}")
+    stiffness = _percent("stiffness", params.get("stiffness") or 90, 10, 400)
+    damping = _percent("damping", params.get("damping") or 25, 2, 150) / 100.0
+    amplitude = _percent("amplitude", params.get("amplitude") or 65, 5, 90) / 100.0
+    gravity = _percent("gravity", params.get("gravity") or 0, 0, 20)
+    bones = [item.strip() for item in str(params.get("bones") or "").split(",") if item.strip()]
+    if "custom" in regions and not bones:
+        raise LatticeError("regions=custom needs bones=<driver bone names>")
+    frames = str(params.get("frames") or "").strip()
+    frame_range = None
+    if frames:
+        pieces = [piece.strip() for piece in frames.split("-")]
+        if len(pieces) != 2:
+            raise LatticeError(f"frames must look like 1-96, got {frames!r}")
+        try:
+            start, end = int(pieces[0]), int(pieces[1])
+        except ValueError as exc:
+            raise LatticeError(f"frames must look like 1-96, got {frames!r}") from exc
+        if end < start:
+            raise LatticeError(f"frames end must not precede its start, got {frames!r}")
+        frame_range = (start, end)
+    return {
+        "regions": regions,
+        "bones": bones,
+        "stiffness": stiffness,
+        "damping": damping,
+        "amplitude": amplitude,
+        "gravity": gravity,
+        "frames": frame_range,
+    }

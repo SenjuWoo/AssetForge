@@ -980,6 +980,98 @@ def _detect_dcc_mcp_blender(ctx: _Context) -> list[dict]:
     }]
 
 
+def _vrm_addon_info(init_path: Path):
+    """(version) if `init_path` is the VRM addon's __init__.py, else None.
+
+    Read-only text parse: the bl_info name must mention VRM (or the file
+    must live in an io_scene_vrm package), and the version tuple or the
+    sibling blender_manifest.toml supplies the version. Nothing is imported.
+    """
+    try:
+        text = init_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    at = text.find("bl_info = {")
+    block = text[at:at + 2500] if at >= 0 else text[:2500]
+    named = re.search(r"""["']name["']\s*:\s*["'][^"']*VRM[^"']*["']""", block, re.I)
+    if named is None and init_path.parent.name != "io_scene_vrm" and "io_scene_vrm" not in text[:2000]:
+        return None
+    manifest = init_path.parent / "blender_manifest.toml"
+    if manifest.is_file():
+        try:
+            match = re.search(r'(?m)^version\s*=\s*"([^"]+)"',
+                              manifest.read_text(encoding="utf-8", errors="ignore"))
+            if match:
+                return match.group(1)
+        except OSError:
+            pass
+    if at >= 0:
+        match = _BMCP_VERSION_RE.search(text, at)
+        if match:
+            major, minor = int(match.group(1)), int(match.group(2))
+            patch = int(match.group(3) or 0)
+            return f"{major}.{minor}.{patch}" if patch else f"{major}.{minor}"
+    return "unknown"
+
+
+def _detect_blender_vrm(ctx: _Context) -> list[dict]:
+    """The saturday06 VRM Add-on for Blender (io_scene_vrm), detected only.
+
+    BLENDER_VRM_ADDON_DIR wins as a decision (the addon folder itself or a
+    folder containing io_scene_vrm). Without it, Blender's per-version
+    addon and extension folders are scanned newest first. AssetForge never
+    installs or enables it; mesh-lattice/mesh-jiggle work on imported
+    characters either way, and anchor=bones reads VRM humanoid bone names.
+    """
+    explicit = _env_path("BLENDER_VRM_ADDON_DIR")
+    folders = [explicit] if explicit is not None else _blender_mcp_addon_dirs()
+    found_path, found_version = None, None
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        candidates = [folder / "io_scene_vrm" / "__init__.py", folder / "io_scene_vrm.py",
+                      folder / "__init__.py"]
+        if folder.name == "io_scene_vrm":
+            candidates.insert(0, folder / "__init__.py")
+        for candidate in candidates:
+            if candidate.is_file():
+                version = _vrm_addon_info(candidate)
+                if version is not None:
+                    found_path, found_version = candidate, version
+                    break
+        if found_path is not None:
+            break
+    reason = ""
+    if found_path is None:
+        if explicit is not None:
+            reason = (f"BLENDER_VRM_ADDON_DIR points at {explicit}: no io_scene_vrm addon found there")
+        else:
+            reason = ("the VRM Add-on for Blender (io_scene_vrm, by saturday06) is not installed in any "
+                      "Blender addon folder; install it from the Blender extensions store or "
+                      "https://github.com/saturday06/VRM-Addon-for-Blender, enable it, or set "
+                      "BLENDER_VRM_ADDON_DIR to its folder")
+    return [{
+        "id": "blender-vrm-addon",
+        "title": "VRM Add-on for Blender (saturday06 io_scene_vrm, .vrm import/export)",
+        "kind": "blender-addon",
+        "available": found_path is not None,
+        "version": found_version,
+        "path": str(found_path) if found_path else None,
+        "reason": reason,
+        "capabilities": ["blender.vrm.import_export"],
+        "details": {
+            "addon_path": str(found_path) if found_path else None,
+            "addon_version": found_version,
+            "env": "BLENDER_VRM_ADDON_DIR",
+            "upstream": "https://github.com/saturday06/VRM-Addon-for-Blender",
+        },
+        "use": "imports .vrm characters (VRoid Studio and friends) into Blender with VRM humanoid bones "
+               "and spring bones. AssetForge detection is read-only; headless recipes only use it when "
+               "the Blender that runs them has it enabled, and mesh-lattice anchor=bones recognises "
+               "VRM bone names (hips/spine/chest/upperLeg) with or without it.",
+    }]
+
+
 def _detect_comfy(ctx: _Context) -> list[dict]:
     project, home, local = ctx.project, ctx.home, ctx.local
     # comfy-kit was renamed comfy-forge (its 0.6.0). The old variable and
@@ -1237,6 +1329,7 @@ DETECTORS = (
     (("blender-mcp",), _detect_blender_mcp),
     (("blender-lab-mcp",), _detect_blender_lab_mcp),
     (("dcc-mcp-blender",), _detect_dcc_mcp_blender),
+    (("blender-vrm-addon",), _detect_blender_vrm),
     (("comfy-forge",), _detect_comfy),
     (("img2threejs",), _detect_img2threejs),
     (("godot",), _detect_godot),

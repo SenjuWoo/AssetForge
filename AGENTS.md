@@ -42,6 +42,7 @@ Route with `probe` before choosing a recipe: its `recommend` list holds complete
 | sprites of a 3D model at the game's camera | `sprite-render` (8 facings, every animation, anchors) |
 | any mesh as one GLB, under a triangle budget | `mesh-convert`, `mesh-gameready` |
 | a character thicker/thinner in one region | `mesh-lattice` (`.blend`/GLB, Blender cage before the Armature, Grease Pencil included), `image-lattice` (same regions on a flat picture) — see `docs/LATTICE.md` |
+| bounce on chest/hair/skirt | `mesh-jiggle` (secondary bones + baked spring keys; `regions=chest\|hair\|skirt` or `bones=`) |
 | a 3D model from a picture | `comfy-3d` |
 | voice, sound effects, music | `audio-voice`, `audio-sfx`, `audio-music` |
 
@@ -49,7 +50,7 @@ No project needed: `assetforge audio info|trim|loop|muffle|fade`, `assetforge vi
 
 ## External tools
 
-`assetforge providers --json` is the truth: version, path, what each is for. A missing one is a `WARNING` that names the variable selecting it (`BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, `BLENDERMCP_ADDONS_DIR`, `BLENDER_LAB_MCP_SERVER`, `DCC_MCP_BLENDER_VENV`). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of a program that is installed but not found; set its variable to the real executable.
+`assetforge providers --json` is the truth: version, path, what each is for. A missing one is a `WARNING` that names the variable selecting it (`BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, `BLENDERMCP_ADDONS_DIR`, `BLENDER_LAB_MCP_SERVER`, `DCC_MCP_BLENDER_VENV`, `BLENDER_VRM_ADDON_DIR`). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of a program that is installed but not found; set its variable to the real executable.
 
 - Audio runtimes: run `assetforge audio-setup` yourself (needs uv, about 35 GB). `audio-setup --list` shows what is there.
 - Node tools: `Install.ps1 -WithNodeTools` installs the pinned glTF-Transform and validator.

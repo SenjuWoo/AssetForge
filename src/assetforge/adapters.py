@@ -161,6 +161,7 @@ def blender_convert(provider: dict, source: Path, out_path: Path, animations: bo
 def blender_lattice(provider: dict, source: Path, out_blend: Path, out_glb: Path | None = None,
                     region: str = "thicc", amount: float = 0.0, depth: float = 0.0,
                     falloff: float = 1.0, center: tuple | None = None, front: str = "-y",
+                    anchor: str = "fractions",
                     objects: str = "", preview_dir: Path | None = None,
                     preview_size: int = 640, timeout: float = 900) -> dict:
     """Reshape a .blend or GLB with a Blender lattice cage.
@@ -189,6 +190,7 @@ def blender_lattice(provider: dict, source: Path, out_blend: Path, out_glb: Path
         f"--depth={float(depth):g}",
         f"--falloff={float(falloff):g}",
         f"--front={front}",
+        f"--anchor={anchor}",
         f"--objects={objects or ''}",
         f"--preview-size={int(preview_size)}",
     ]
@@ -221,6 +223,68 @@ def blender_lattice(provider: dict, source: Path, out_blend: Path, out_glb: Path
         raise AdapterError("Blender reported success but no reshaped .blend was written")
     if out_glb is not None and not out_glb.exists():
         raise AdapterError("Blender reported success but no GLB was written")
+    return result
+
+
+def blender_jiggle(provider: dict, source: Path, out_blend: Path,
+                   regions: str = "chest", bones: str = "", stiffness: float = 90.0,
+                   damping: float = 0.25, amplitude: float = 0.65, gravity: float = 0.0,
+                   frames: tuple | None = None, preview_dir: Path | None = None,
+                   preview_size: int = 480, timeout: float = 900) -> dict:
+    """Add baked jiggle secondary bones to a .blend or GLB character.
+
+    Secondary bones are inserted under each driver bone (chest gets painted
+    proximity weights; hair/skirt strands swing as inserted links), and a
+    spring simulation driven by the driver's own animation is baked to
+    rotation keys, so the result needs no addon at runtime. The source
+    file is never modified.
+    """
+    script = Path(__file__).resolve().parent / "data" / "blender" / "jiggle.py"
+    src = str(Path(__file__).resolve().parent.parent)
+    suffix = source.suffix.lower()
+    command = [provider["path"], "-b"]
+    if suffix == ".blend":
+        command += [str(source)]
+    elif suffix == ".glb":
+        command += ["--factory-startup"]
+    else:
+        raise AdapterError(f"{suffix or 'this file'} cannot take jiggle bones; use a .blend or .glb")
+    command += [
+        "--python", str(script), "--",
+        f"--out-blend={out_blend}",
+        f"--regions={regions}",
+        f"--bones={bones or ''}",
+        f"--stiffness={float(stiffness):g}",
+        f"--damping={float(damping):g}",
+        f"--amplitude={float(amplitude):g}",
+        f"--gravity={float(gravity):g}",
+        f"--preview-size={int(preview_size)}",
+    ]
+    if suffix == ".glb":
+        command += [f"--input={source}"]
+    if frames:
+        command += [f"--frames={int(frames[0])}-{int(frames[1])}"]
+    if preview_dir is not None:
+        command += [f"--preview-dir={preview_dir}"]
+    result = run(command, timeout=timeout, cwd=out_blend.parent, env={"ASSETFORGE_SRC": src})
+    result["command"] = command
+    if result.get("timed_out"):
+        raise AdapterError(f"Blender timed out after {timeout:g}s")
+    payload = None
+    for line in reversed((result.get("stdout") or "").splitlines()):
+        if line.startswith("JIGGLE "):
+            try:
+                payload = json.loads(line[len("JIGGLE "):])
+            except ValueError:
+                payload = None
+            break
+    result["report"] = payload
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise AdapterError(f"Blender could not add jiggle bones to {source.name}: {payload.get('error')}")
+    if result["returncode"] != 0:
+        raise AdapterError(f"Blender exited {result['returncode']}: {(result.get('stderr') or result.get('stdout') or '')[-800:]}")
+    if not out_blend.exists() or out_blend.stat().st_size < 1000:
+        raise AdapterError("Blender reported success but no jiggle .blend was written")
     return result
 
 

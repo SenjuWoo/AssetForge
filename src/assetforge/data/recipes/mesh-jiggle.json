@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "id": "mesh-jiggle",
+  "title": "Add baked jiggle physics bones to a character",
+  "description": "Insert secondary jiggle bones under a rigged character's driver bones and bake a spring simulation to rotation keys, so chest, hair or skirt bounce follows the existing animation with no addon at runtime. Chest drivers (breast/pectoral/chest bones, VRM and Rigify names recognised) get painted proximity weights split left/right; hair and skirt roots get an inserted link bone their strands hang from. Drivers are found by name patterns (regions=chest|hair|skirt|all) or named exactly with bones=. stiffness and damping tune the spring (damping as a fraction of critical, 0.25 = lively bounce), amplitude scales how much of each vertex follows the secondary bone, gravity adds sag. Frames default to the armature action's range. Writes a copy .blend (source untouched), motion-strip previews at frames across the range, and a report; JIGGLE-VISUAL stays NOT_TESTED until the strip is inspected and the run repeated with approval.",
+  "input": {
+    "name": "source",
+    "kind": "file",
+    "required": true
+  },
+  "params": {
+    "regions": {
+      "type": "string",
+      "default": "chest",
+      "description": "comma list of chest, hair, skirt, custom or all"
+    },
+    "bones": {
+      "type": "string",
+      "default": "",
+      "description": "comma-separated driver bone names; overrides region matching"
+    },
+    "stiffness": {
+      "type": "integer",
+      "default": 90,
+      "description": "spring constant in 1/s^2; 10..400 (90 ≈ firm, 25 ≈ floppy)"
+    },
+    "damping": {
+      "type": "integer",
+      "default": 25,
+      "description": "damping as percent of critical; 2..150 (25 = bouncy, 100 = settles at once)"
+    },
+    "amplitude": {
+      "type": "integer",
+      "default": 65,
+      "description": "max vertex weight the secondary bone takes; 5..90 percent"
+    },
+    "gravity": {
+      "type": "integer",
+      "default": 0,
+      "description": "downward sag in m/s^2; 0..20"
+    },
+    "frames": {
+      "type": "string",
+      "default": "",
+      "description": "start-end frames to bake; empty = the action's range"
+    },
+    "preview_size": {
+      "type": "integer",
+      "default": 480
+    },
+    "visual_review": {
+      "type": "string",
+      "default": "pending",
+      "choices": ["pending", "approved"]
+    },
+    "approval_note": {
+      "type": "string",
+      "default": ""
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 900
+    }
+  },
+  "steps": [
+    "blender.jiggle",
+    "asset.record"
+  ]
+}

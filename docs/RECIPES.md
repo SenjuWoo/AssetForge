@@ -582,6 +582,30 @@ assetforge run image-lattice --input character.png --set region=custom --set cen
 
 `image-lattice` needs Pillow only. It writes the warped picture (same size, alpha kept), a before/after comparison, and per-band subject extents as `LATTICE-2D`.
 
+## `mesh-jiggle`
+
+Add baked jiggle physics to a rigged `.blend`/GLB. Secondary bones are inserted under the driver bones and a spring simulation (driven by the existing animation) is baked to rotation keys — no addon needed at runtime. See the jiggle section of [LATTICE.md](LATTICE.md) for how the bones, weights and spring work.
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `regions` | comma list of `chest`, `hair`, `skirt`, `custom`, `all` | `chest` |
+| `bones` | comma-separated driver bone names | `` (overrides matching) |
+| `stiffness` | integer 1/s² | `90` |
+| `damping` | integer percent of critical | `25` |
+| `amplitude` | integer percent | `65` |
+| `gravity` | integer m/s² | `0` |
+| `frames` | `start-end` | `` (action range) |
+| `preview_size` | integer | `480` |
+| `visual_review`, `approval_note` | | `pending` |
+| `timeout` | integer | `900` |
+
+```bash
+assetforge run mesh-jiggle --input character.blend --set regions=chest
+assetforge run mesh-jiggle --input character.blend --set regions=hair,skirt --set stiffness=45 --set damping=18
+```
+
+Needs Blender. Writes a copy `.blend` with the secondary bones keyed, motion-strip previews across the range, and a report (drivers, keys baked, largest applied angle). `JIGGLE-VISUAL` stays `NOT_TESTED` until the strip is inspected and approved.
+
 ## Custom recipes
 
 ```json
