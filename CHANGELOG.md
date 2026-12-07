@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0 — 2026-12-07
+
+Prompt picture editing joins the recipe list: rework an existing picture by text instruction through comfy-forge's SwarmUI, at native size, with before/after evidence.
+
+### Added
+
+- Recipe `image-edit` (new step `comfykit.edit`): the source picture goes in as the img2img init image at its own size (`width`/`height` 0), `creativity=` trades fidelity for change (default 0.45), and the result, a before/after comparison and a report (backend, prompt, preset/model, seed, creativity, source size) are recorded under an `EDIT-VISUAL` gate. With today's shipped presets this is prompt-guided img2img restyle; install a true instruction-edit model in SwarmUI (Qwen-Image-Edit, FLUX Kontext — none installed at release) and pass it as `model=` for instruction editing through the same path. Chains naturally after `image-lattice` to repaint shading the warp stretched; creativity above ~0.3 can drift identity, which the comparison exists to catch.
+- Proven on Windows 11 (2026-12-07): stubbed-backend recipe test (source size preserved, init image passed through, `IMAGE-EDIT` PASS / `EDIT-VISUAL` NOT_TESTED, prompt required) and a real run through a temporary SwarmUI on the owner's lattice-warped illustration (1002×1300 kept, Anima preset @ creativity 0.35 — completed, with visible face/expression drift at that strength, recorded in the comparison).
+
 ## 0.15.0 — 2026-12-07
 
 Baked jiggle bones and skeleton-anchored lattice bands: bounce for chest, hair and skirts with no runtime addon, and band centres that follow the bones so presets survive VRoid/VRM proportions.

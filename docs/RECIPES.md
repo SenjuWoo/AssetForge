@@ -606,6 +606,30 @@ assetforge run mesh-jiggle --input character.blend --set regions=hair,skirt --se
 
 Needs Blender. Writes a copy `.blend` with the secondary bones keyed, motion-strip previews across the range, and a report (drivers, keys baked, largest applied angle). `JIGGLE-VISUAL` stays `NOT_TESTED` until the strip is inspected and approved.
 
+## `image-edit`
+
+Rework an existing picture with a text prompt through comfy-forge's SwarmUI (img2img): the source is sent at its native size, `creativity=` (0..1, default 0.45) trades fidelity for change, and a before/after comparison plus report are recorded. With the presets shipped today this is prompt-guided img2img restyle; install a true instruction-edit model in SwarmUI (Qwen-Image-Edit, FLUX Kontext) and pass it as `model=` and the same recipe becomes instruction editing. Chain it after `image-lattice` to repaint shading the warp stretched, or use it standalone for outfit/pose/background edits.
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `prompt` | string (required) | the edit instruction |
+| `creativity` | string 0..1 | `0.45` |
+| `preset` | string | `Anima - Author Daily (Euler + SGM)` |
+| `model` | string | `` (preset's model) |
+| `negative` | string | `` |
+| `width`, `height` | integer | `0` = source size |
+| `seed`, `steps`, `cfg` | | preset defaults / picked seed |
+| `backend` | `auto`, `running`, `start` | `auto` |
+| `visual_review`, `approval_note` | | `pending` |
+| `timeout` | integer | `900` |
+
+```bash
+assetforge run image-edit --input char.png --set "prompt=widen her hips and thighs, keep face, hair and outfit unchanged" --set creativity=0.4
+assetforge run image-edit --input char.png --set "prompt=redraw shading naturally" --set model=qwen_image_edit_2511.safetensors
+```
+
+Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `NOT_TESTED` until the comparison is inspected and approved; img2img at high creativity can drift identity, hands and line work — compare before keeping.
+
 ## Custom recipes
 
 ```json

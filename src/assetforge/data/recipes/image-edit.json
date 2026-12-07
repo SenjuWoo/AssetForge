@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "id": "image-edit",
+  "title": "Edit a picture by prompt through comfy-forge (SwarmUI)",
+  "description": "Rework an existing picture with a text instruction through comfy-forge's SwarmUI: the source is the init image at its native size (width/height 0), creativity is the img2img strength (0.45 default; lower stays closer to the source). With today's shipped presets this is prompt-guided img2img restyle; pass model= an installed SwarmUI edit model (Qwen-Image-Edit, FLUX Kontext) and the same path becomes true instruction editing. Writes the edited picture, a before/after comparison and a report; EDIT-VISUAL stays NOT_TESTED until the comparison is inspected and the run repeated with approval. Chain after image-lattice when stretched shading needs repainting, or standalone for outfit/pose/background edits.",
+  "input": {
+    "name": "image",
+    "kind": "image",
+    "required": true
+  },
+  "params": {
+    "prompt": {
+      "type": "string",
+      "default": "",
+      "required": true,
+      "description": "the edit instruction, e.g. widen her hips and thighs, keep face, hair and outfit unchanged"
+    },
+    "creativity": {
+      "type": "string",
+      "default": "0.45",
+      "description": "img2img strength 0..1 as a string (0.45 default; lower stays closer to the source)"
+    },
+    "preset": {
+      "type": "string",
+      "default": "Anima - Author Daily (Euler + SGM)"
+    },
+    "model": {
+      "type": "string",
+      "default": ""
+    },
+    "negative": {
+      "type": "string",
+      "default": ""
+    },
+    "width": {
+      "type": "integer",
+      "default": 0,
+      "description": "0 keeps the source width"
+    },
+    "height": {
+      "type": "integer",
+      "default": 0,
+      "description": "0 keeps the source height"
+    },
+    "seed": {
+      "type": "integer",
+      "default": -1
+    },
+    "steps": {
+      "type": "integer",
+      "default": 0
+    },
+    "cfg": {
+      "type": "string",
+      "default": ""
+    },
+    "name": {
+      "type": "string",
+      "default": "edited"
+    },
+    "backend": {
+      "type": "string",
+      "default": "auto",
+      "choices": ["auto", "running", "start"]
+    },
+    "visual_review": {
+      "type": "string",
+      "default": "pending",
+      "choices": ["pending", "approved"]
+    },
+    "approval_note": {
+      "type": "string",
+      "default": ""
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 900
+    }
+  },
+  "steps": [
+    "comfykit.detect",
+    "comfykit.edit",
+    "asset.record"
+  ]
+}

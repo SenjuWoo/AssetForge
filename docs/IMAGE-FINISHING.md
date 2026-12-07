@@ -8,6 +8,14 @@ Notes from finished projects that mixed hand-drawn, generated and repaired pixel
 S-curve, so regions made by different hands share one sharpness and one tone. Run it last, once, over the whole
 picture.
 
+## Prompt edits
+
+`assetforge run image-edit --input picture.png --set "prompt=..." --set creativity=0.4` reworks a picture by
+prompt through comfy-forge (img2img at native size; see `docs/RECIPES.md`). Use it after `image-lattice` when the
+warp stretched shading that needs repainting, or standalone for outfit/pose/background changes. It is generative:
+at high creativity it can drift identity and line work, so the recorded before/after comparison is the gate —
+inspect it, then re-run with `visual_review=approved` to record the approval.
+
 The same pass inside GIMP, through gimp-mcp (`assetforge gimp-mcp` serves its tools with GIMP running headless): add
 `gegl:unsharp-mask` as a live filter (`std-dev` 1.1, `scale` 0.32), merge it, then apply a value curve through
 `0,0 / .25,.235 / .75,.765 / 1,1`. In GIMP 3.2's Python API that is:

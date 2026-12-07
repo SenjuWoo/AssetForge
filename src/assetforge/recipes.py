@@ -44,6 +44,7 @@ STEP_NAMES = {
     "blender.skills.run",
     "comfykit.detect",
     "comfykit.generate",
+    "comfykit.edit",
     "comfykit.import",
     "img2threejs.probe",
     "img2threejs.codegen",

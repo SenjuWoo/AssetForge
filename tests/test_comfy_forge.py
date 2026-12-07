@@ -265,6 +265,60 @@ class Comfy3dRecipeTests(unittest.TestCase):
         self.assertIn("pixal3d_int8_convrot", Job.latest(self.project).data["error"])
 
 
+class ImageEditRecipeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.project = Project.init(self.dir / "project", "Edit Test")
+        self.picture = make_png(self.dir / "char.png")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_recipe(self, **overrides):
+        recipe = recipes.get("image-edit", self.project)
+        params = recipes.resolve_params(recipe, {key: str(value) for key, value in overrides.items()})
+        fake = {"comfy-forge": {"id": "comfy-forge", "available": True, "version": "0.14.1",
+                                "path": str(forge(self.dir)), "details": {"presets": 42}}}
+        real_get = providers.get
+        seen = {}
+
+        def stub_generate(root, gen_params, out_dir, timeout=900, port=0, init_image=None):
+            seen["params"] = dict(gen_params)
+            seen["init"] = init_image
+            out_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.picture, out_dir / "edited-raw.png")
+            return {"prompt": gen_params.get("prompt")}
+
+        with mock.patch("assetforge.runner.providers.get",
+                        side_effect=lambda pid, project=None: fake.get(pid) or real_get(pid, project)), \
+             mock.patch("assetforge.runner.comfybackend.swarm",
+                        return_value=contextlib.nullcontext((7831, "test SwarmUI"))), \
+             mock.patch("assetforge.adapters.comfykit_generate", side_effect=stub_generate):
+            result = runner.execute(self.project, recipe, {"image": self.picture}, params)
+        return result, seen
+
+    def test_the_picture_is_edited_at_its_own_size(self):
+        (job, asset, _), seen = self.run_recipe(prompt="widen her hips, keep everything else")
+        self.assertEqual(job.data["status"], "SUCCEEDED")
+        self.assertEqual(seen["params"]["width"], 128)
+        self.assertEqual(seen["params"]["height"], 96)
+        self.assertEqual(seen["init"].name, "char.png")
+        self.assertEqual(seen["params"]["creativity"], "0.45")
+        self.assertTrue(list(self.project.root.rglob("*-edit-compare.png")))
+        state = {item["id"]: item["status"] for item in asset.manifest["validation"]}
+        self.assertEqual(state["IMAGE-EDIT"], "PASS", state)
+        self.assertEqual(state["EDIT-VISUAL"], "NOT_TESTED", state)
+        report = json.loads(next(self.project.root.rglob("image-edit.json")).read_text(encoding="utf-8"))
+        self.assertEqual(report["source_size"], [128, 96])
+        self.assertEqual(report["creativity"], "0.45")
+
+    def test_a_prompt_is_required(self):
+        recipe = recipes.get("image-edit", self.project)
+        with self.assertRaises(recipes.RecipeError):
+            recipes.resolve_params(recipe, {})
+
+
 class ProviderDetailTests(unittest.TestCase):
     def test_comfy_forge_reports_whether_it_has_image_to_3d(self):
         with tempfile.TemporaryDirectory() as tmp:

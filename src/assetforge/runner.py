@@ -26,7 +26,7 @@ MESH_SUFFIXES = {".glb"}
 # Steps that turn one picture into another. A step followed by one of these
 # writes an intermediate, not the deliverable.
 IMAGE_WORK = {"image.convert", "image.tileable", "image.pbr", "image.cutout", "image.finish", "image.pixelate",
-              "image.slice", "image.lattice", "gimp.cutout", "gimp.text"}
+              "image.slice", "image.lattice", "comfykit.edit", "gimp.cutout", "gimp.text"}
 # Longest first: "-gimp-cutout" must go before "-cutout" would leave "x-gimp".
 STEP_SUFFIXES = ("-gimp-cutout", "-gimp-text", "-basecolor", "-finished", "-tileable", "-cutout", "-pixel", "-lattice")
 
@@ -860,6 +860,77 @@ def _comfykit_generate(ctx: Context) -> dict:
     ctx.validation.append({"artifact": files[0].name, "id": "GEN-VISUAL", "status": "NOT_TESTED",
                            "detail": "the picture was generated, not looked at; open it before using it"})
     return {"status": "PASS", "detail": f"{len(files)} image(s), seed {params['seed']}, through {how}"}
+
+
+def _comfykit_edit(ctx: Context) -> dict:
+    """Instruction-guided image-to-image edit through comfy-forge.
+
+    The source picture is the init image at its native size (width/height
+    0 in the recipe keeps it); creativity is the img2img strength. Works
+    with any preset/model the installed comfy-forge has — with a modern
+    edit model installed in SwarmUI (Qwen-Image-Edit, FLUX Kontext) pass
+    it as model= and the same path becomes instruction editing; today's
+    shipped presets give a prompt-guided img2img restyle. Honest naming:
+    the check id says EDIT-VISUAL, not whatever the backend claims.
+    """
+    provider = _provider(ctx, "comfy-forge")
+    root = Path(provider["path"])
+    source = ctx.copied.get("image") or ctx.copied.get("init") or ctx.image_input()
+    try:
+        info = images.inspect_image(source)
+    except images.ImageError as exc:
+        raise RunFailed(str(exc)) from exc
+    out_dir = ctx.asset.path("outputs", "generated").resolve()
+    try:
+        out_dir.relative_to(ctx.project.root.resolve())
+    except ValueError as exc:
+        raise RunFailed("refusing to write comfy-forge output outside the project") from exc
+    out_dir.mkdir(parents=True, exist_ok=True)
+    params = dict(ctx.params)
+    if not int(params.get("width") or 0):
+        params["width"] = info["width"]
+    if not int(params.get("height") or 0):
+        params["height"] = info["height"]
+    if not str(params.get("creativity") or "").strip():
+        params["creativity"] = "0.45"
+    if int(params.get("seed", -1)) < 0:
+        params["seed"] = secrets.randbelow(2 ** 31 - 1)
+        ctx.params["seed"] = params["seed"]
+    try:
+        with comfybackend.swarm(root, str(params.get("backend") or "auto"), ctx.asset.path("work", "swarmui.log")) as (port, how):
+            ctx.job.log(f"comfy-forge edit: {how}")
+            result = adapters.comfykit_generate(root, params, out_dir, timeout=float(params.get("timeout") or 900), port=port,
+                                                init_image=source)
+    except comfybackend.BackendError as exc:
+        raise ProviderMissing(str(exc)) from exc
+    files = adapters.comfykit_images(out_dir)
+    if not files:
+        raise RunFailed("comfy-forge reported success but produced no edited image in the assigned output folder")
+    files = _rename_generated(files, str(params.get("name") or "edited"))
+    role = ctx.role("comfykit.edit", "image")
+    for path in files:
+        ctx.artifact(path, role, "edited")
+    ctx.set_pictures(files)
+    compare = ctx.asset.path("previews", f"{_base(source)}-edit-compare.png")
+    lattice.compare_pair(source, files[0], compare)
+    ctx.artifact(compare, "preview", "edit comparison")
+    ctx.report("image-edit.json", {
+        "backend": how, "prompt": result.get("prompt"), "preset": params.get("preset") or None,
+        "model": params.get("model") or None, "seed": params["seed"],
+        "width": int(params["width"]), "height": int(params["height"]),
+        "creativity": str(params.get("creativity") or "") or None,
+        "negative": str(params.get("negative") or "") or None,
+        "source": source.name, "source_size": [info["width"], info["height"]],
+        "files": [path.name for path in files],
+    })
+    ctx.validation.append({"artifact": files[0].name, "id": "IMAGE-EDIT", "status": "PASS",
+                           "detail": f"edited through {how} (creativity {params.get('creativity')}, "
+                                     f"{params.get('preset') or 'preset default'}{', model ' + str(params.get('model')) if params.get('model') else ''})"})
+    visual_status, visual_detail = _blender_visual_review(
+        str(params.get("visual_review") or "pending"), str(params.get("approval_note") or ""))
+    ctx.validation.append({"artifact": compare.name, "id": "EDIT-VISUAL",
+                           "status": visual_status, "detail": visual_detail})
+    return {"status": "PASS", "detail": f"{len(files)} edited image(s), seed {params['seed']}, through {how}"}
 
 
 def _rename_generated(files: list[Path], wanted: str) -> list[Path]:
@@ -2258,6 +2329,7 @@ HANDLERS = {
     "blender.skills.run": _blender_skills_run,
     "comfykit.detect": _comfykit_check,
     "comfykit.generate": _comfykit_generate,
+    "comfykit.edit": _comfykit_edit,
     "comfykit.import": _comfykit_import,
     "img2threejs.probe": _img2threejs_probe,
     "img2threejs.codegen": _img2threejs_codegen,
@@ -2356,6 +2428,7 @@ STEP_PROVIDERS = {
     "blender.jiggle": ["blender", "pillow"],
     **{f"blender.skills.{name}": ["blender-skills", "blender"] for name in ("build", "material", "qa", "export", "run")},
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
+    "comfykit.edit": ["comfy-forge"],
     "comfyforge.music": lambda params: ["comfy-forge"] + (["audio-sfx?"] if params.get("check", True) else []),
     "comfyforge.model3d": ["comfy-forge"],
     "motion.generate": ["kimodo"],
