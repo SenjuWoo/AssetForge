@@ -43,6 +43,7 @@ Route with `probe` before choosing a recipe: its `recommend` list holds complete
 | any mesh as one GLB, under a triangle budget | `mesh-convert`, `mesh-gameready` |
 | a character thicker/thinner in one region | `mesh-lattice` (`.blend`/GLB, Blender cage before the Armature, Grease Pencil included), `image-lattice` (same regions on a flat picture) — see `docs/LATTICE.md` |
 | bounce on chest/hair/skirt | `mesh-jiggle` (secondary bones + baked spring keys; `regions=chest\|hair\|skirt` or `bones=`) |
+| rework a picture by prompt | `image-edit` (comfy-forge img2img at native size, prompt + `creativity=`; before/after compare) |
 | a 3D model from a picture | `comfy-3d` |
 | voice, sound effects, music | `audio-voice`, `audio-sfx`, `audio-music` |
 

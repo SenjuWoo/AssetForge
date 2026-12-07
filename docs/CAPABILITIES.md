@@ -27,6 +27,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Mesh conversion | VERIFIED | Blender 5.3: rigged animated FBX and OBJ to GLB; other formats depend on the installed Blender build |
 | Lattice character reshaping | VERIFIED deformation, gated visual | `mesh-lattice` cage-before-Armature proven on a synthetic rigged capsule (band widening measured, modifier order checked) and on a real rigged character through the CLI; `image-lattice` cage warp measured per band. Both stay `LATTICE-VISUAL` `NOT_TESTED` until a person approves the comparison preview (`docs/LATTICE.md`) |
 | Baked jiggle bones | VERIFIED bake, gated visual | `mesh-jiggle` spring bake proven on an animated synthetic rig (secondary lag measured in evaluated vertices); real-character runs recorded per job. `JIGGLE-VISUAL` stays `NOT_TESTED` until the motion strip is inspected |
+| Prompt picture editing | VERIFIED wiring, gated visual | `image-edit` drives comfy-forge img2img (`-InitImage`, source size, creativity) with before/after compare; stubbed-backend recipe test green. True instruction-edit models (Qwen-Image-Edit/FLUX Kontext) are not installed in the stack at release — pass one via `model=` once present. `EDIT-VISUAL` gated on inspection |
 | Khronos glTF validation | VERIFIED when installed | Optional Node package in `.tools`; otherwise `NOT_TESTED` |
 | Conservative GLB optimization | VERIFIED | glTF-Transform; source and optimized structure compared |
 | Game-ready mesh collapse | VERIFIED | `mesh-gameready` decimates a GLB in Blender and fails above the budget cap (default 20,000 triangles). Real Blender 5.3 runs: a 699,878-triangle GLB to 17,000 (official validator 0 errors) and the 21,856-triangle showcase sword to 16,951 (glTF checks PASS=14, FAIL=0). Engine import remains `NOT_TESTED` |
@@ -129,6 +130,7 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `mesh-lattice` | Reshape a rigged `.blend`/GLB character (and Grease Pencil strokes) with a live Blender lattice cage, modifier before the Armature; optional baked GLB. |
 | `image-lattice` | Reshape a flat picture through a 2D B-spline lattice cage with the same region names. |
 | `mesh-jiggle` | Add baked jiggle secondary bones (chest/hair/skirt) with painted weights and spring keys from the existing animation. |
+| `image-edit` | Rework a picture by prompt through comfy-forge img2img at native size, with before/after comparison. |
 | `blender-sample` | Headless Blender bevelled-cube export. Requires Blender. |
 | `blender-pipeline` | Procedural crate → PBR material → upstream QA gate → GLB export → optimize → validate. |
 | `blender-qa` | Run upstream `blender-asset-qa` and review sheets on an existing `.blend`. |

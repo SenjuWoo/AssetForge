@@ -68,6 +68,10 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
   Band centres may anchor to the skeleton (`anchor=bones`) so presets survive VRoid proportions;
   the saturday06 VRM addon is detected read-only (`blender-vrm-addon`), never installed or enabled
   by AssetForge.
+- **Prompt edits ride the img2img path honestly (0.16.0).** `image-edit` wraps comfy-forge's
+  `-InitImage` img2img at native size with before/after evidence, instead of pretending a
+  Kontext/Qwen-Edit workflow exists in the stack (none installed at release; `model=` is the seam
+  once one is). Generative drift is gated by `EDIT-VISUAL` inspection, same as every other visual.
 
 ## Earlier
 
