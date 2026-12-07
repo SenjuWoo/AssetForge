@@ -34,6 +34,8 @@ STEP_NAMES = {
     "blender.gameready",
     "blender.convert",
     "blender.sprites",
+    "blender.lattice",
+    "image.lattice",
     "blender.skills.build",
     "blender.skills.material",
     "blender.skills.qa",

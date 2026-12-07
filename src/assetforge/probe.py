@@ -133,6 +133,10 @@ def _probe_mesh(path: Path) -> dict:
         reason += f" (caveat: {caveat})"
         findings.append({"status": "WARNING", "detail": caveat})
     recommend = [_step("mesh-convert", reason, f"assetforge run mesh-convert --input {_quote(path)}")]
+    if path.suffix.lower() == ".blend":
+        recommend.append(_step("mesh-lattice",
+                               "a Blender scene: reshape a rigged character with a lattice cage (region=hips|thighs|chest|waist|belly|butt|thicc), cage stays live in the saved copy",
+                               f"assetforge run mesh-lattice --input {_quote(path)} --set region=thicc"))
     return {"facts": facts, "findings": findings, "recommend": recommend}
 
 
@@ -185,6 +189,8 @@ def _image_routes(path: Path, info: dict, facts: dict) -> list[dict]:
                             f"assetforge run image-cutout --input {quoted}"))
         routes.append(_step("comfy-3d", "one object on a plain background: build a game-ready 3D model from it (comfy-forge 0.11.0 or later, GPU)",
                             f"assetforge run comfy-3d --input {quoted}"))
+        routes.append(_step("image-lattice", "a subject on a plain background: reshape it (hips, thighs, chest, waist) through a 2D lattice cage with a before/after comparison",
+                            f"assetforge run image-lattice --input {quoted}"))
         return routes
     seam = texture.seam_report(image)
     facts["looks_like"] = "surface texture"

@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "image-lattice",
+  "title": "Reshape a character in a picture with a 2D lattice cage",
+  "description": "The flat-picture form of Blender's lattice: a B-spline control cage over the image, displaced by smooth regional bands (hips, thighs, chest, waist, belly, butt, thicc, or a custom centre in image fractions), with the picture inverse-mapped through the cage. Alpha is kept and the size never changes. Region fractions assume a full-body, roughly front-facing character; use center= (x,y fractions) and amount= to place the band on your picture. Writes the reshaped picture and a before/after comparison, and measures the subject's extent inside each band.",
+  "input": {
+    "name": "image",
+    "kind": "image",
+    "required": true
+  },
+  "params": {
+    "region": {
+      "type": "string",
+      "default": "thicc",
+      "choices": ["hips", "thighs", "chest", "waist", "belly", "butt", "thicc", "custom"]
+    },
+    "amount": {
+      "type": "integer",
+      "default": 0,
+      "description": "horizontal percent of offset from the centreline (0 = region preset); -60..150"
+    },
+    "depth": {
+      "type": "integer",
+      "default": 0,
+      "description": "vertical percent about the band centre (0 = none); -60..150"
+    },
+    "falloff": {
+      "type": "integer",
+      "default": 100,
+      "description": "band height as a percent of the preset; 30..300"
+    },
+    "center": {
+      "type": "string",
+      "default": "",
+      "description": "x,y fractions of the picture, such as 0.5,0.6; required for region=custom"
+    }
+  },
+  "steps": [
+    "image.lattice",
+    "asset.record"
+  ]
+}

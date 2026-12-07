@@ -41,6 +41,7 @@ Route with `probe` before choosing a recipe: its `recommend` list holds complete
 | text on a picture, or a fuzzy-select cut-out in GIMP | `gimp-text`, `gimp-cutout` (GIMP is started headless when closed) |
 | sprites of a 3D model at the game's camera | `sprite-render` (8 facings, every animation, anchors) |
 | any mesh as one GLB, under a triangle budget | `mesh-convert`, `mesh-gameready` |
+| a character thicker/thinner in one region | `mesh-lattice` (`.blend`/GLB, Blender cage before the Armature, Grease Pencil included), `image-lattice` (same regions on a flat picture) — see `docs/LATTICE.md` |
 | a 3D model from a picture | `comfy-3d` |
 | voice, sound effects, music | `audio-voice`, `audio-sfx`, `audio-music` |
 
@@ -54,7 +55,7 @@ No project needed: `assetforge audio info|trim|loop|muffle|fade`, `assetforge vi
 - Node tools: `Install.ps1 -WithNodeTools` installs the pinned glTF-Transform and validator.
 - GPU work (audio models, comfy-forge images, music, 3D) queues on one lock across every AssetForge process; a second job waits instead of starting a second backend.
 
-Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES-SPRITES.md`, `docs/GAME-READY.md`, `docs/AUDIO.md`, `docs/VIDEO.md`, `docs/IMAGE-FINISHING.md`.
+Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES-SPRITES.md`, `docs/GAME-READY.md`, `docs/AUDIO.md`, `docs/VIDEO.md`, `docs/IMAGE-FINISHING.md`, `docs/LATTICE.md`.
 
 ## Boundaries
 

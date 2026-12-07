@@ -553,6 +553,35 @@ Needs Blender. Writes the frames (evidence), `<name>-sheet.png` and `<name>-shee
 
 Needs comfy-forge 0.11.0 or later with its 3D weights, and Blender.
 
+## `mesh-lattice` and `image-lattice`
+
+Reshape a character's proportions — thicker hips/thighs/chest, a cinched waist — with a lattice cage. The full explanation, region table and limits are in [LATTICE.md](LATTICE.md). Both recipes share parameters; picture bands are fractions from the top, model bands fractions from the floor.
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `region` | `hips`, `thighs`, `chest`, `waist`, `belly`, `butt`, `thicc`, `custom` | `thicc` |
+| `amount` | integer percent | `0` (region preset) |
+| `depth` | integer percent | `0` (region preset ratio) |
+| `falloff` | integer percent | `100` |
+| `center` | fractions string | `` (preset/bounds centre; required for `custom`) |
+| `front` | `auto`, `-y`, `+y` | `auto` (mesh only) |
+| `objects` | comma names | `` (auto, mesh only) |
+| `export_glb` | boolean | `false` (mesh only) |
+| `preview_size` | integer | `640` (mesh only) |
+| `visual_review`, `approval_note` | | `pending` (mesh only) |
+| `timeout` | integer | `900` (mesh only) |
+
+```bash
+assetforge run mesh-lattice --input character.blend --set region=thicc
+assetforge run mesh-lattice --input character.blend --set region=chest --set amount=35 --set export_glb=true
+assetforge run image-lattice --input character.png --set region=hips --set amount=20
+assetforge run image-lattice --input character.png --set region=custom --set center=0.47,0.62
+```
+
+`mesh-lattice` needs Blender. It writes a copy `.blend` with the cage live (modifier before each target's Armature; `GREASE_PENCIL_LATTICE` on stroke objects), front and three-quarter before/after renders, a comparison picture, and a report measuring the named band before/after. The source file is never modified. `LATTICE-VISUAL` stays `NOT_TESTED` until the comparison is inspected and the run repeated with `visual_review=approved` plus an `approval_note`.
+
+`image-lattice` needs Pillow only. It writes the warped picture (same size, alpha kept), a before/after comparison, and per-band subject extents as `LATTICE-2D`.
+
 ## Custom recipes
 
 ```json

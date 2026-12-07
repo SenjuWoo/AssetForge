@@ -13,7 +13,7 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import adapters, audio, comfybackend, gameready, gimp, images, motion, official, providers, sprites, texture
+from . import adapters, audio, comfybackend, gameready, gimp, images, lattice, motion, official, providers, sprites, texture
 from .glb import GlbError, compare_glb, inspect_glb, repair_unit_vectors, validate_glb
 from .recipes import RecipeError, asset_name
 from .store import Asset, Job, Project, StoreError
@@ -26,9 +26,9 @@ MESH_SUFFIXES = {".glb"}
 # Steps that turn one picture into another. A step followed by one of these
 # writes an intermediate, not the deliverable.
 IMAGE_WORK = {"image.convert", "image.tileable", "image.pbr", "image.cutout", "image.finish", "image.pixelate",
-              "image.slice", "gimp.cutout", "gimp.text"}
+              "image.slice", "image.lattice", "gimp.cutout", "gimp.text"}
 # Longest first: "-gimp-cutout" must go before "-cutout" would leave "x-gimp".
-STEP_SUFFIXES = ("-gimp-cutout", "-gimp-text", "-basecolor", "-finished", "-tileable", "-cutout", "-pixel")
+STEP_SUFFIXES = ("-gimp-cutout", "-gimp-text", "-basecolor", "-finished", "-tileable", "-cutout", "-pixel", "-lattice")
 
 
 def _base(path: Path) -> str:
@@ -2042,6 +2042,120 @@ def _comfyforge_model3d(ctx: Context) -> dict:
     return {"status": "PASS", "detail": f"{model.name} ({result.get('triangles') or '?'} triangles, {variant}) through {how}"}
 
 
+def _blender_lattice(ctx: Context) -> dict:
+    provider = _provider(ctx, "blender")
+    source = ctx.outputs.get("blend")
+    if source is None:
+        try:
+            source = ctx.input("source")
+        except RunFailed:
+            source = next((path for path in ctx.copied.values() if path.is_file()), None)
+    if source is None or not Path(source).is_file():
+        raise RunFailed("mesh-lattice needs one .blend or .glb as --input")
+    source = Path(source)
+    try:
+        clean = lattice.validate_params(ctx.params, three_dimensional=True)
+    except lattice.LatticeError as exc:
+        raise RunFailed(str(exc)) from exc
+    out_blend = ctx.asset.path("outputs", f"{_base(source)}-lattice.blend")
+    export_glb = bool(ctx.params.get("export_glb"))
+    out_glb = ctx.asset.path("outputs", f"{_base(source)}-lattice.glb") if export_glb else None
+    preview_dir = ctx.asset.path("previews", f"{_base(source)}-lattice")
+    result = adapters.blender_lattice(
+        provider, source, out_blend, out_glb,
+        region=clean["region"], amount=clean["amount"], depth=clean["depth"],
+        falloff=clean["falloff"], center=clean["center"], front=clean["front"],
+        objects=",".join(clean["objects"]), preview_dir=preview_dir,
+        preview_size=int(ctx.params.get("preview_size") or 640),
+        timeout=float(ctx.params.get("timeout") or 900),
+    )
+    report = result.get("report") or {}
+    ctx.outputs["lattice"] = report
+    ctx.outputs["blend"] = out_blend
+    ctx.artifact(out_blend, "source", "lattice-reshaped blend")
+    if out_glb is not None:
+        ctx.outputs["mesh"] = out_glb
+        ctx.artifact(out_glb, "mesh", "lattice baked to GLB")
+        ctx.asset.set_primary("mesh", out_glb)
+    compare = None
+    views = {}
+    for name in report.get("previews") or []:
+        path = preview_dir / name
+        if path.is_file():
+            ctx.artifact(path, "preview", name)
+            views[name] = path
+    front_pair = [views[item] for item in ("lattice-front-before.png", "lattice-front-after.png") if item in views]
+    tq_pair = [views[item] for item in ("lattice-threequarter-before.png", "lattice-threequarter-after.png") if item in views]
+    rows = [pair for pair in (front_pair, tq_pair) if len(pair) == 2]
+    if rows:
+        compare = ctx.asset.path("previews", f"{_base(source)}-lattice-compare.png")
+        lattice.compare_grid(rows, compare, labels=["FRONT: before | after", "THREE-QUARTER: before | after"][:len(rows)])
+        ctx.artifact(compare, "preview", "lattice comparison")
+    targets = report.get("targets") or []
+    failed = report.get("failed") or []
+    before_band, after_band = report.get("band_before") or {}, report.get("band_after") or {}
+    band_detail = "band not measured"
+    status = "PASS"
+    if before_band.get("x_rms") and after_band.get("x_rms"):
+        change = (after_band["x_rms"] - before_band["x_rms"]) / before_band["x_rms"] * 100
+        band_detail = (f"primary band RMS width {before_band['x_rms']:.3f} -> {after_band['x_rms']:.3f} "
+                       f"({change:+.1f}%, extent {before_band.get('x')} -> {after_band.get('x')})")
+        if abs(change) < 0.5 and clean["amount"] != 0:
+            status = "WARNING"
+    elif clean["amount"] != 0:
+        status = "WARNING"
+    if failed:
+        status = "WARNING"
+    ctx.validation.append({"artifact": out_blend.name, "id": "LATTICE-001", "status": status,
+                           "detail": f"lattice cage on {len(targets)} object(s) ({clean['region']}, "
+                                     f"amount {clean['amount']:g}%, front {clean['front']}); {band_detail}"
+                                     + (f"; {len(failed)} target(s) refused the modifier" if failed else "")})
+    visual_status, visual_detail = _blender_visual_review(
+        str(ctx.params.get("visual_review") or "pending"), str(ctx.params.get("approval_note") or ""))
+    ctx.validation.append({"artifact": (compare or out_blend).name, "id": "LATTICE-VISUAL",
+                           "status": visual_status, "detail": visual_detail})
+    ctx.report(f"{_base(source)}-lattice.json", report)
+    detail = f"{len(targets)} target(s) reshaped ({clean['region']}); {band_detail}"
+    if report.get("skipped_count"):
+        detail += f"; {report['skipped_count']} object(s) skipped (widgets, hidden or unrigged)"
+    if failed:
+        detail += f"; {len(failed)} refused"
+    return {"status": status, "detail": detail}
+
+
+def _image_lattice(ctx: Context) -> dict:
+    role = ctx.role("image.lattice", "image")
+    try:
+        lattice.validate_params(ctx.params, three_dimensional=False)
+    except lattice.LatticeError as exc:
+        raise RunFailed(str(exc)) from exc
+    made, statuses = [], []
+    for source in ctx.pictures():
+        target = ctx.asset.path("outputs", f"{_base(source)}-lattice.png")
+        compare = ctx.asset.path("previews", f"{_base(source)}-lattice-compare.png")
+        try:
+            info = lattice.reshaped_picture(source, target, ctx.params)
+        except lattice.LatticeError as exc:
+            raise RunFailed(str(exc)) from exc
+        lattice.compare_pair(source, target, compare)
+        ctx.artifact(target, role, "lattice-reshaped picture")
+        ctx.artifact(compare, "preview", "lattice comparison")
+        moved = [band for band in info["bands"] if band["width_after"] != band["width_before"]]
+        status = "PASS" if moved else "WARNING"
+        detail = "; ".join(
+            f"band {band['band_cy_fraction']:.2f}: {band['width_before']} -> {band['width_after']} px"
+            for band in info["bands"]) or "no bands measured"
+        ctx.validation.append({"artifact": target.name, "id": "LATTICE-2D", "status": status,
+                               "detail": f"2D cage warp ({info['region']}); subject extent {detail}"})
+        statuses.append(status)
+        made.append(target)
+    ctx.set_pictures(made)
+    ctx.validation.append({"artifact": made[0].name, "id": "LATTICE-VISUAL", "status": "NOT_TESTED",
+                           "detail": "the warped picture was not looked at; compare it with the source in the preview"})
+    return {"status": _worst(statuses),
+            "detail": f"{len(made)} picture(s) reshaped through a 2D lattice cage ({ctx.params.get('region') or 'thicc'})"}
+
+
 def _asset_record(ctx: Context) -> dict:
     ctx.asset.manifest["provenance"]["versions"] = providers.tool_versions(ctx.project)
     ctx.asset.manifest["provenance"]["seed"] = ctx.params.get("seed")
@@ -2074,6 +2188,7 @@ HANDLERS = {
     "blender.gameready": _blender_gameready,
     "blender.convert": _blender_convert,
     "blender.sprites": _blender_sprites,
+    "blender.lattice": _blender_lattice,
     "blender.skills.build": _blender_skills_build,
     "blender.skills.material": _blender_skills_material,
     "blender.skills.qa": _blender_skills_qa,
@@ -2093,6 +2208,7 @@ HANDLERS = {
     "comfyforge.music": _comfyforge_music,
     "comfyforge.model3d": _comfyforge_model3d,
     "motion.generate": _motion_generate,
+    "image.lattice": _image_lattice,
     "asset.record": _asset_record,
 }
 
@@ -2168,11 +2284,13 @@ STEP_PROVIDERS = {
     "image.convert": lambda params: ["pillow"] + (["imagemagick"] if params.get("format") == "dds" else []),
     "image.pack_orm": ["pillow"], "image.atlas": ["pillow"],
     "image.tileable": ["pillow"], "image.pbr": ["pillow"], "image.cutout": ["pillow"], "image.finish": ["pillow"],
+    "image.lattice": ["pillow"],
     "gimp.cutout": ["gimp"], "gimp.text": ["gimp"],
     "image.pixelate": ["pillow"], "image.slice": ["pillow"],
     "glb.inspect": [], "glb.validate": ["gltf-validator?"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
     "blender.sample": ["blender"], "blender.gameready": ["blender"], "blender.convert": ["blender"],
     "blender.sprites": ["blender", "pillow"],
+    "blender.lattice": ["blender", "pillow"],
     **{f"blender.skills.{name}": ["blender-skills", "blender"] for name in ("build", "material", "qa", "export", "run")},
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
     "comfyforge.music": lambda params: ["comfy-forge"] + (["audio-sfx?"] if params.get("check", True) else []),
@@ -2232,6 +2350,12 @@ def _check_params(recipe: dict, params: dict) -> None:
             _teardown_capture_args(SimpleNamespace(params=params))
         except RunFailed as exc:
             raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+    for step, three_dimensional in (("blender.lattice", True), ("image.lattice", False)):
+        if step in recipe.get("steps", []):
+            try:
+                lattice.validate_params(params, three_dimensional=three_dimensional)
+            except lattice.LatticeError as exc:
+                raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
 
 
 def _check_providers(recipe: dict, params: dict, project: Project) -> None:

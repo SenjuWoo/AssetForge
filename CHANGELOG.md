@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0 — 2026-12-07
+
+Lattice character reshaping joins the recipe list: make a rigged 3D character or a flat picture thicker in a named region (hips, thighs, chest, waist, belly, butt) through the same cage semantics Blender itself uses, with before/after evidence instead of a promise.
+
+### Added
+
+- Recipe `mesh-lattice` (new step `blender.lattice`): a real Blender lattice cage over a `.blend` or GLB — visible armature-deformed meshes (body and clothing together) plus Grease Pencil stroke objects (`GREASE_PENCIL_LATTICE`) — with smooth gaussian region bands in height fractions, depth pushed mostly toward the front of the body. The Lattice modifier is inserted before each target's Armature modifier so the rig still poses the reshaped body, and the shaped copy is saved with the cage live and editable; the source is never modified. `export_glb=true` also writes the cage baked into a GLB. Front-ortho and three-quarter before/after renders, a comparison picture, and a JSON report (targets, skipped objects with reasons, measured band spread) are recorded; `LATTICE-VISUAL` stays `NOT_TESTED` until a person approves the comparison. Blender 5.x API facts are coded from live probes, not tutorials: `points_u/v/w`, `co_deform` writes, `KEY_*` interpolation enums, cage built from data (no `lattice_add` operator).
+- Recipe `image-lattice` (new step `image.lattice`): the flat-picture form — a cubic B-spline control cage displaced by the same region bands (image fractions), the picture inverse-mapped through the cage and resampled per-pixel with Catmull-Rom bicubic (numpy, now in the optional `images` extra; a supersampled Pillow mesh warp is the no-numpy fallback). Pillow's mesh transform was measured first and rejected as the primary sampler: its per-quad affine steps comb hard ink edges on real art. Size and alpha are preserved (premultiplied); per-band subject extents are measured before/after (`LATTICE-2D`). Core hard dependencies stay zero.
+- Shared band math in `assetforge/lattice.py` (one preset table for both recipes), `probe` routes (`image-lattice` for a subject on a plain background, `mesh-lattice` for a `.blend`), and the guide `docs/LATTICE.md` (how Blender lattice, Grease Pencil lattice and the raster equivalent each work, parameters, and stated limits: standing-figure fractions, hair/particle systems, stroke thickness).
+- Proven on Windows 11 with Blender 5.3.0 (2026-12-07): synthetic rigged capsule + Grease Pencil fixture through the CLI (band RMS widening measured, lattice-before-armature order verified in the saved file, source bytes unchanged); a real 225 MB rigged character (Genesis 8 body, 26 targets, 425 widgets/hidden objects skipped, 0 failures) through the CLI with `region=thicc` — hip-band RMS width 0.286 → 0.322 (+12.6%); and `image-lattice` on a 1002×1300 illustration — hip band subject extent 780 → 840 px, thighs 897 → 960 px. Visual appearance of each remains gated on the recorded comparison preview.
+- `probe` and docs updated (`README.md`, `AGENTS.md`, `docs/RECIPES.md`, `docs/CAPABILITIES.md`, `DECISIONS.md`).
+
 ## 0.13.0 — 2026-12-06
 
 Text-to-motion generation joins the recipe list, behind the same isolated-runtime pattern as audio. The runtime install is proven on Windows; a real generation waits on a text-encoder route (Hugging Face access to the gated Llama repo, or a local drop-in folder), which the provider reports as its own fact instead of failing inside a download.
