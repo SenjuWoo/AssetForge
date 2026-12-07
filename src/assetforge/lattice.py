@@ -497,6 +497,30 @@ def reshaped_picture(source: Path, target: Path, params: dict) -> dict:
     }
 
 
+def region_mask(width: int, height: int, region: str, falloff: float = 1.0, center=None):
+    """Feathered inpaint mask (white = edit here) for a 2D lattice region.
+
+    One soft ellipse per band, blurred: solid well inside the band, feathered
+    at its edges so inpainting blends instead of cutting a hard line. Sized
+    to the picture; `center` (x, y fractions) overrides the band centre x.
+    """
+    from PIL import Image, ImageDraw, ImageFilter
+
+    bands = bands_2d(region, 0, 0, falloff)
+    if center is not None:
+        bands = [dict(band, cy=center[1]) for band in bands]
+    cx_fraction = center[0] if center is not None else 0.5
+    mask = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(mask)
+    for band in bands:
+        cy = band["cy"] * height
+        ry = max(band["sigma_y"] * height * 1.5, 4.0)
+        rx = width * 0.34
+        cx = cx_fraction * width
+        draw.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=255)
+    return mask.filter(ImageFilter.GaussianBlur(radius=max(6.0, min(width, height) * 0.018)))
+
+
 def compare_pair(before: Path, after: Path, target: Path,
                  before_label: str = "BEFORE", after_label: str = "AFTER") -> Path:
     """Side-by-side before/after picture with a label strip on top."""
@@ -566,7 +590,9 @@ def compare_grid(rows: list[list[Path]], target: Path, labels: list[str] | None 
 # Genesis names all appear in real rigs; explicit `bones=` always wins.
 JIGGLE_DRIVER_PATTERNS: dict[str, tuple[str, ...]] = {
     "chest": ("breast", "pectoral", "chest"),
-    "hair": ("hair",),
+    # Braids are hair by every measure except name: back-hair meshes are
+    # commonly weighted to Braid.* chains (verified on Juniper's HairTails).
+    "hair": ("hair", "braid"),
     "skirt": ("skirt",),
 }
 JIGGLE_REGIONS = ("chest", "hair", "skirt", "all")

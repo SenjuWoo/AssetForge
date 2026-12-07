@@ -133,7 +133,13 @@ assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
 ```
 
 - **Drivers** are found by name (`breast`/`pectoral`/`chest` for chest;
-  hair/skirt chain roots), or named exactly with `bones=`.
+  hair/skirt chain roots, with `braid` counted as hair — back-hair meshes
+  are commonly weighted to `Braid.*` chains, verified on Juniper's
+  `HairTails`), or named exactly with `bones=`. Hair/skirt also keep
+  matched bones whose name stem differs from their parent's (e.g.
+  `HairLongB.*` under `HairLongRoot`): those are distinct visible locks
+  and get their own spring stage, instead of swinging rigidly with the
+  root mass.
 - **Chest** secondaries are split left/right and carry painted weights taken
   from each vertex's existing weight on the driver bone's whole chain
   (scaled to `amplitude=`, default 65%; the rest of its weights scale down
@@ -149,12 +155,21 @@ assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
   torso motion instead of following it — and swing is clamped to 46° from
   the rigid direction.
 - **Hair/skirt** secondaries are inserted between the root bone and its
-  children, so the whole strand swings from its root; existing weights are
-  untouched.
-- **Spring**: stiffness (1/s², default 90 ≈ firm, 25 ≈ floppy), damping as
-  a fraction of critical (default 0.25 = lively overshoot), optional
-  gravity sag. The bake runs over the armature action's frame range
-  (`frames=` overrides) at 8 substeps per frame.
+  children, so the whole strand swings from its root, and verts near the
+  strand chain also take a painted secondary share (proximity to the chain
+  polyline, existing weights scaled down to compensate) — back hair that
+  artists skin rigidly to spine bones therefore swings too instead of
+  staying glued to the torso. Painting falloff is local to the root bone
+  (capped at 0.10 m), every vertex's total secondary share across all
+  strands is capped at `amplitude=`, and spine-weighted painting only
+  applies on meshes that already participate in the chain's skinning —
+  temple skin on the body mesh is dominantly spine-weighted too, and
+  painting it made the face ride the hair springs.
+- **Spring**: stiffness (1/s², default 90 ≈ firm, 25 ≈ floppy; hair runs
+  at 0.45× and skirts at 0.6× that, so locks lag visibly where chest mass
+  would track rigidly), damping as a fraction of critical (default 0.25 =
+  lively overshoot), optional gravity sag. The bake runs over the armature
+  action's frame range (`frames=` overrides) at 8 substeps per frame.
 - Output is a copy `.blend` (source untouched), motion-strip previews at
   frames across the range, and a report (drivers, secondaries, keys baked,
   largest applied angle). `JIGGLE-VISUAL` stays `NOT_TESTED` until the

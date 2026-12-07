@@ -111,10 +111,35 @@ def _find_drivers(armature, regions, explicit):
                 # Chain roots only: a matched bone whose parent is not itself
                 # matched. (Rigify parents DEF-breast to MCH-breast, so a
                 # name-based test on the parent would exclude every root.)
+                # Hair/skirt also keep matched bones whose stem differs from
+                # their parent's (HairLongB.* under HairLongRoot): those are
+                # distinct visible locks and need their own spring stage; a
+                # single root spring leaves them swinging rigidly as one mass.
                 matched = {_bone_name(bone) for bone in hits}
+
+                def _stem(name):
+                    lowered = name.lower()
+                    while True:
+                        stripped = lowered.rstrip("0123456789.")
+                        if stripped == lowered:
+                            break
+                        lowered = stripped
+                    for suffix in (".l", ".r", "_l", "_r", "left", "right"):
+                        if lowered.endswith(suffix):
+                            lowered = lowered[: -len(suffix)]
+                            break
+                    return lowered.rstrip("0123456789.").rstrip(".")
+
                 hits = [bone for bone in hits
-                        if bone.parent is None or _bone_name(bone.parent) not in matched]
-            if hits:
+                        if bone.parent is None
+                        or _bone_name(bone.parent) not in matched
+                        or (region in ("hair", "skirt")
+                            and _stem(_bone_name(bone)) != _stem(_bone_name(bone.parent)))]
+            if region in ("hair", "skirt"):
+                # Union across patterns: HairF strands and Braid chains are
+                # both hair; first-pattern-wins would miss the braids.
+                chosen.extend(bone for bone in hits if bone not in chosen)
+            elif hits:
                 chosen = hits
                 break
         if region == "chest":
@@ -434,6 +459,9 @@ def main() -> int:
                 specs[name] = {
                     "driver": driver_name,
                     "driver_groups": _chain_group_names(driver),
+                    "segments": [(Vector(armature.data.bones[g].head_local),
+                                  Vector(armature.data.bones[g].tail_local))
+                                 for g in _chain_group_names(driver) if g in armature.data.bones],
                     "region": region,
                     "head_rest": Vector(secondary.head),
                     "tail_rest": Vector(secondary.tail),
@@ -449,16 +477,42 @@ def main() -> int:
             bpy.context.scene.collection.objects.unlink(armature)
         if not specs:
             continue
-        # Paint chest weights: scale existing deform weights down, add ours.
-        # The share comes from the vertex's existing weight on the driver
-        # bone wherever that group exists: every clothing layer over the
-        # same skin then takes the identical secondary share and moves as
-        # one piece, instead of shearing apart by point-proximity (which
-        # also painted distant verts like hands). Proximity is only the
-        # fallback for meshes whose groups don't name the driver bone.
+        # Paint weights: scale existing deform weights down, add ours.
+        # Chest shares come from each vertex's existing weight on the driver
+        # chain (every clothing layer over the same skin then takes the
+        # identical share and moves as one piece); hair/skirt shares come
+        # from proximity to the strand polyline (spine-weighted back hair
+        # still swings). A per-vertex cumulative cap at `amplitude` stops
+        # many overlapping strands stacking a vertex to ~100% secondary,
+        # which read as the whole hair mass swinging detached.
+        share_by_mesh: dict[str, list[float]] = {}
+        # Dominant skinning group per vertex, snapshot before any painting
+        # mutates weights. Strand painting must never reach face/head verts:
+        # eligibility below checks this snapshot, not proximity alone.
+        dominant_by_mesh: dict[str, list[str | None]] = {}
+        for mesh, _points in verts_by_mesh:
+            dominants: list[str | None] = []
+            for vertex in mesh.data.vertices:
+                best_name, best_weight = None, -1.0
+                for entry in vertex.groups:
+                    if entry.weight > best_weight:
+                        best_weight = entry.weight
+                        best_name = mesh.vertex_groups[entry.group].name
+                dominants.append(best_name)
+            dominant_by_mesh[mesh.name] = dominants
         for name, spec in specs.items():
-            if spec["region"] in ("hair", "skirt"):
-                continue
+            is_strand = spec["region"] in ("hair", "skirt")
+            segments = spec.get("segments") or []
+            # Local falloff from the root bone's own length, NOT the total
+            # chain length: a long chain's 35% would paint half the head.
+            root_len = (segments[0][1] - segments[0][0]).length if segments else 0.1
+            paint_radius = min(max(0.6 * root_len, 0.035), 0.10)
+            chain_center = None
+            chain_bound = 0.0
+            if segments:
+                endpoints = [point for seg in segments for point in seg]
+                chain_center = sum(endpoints, Vector((0.0, 0.0, 0.0))) / len(endpoints)
+                chain_bound = max((point - chain_center).length for point in endpoints) + paint_radius * 3.0
             for mesh, points in verts_by_mesh:
                 group = mesh.vertex_groups.get(name) or mesh.vertex_groups.new(name=name)
                 driver_group = mesh.vertex_groups.get(spec["driver"])
@@ -483,8 +537,46 @@ def main() -> int:
                                 break
                 per_mesh = dict((m.name, w) for m, w in spec["weights"]) if spec["weights"] is not None else None
                 mesh_weights = per_mesh.get(mesh.name) if per_mesh else None
+                mesh_has_chain = existing is not None and sum(1 for w in existing if w > 0.02) > max(1, len(points) // 100)
                 for index, point in enumerate(points):
-                    if existing is not None:
+                    if is_strand:
+                        # Proximity to the strand polyline: back hair weighted
+                        # to spine bones (rigid by skinning) still gets a
+                        # secondary share near the chain, so long hair swings
+                        # instead of staying glued to the torso. The bounding
+                        # sphere rejects distant verts before segment math.
+                        # Eligibility: only verts already on the chain, or
+                        # dominantly spine/neck weighted (back hair). Face and
+                        # head verts dominantly weighted elsewhere are never
+                        # painted — proximity alone would make the face ride
+                        # the hair springs.
+                        chain_weight = existing[index] if existing is not None else 0.0
+                        dominant = dominant_by_mesh.get(mesh.name, [None] * len(points))[index]
+                        # Spine/neck eligibility only on meshes that already
+                        # participate in this chain's skinning: temple skin
+                        # on the body mesh is dominantly spine-weighted too,
+                        # and proximity alone would make it ride the springs.
+                        eligible = chain_weight > 0.02 or (
+                            mesh_has_chain
+                            and dominant is not None
+                            and ("spine" in dominant.lower() or "neck" in dominant.lower()))
+                        if not eligible or chain_center is None or (point - chain_center).length > chain_bound:
+                            weight = 0.0
+                        else:
+                            best = None
+                            for seg_head, seg_tail in segments:
+                                seg = seg_tail - seg_head
+                                seg_len2 = seg.dot(seg)
+                                if seg_len2 < 1e-12:
+                                    dist = (point - seg_head).length
+                                else:
+                                    t = max(0.0, min(1.0, (point - seg_head).dot(seg) / seg_len2))
+                                    dist = (point - (seg_head + seg * t)).length
+                                if best is None or dist < best:
+                                    best = dist
+                            proximity = math.exp(-((best / paint_radius) ** 2)) if best is not None else 0.0
+                            weight = args.amplitude * 0.5 * proximity
+                    elif existing is not None:
                         weight = args.amplitude * min(1.0, existing[index] * 1.8)
                         if mesh_weights is None:
                             dist = (point - spec["side_centre"]).length
@@ -495,12 +587,15 @@ def main() -> int:
                         dist = (point - spec["side_centre"]).length
                         weight = args.amplitude * math.exp(-((dist / max(spec["radius"], 1e-9)) ** 2))
                     weight = min(weight, 0.85)
+                    share = share_by_mesh.setdefault(mesh.name, [0.0] * len(points))
+                    weight = min(weight, max(0.0, args.amplitude - share[index]))
                     if weight <= 0.01:
                         continue
                     vertex = mesh.data.vertices[index]
                     for group_entry in vertex.groups:
                         group_entry.weight *= (1.0 - weight)
                     group.add([index], weight, "REPLACE")
+                    share[index] += weight
                     painted[mesh.name] = painted.get(mesh.name, 0) + 1
         # Bake the spring onto the secondaries.
         if armature.animation_data is None:
@@ -510,17 +605,32 @@ def main() -> int:
         series = _driver_world_series(armature, specs, frame_range)
         max_lag = 0.0
         keyed = 0
-        for name, spec in specs.items():
-            simulated = _simulate(series[name], args.stiffness, args.damping, args.gravity, fps)
-            pose_bone = armature.pose.bones[name]
-            pose_bone.rotation_mode = "QUATERNION"
-            secondary_rest = armature.data.bones[name]
-            for frame, tip_world, anchor_world in simulated:
-                scene = bpy.context.scene
-                scene.frame_set(frame)
-                dg = bpy.context.evaluated_depsgraph_get()
-                evaluated = armature.evaluated_get(dg)
-                driver_pose = evaluated.pose.bones[spec["driver"]]
+        simulated_by_name = {
+            # Hair and skirts are lighter than chest mass: scale the spring
+            # per region so shipped defaults lag visibly instead of tracking
+            # rigidly (at stiffness 90 a gentle head sway lags ~3 mm).
+            name: _simulate(series[name], args.stiffness * {"hair": 0.45, "skirt": 0.6}.get(spec["region"], 1.0),
+                            args.damping, args.gravity, fps)
+            for name, spec in specs.items()
+        }
+        for pose_bone_name in specs:
+            armature.pose.bones[pose_bone_name].rotation_mode = "QUATERNION"
+        # Frame-major: one depsgraph evaluation per frame for every
+        # secondary (27 hair strands would otherwise re-evaluate per bone).
+        frames = [frame for frame, _, _ in next(iter(series.values()))] if series else []
+        for index, frame in enumerate(frames):
+            scene = bpy.context.scene
+            scene.frame_set(frame)
+            dg = bpy.context.evaluated_depsgraph_get()
+            evaluated = armature.evaluated_get(dg)
+            pose_rots = {}
+            for spec in specs.values():
+                if spec["driver"] not in pose_rots:
+                    pose_rots[spec["driver"]] = evaluated.pose.bones[spec["driver"]].matrix.to_3x3()
+            for name, spec in specs.items():
+                _, tip_world, anchor_world = simulated_by_name[name][index]
+                pose_bone = armature.pose.bones[name]
+                secondary_rest = armature.data.bones[name]
                 # tail dir in armature space = pose_rot @ rest_rot^-1 @ sec_rest_rot @ q @ +Y
                 # => q @ +Y = sec_rest_rot^-1 @ rest_rot @ pose_rot^-1 @ arm_dir
                 world_dir = (tip_world - anchor_world)
@@ -528,7 +638,7 @@ def main() -> int:
                     continue
                 world_dir.normalize()
                 arm_dir = (armature.matrix_world.inverted().to_3x3() @ world_dir).normalized()
-                pose_rot = driver_pose.matrix.to_3x3()
+                pose_rot = pose_rots[spec["driver"]]
                 rest_rot = armature.data.bones[spec["driver"]].matrix_local.to_3x3()
                 target_local = (secondary_rest.matrix_local.to_3x3().inverted()
                                 @ (rest_rot @ (pose_rot.inverted() @ arm_dir))).normalized()

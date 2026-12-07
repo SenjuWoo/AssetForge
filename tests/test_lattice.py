@@ -159,6 +159,13 @@ class ImageWarpTests(unittest.TestCase):
         mesh = lattice._warp_native(image, bands, None, 1.0)
         self.assertLess(edge_jitter(bicubic), edge_jitter(mesh))
 
+    def test_region_mask_is_solid_at_the_band_and_black_outside(self):
+        mask = lattice.region_mask(200, 260, "hips")
+        self.assertEqual(mask.size, (200, 260))
+        self.assertGreater(mask.getpixel((100, 156)), 200)  # cy 0.60 * 260
+        self.assertEqual(mask.getpixel((2, 2)), 0)
+        self.assertEqual(mask.getpixel((100, 10)), 0)
+
     def test_alpha_survives_the_warp(self):
         from PIL import Image
 
