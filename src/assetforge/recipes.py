@@ -36,6 +36,7 @@ STEP_NAMES = {
     "blender.sprites",
     "blender.lattice",
     "image.lattice",
+    "blender.jiggle",
     "blender.skills.build",
     "blender.skills.material",
     "blender.skills.qa",

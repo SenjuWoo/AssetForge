@@ -62,6 +62,12 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
   dependencies stay zero — the mesh path was measured combing hard ink edges and demoted). Depth pushes are front-biased by construction: a symmetric front-to-back scale grows
   a back hump where a chest was asked for. Visual approval stays a human gate (`LATTICE-VISUAL`),
   because band extents measure width, not whether the result looks right.
+- **Jiggle is baked, not constrained (0.15.0).** `mesh-jiggle` simulates the spring itself and
+  writes rotation keys, instead of depending on a physics addon (Wiggle/Jiggle Physics/SpringFX
+  stay the user's choice for live tweaking; a baked file plays everywhere, including exports).
+  Band centres may anchor to the skeleton (`anchor=bones`) so presets survive VRoid proportions;
+  the saturday06 VRM addon is detected read-only (`blender-vrm-addon`), never installed or enabled
+  by AssetForge.
 
 ## Earlier
 

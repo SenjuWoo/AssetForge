@@ -294,5 +294,70 @@ class BlenderLatticeTests(unittest.TestCase):
             self.assertIn("CAGE True", out, out[-1200:])
 
 
+    def test_bone_anchor_uses_the_skeleton(self):
+        blender = providers.get("blender")
+        if not blender.get("available"):
+            self.skipTest("Blender is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            source = tmp_path / "vrm-body.blend"
+            script = tmp_path / "make_vrm.py"
+            script.write_text(textwrap.dedent(f"""
+                import bpy
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=24, radius=1.0, location=(0, 0, 1.0))
+                body = bpy.context.active_object
+                body.name = "Body"
+                body.scale = (0.30, 0.20, 1.0)
+                bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+                group = body.vertex_groups.new(name="hips")
+                group.add(list(range(len(body.data.vertices))), 1.0, "REPLACE")
+                arm_data = bpy.data.armatures.new("Rig")
+                arm = bpy.data.objects.new("Rig", arm_data)
+                bpy.context.collection.objects.link(arm)
+                bpy.context.view_layer.objects.active = arm
+                bpy.ops.object.mode_set(mode="EDIT")
+                layout = {{"hips": ((0, 0, 0.95), (0, 0, 1.12)), "spine": ((0, 0, 1.12), (0, 0, 1.30)),
+                          "chest": ((0, 0, 1.30), (0, 0, 1.52)),
+                          "upperLeg.L": ((0.10, 0, 0.92), (0.10, 0, 0.48)),
+                          "upperLeg.R": ((-0.10, 0, 0.92), (-0.10, 0, 0.48))}}
+                made = {{}}
+                for bone_name, (head, tail) in layout.items():
+                    created = arm_data.edit_bones.new(bone_name)
+                    created.head = head
+                    created.tail = tail
+                    made[bone_name] = created
+                made["spine"].parent = made["hips"]
+                made["chest"].parent = made["spine"]
+                made["upperLeg.L"].parent = made["hips"]
+                made["upperLeg.R"].parent = made["hips"]
+                bpy.ops.object.mode_set(mode="OBJECT")
+                mod = body.modifiers.new("Armature", "ARMATURE")
+                mod.object = arm
+                mat = bpy.data.materials.new("M")
+                mat.use_nodes = True
+                body.data.materials.append(mat)
+                bpy.ops.wm.save_as_mainfile(filepath=r"{source.as_posix()}")
+            """).strip(), encoding="utf-8")
+            made = subprocess.run(
+                [blender["path"], "-b", "--factory-startup", "--python", str(script)],
+                capture_output=True, text=True, errors="replace", timeout=180,
+            )
+            self.assertEqual(made.returncode, 0, (made.stderr or made.stdout)[-1200:])
+            project = Project.init(tmp_path / "project", "Anchored body")
+            ran = run_cli(
+                ["run", "mesh-lattice", "--input", str(source),
+                 "--set", "region=chest", "--set", "anchor=bones", "--set", "amount=40",
+                 "--set", "preview_size=240", "--json"],
+                project.root,
+            )
+            self.assertEqual(ran.returncode, 0, ran.stdout[-1500:] + ran.stderr[-1500:])
+            produced = list(project.root.rglob("*-lattice.json"))
+            detail = json.loads(produced[0].read_text(encoding="utf-8"))
+            self.assertEqual(detail["anchor"]["mode"], "bones", detail)
+            self.assertIn("chest", detail["anchor"]["bones"], detail)
+            self.assertGreater(detail["band_after"]["x_rms"], detail["band_before"]["x_rms"] * 1.08, detail)
+
+
 if __name__ == "__main__":
     unittest.main()

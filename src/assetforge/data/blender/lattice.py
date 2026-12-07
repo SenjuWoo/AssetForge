@@ -29,7 +29,7 @@ if not _src:
 if _src not in sys.path:
     sys.path.insert(0, _src)
 
-from assetforge.lattice import bands_3d, displace_point  # noqa: E402
+from assetforge.lattice import BONE_ANCHORS, bands_3d, displace_point  # noqa: E402
 
 WIDGET_PREFIXES = ("WGT-", "cs_", "Bone.Shape")
 LATTICE_NAME = "AF_Lattice"
@@ -47,6 +47,7 @@ def _args():
     parser.add_argument("--falloff", type=float, default=1.0)
     parser.add_argument("--center", default="")
     parser.add_argument("--front", default="-y")
+    parser.add_argument("--anchor", default="fractions")
     parser.add_argument("--objects", default="")
     parser.add_argument("--preview-dir", default="")
     parser.add_argument("--preview-size", type=int, default=640)
@@ -280,6 +281,7 @@ def main() -> int:
         raise RuntimeError("no eligible targets: name meshes with --objects, or use a rigged character")
     low, high = _bbox(picked)
     bands = bands_3d(args.region, args.amount, args.depth, args.falloff)
+    anchor_info = {"mode": args.anchor}
     if args.center:
         fractions = tuple(float(piece) for piece in args.center.split(","))
         centre = tuple(low[i] + fractions[i] * (high[i] - low[i]) for i in range(3))
@@ -295,6 +297,35 @@ def main() -> int:
             (main_low[1] + main_high[1]) / 2,
             (low[2] + high[2]) / 2,
         )
+    if args.anchor == "bones" and not args.center:
+        patterns = BONE_ANCHORS.get(args.region, ())
+        preferred = []
+        for obj in picked:
+            for mod in getattr(obj, "modifiers", []):
+                if mod.type == "ARMATURE" and mod.object is not None and mod.object not in preferred:
+                    preferred.append(mod.object)
+        armatures = preferred or [obj for obj in bpy.data.objects if obj.type == "ARMATURE"]
+        found = []
+        for pattern in patterns:
+            found = [(arm, bone) for arm in armatures for bone in arm.data.bones
+                     if pattern in bone.name.lower()]
+            if found:
+                break
+        if not found:
+            raise RuntimeError(
+                f"no anchor bone for region {args.region} (tried {', '.join(patterns) or 'none'}); "
+                "use anchor=fractions or name the centre with center=")
+        worlds = [arm.matrix_world @ bone.head_local for arm, bone in found]
+        centre_world = sum(worlds, Vector((0.0, 0.0, 0.0))) / len(worlds)
+        height = max(high[2] - low[2], 1e-9)
+        delta = (centre_world.z - low[2]) / height - bands[0]["z"]
+        bands = [dict(band, z=band["z"] + delta) for band in bands]
+        centre = (centre_world.x, centre_world.y, centre_world.z)
+        anchor_info = {
+            "mode": "bones",
+            "bones": sorted({bone.name for _, bone in found}),
+            "centre": [round(float(v), 4) for v in centre_world],
+        }
     front = "+y" if args.front == "+y" else "-y"
     front_sign = 1.0 if front == "+y" else -1.0
 
@@ -337,6 +368,7 @@ def main() -> int:
         "ok": True,
         "region": args.region,
         "bands": bands,
+        "anchor": anchor_info,
         "front": front,
         "bbox": {"min": [round(v, 4) for v in low], "max": [round(v, 4) for v in high]},
         "targets": [obj.name for obj in picked],

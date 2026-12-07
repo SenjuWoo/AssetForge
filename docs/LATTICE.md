@@ -31,6 +31,16 @@ share: in `thicc`, thighs take 0.8× and the waist cinch −0.3×), `depth=`
 overrides the front-to-back percent, and `falloff=` scales every band's
 height (30–300%).
 
+**Anchoring to bones (`anchor=bones`, models only).** Height fractions
+assume standing, normally-proportioned figures. A VRoid/VRM character
+(huge head, short legs) or a chibi breaks them, so `anchor=bones` takes the
+primary band's centre — and with it every band's height offset — from the
+skeleton itself: the `hips`/`chest`/`upperLeg`… bone of the target's
+armature (VRM humanoid names first, then Rigify `DEF-spine…`, then Daz
+names; the report names the bone used). If no candidate bone exists the run
+fails naming what it tried; use `anchor=fractions` or an explicit
+`center=` there.
+
 ## `mesh-lattice` (3D and Grease Pencil)
 
 ```bash
@@ -99,11 +109,56 @@ the same rule as every other visual recipe here.
 
 ## Limits, stated plainly
 
-- Bands are height fractions of one standing figure. A seated pose, a bent
-  spine or a close-up crop needs `custom`, and very large amounts will fold
-  the cage (B-spline overshoot) — the before/after renders exist so you see
-  that before shipping.
+- Bands are height fractions of one standing figure (or bone positions with
+  `anchor=bones`). A seated pose, a bent spine or a close-up crop needs
+  `custom`, and very large amounts will fold the cage (B-spline overshoot)
+  — the before/after renders exist so you see that before shipping.
 - In 3D the cage is axis-aligned and Z-up; characters modelled lying down
   or rotated need their rest pose straightened first.
 - Clothing that is hidden in the viewport (alternate outfits) is skipped by
   the auto target rule; name it in `objects=` if it should follow.
+
+## Jiggle bones (`mesh-jiggle`)
+
+Reshaping changes the rest pose; jiggle animates it. `mesh-jiggle` adds a
+secondary bone under each driver bone and **bakes** a spring simulation to
+rotation keys, driven by the character's existing animation — chest, hair
+strands and skirts bounce and lag behind the body, with no addon needed at
+runtime (the keys travel with the file and export with the GLB).
+
+```bash
+assetforge run mesh-jiggle --input character.blend --set regions=chest
+assetforge run mesh-jiggle --input character.blend --set regions=hair,skirt --set stiffness=45 --set damping=18
+assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
+```
+
+- **Drivers** are found by name (`breast`/`pectoral`/`chest` for chest;
+  hair/skirt chain roots), or named exactly with `bones=`.
+- **Chest** secondaries are split left/right and carry painted weights taken
+  from each vertex's existing weight on the driver bone's whole chain
+  (scaled to `amplitude=`, default 65%; the rest of its weights scale down
+  to compensate). Every clothing layer over the same skin therefore takes
+  the identical secondary share and moves as one piece — point-proximity
+  painting instead gave each layer a different share and sheared them into
+  each other at bounce peaks (found on the owner's Juniper test). Proximity
+  is only the fallback when a mesh has no vertex group naming the driver
+  chain. One driver system per side is used (Rigify carries both DEF-breast
+  and the original Breast bones; painting both splits weights by processing
+  order and the springs fight). The spring damps velocity *relative* to the
+  rigid-follow point — damping absolute velocity lags the chest behind fast
+  torso motion instead of following it — and swing is clamped to 46° from
+  the rigid direction.
+- **Hair/skirt** secondaries are inserted between the root bone and its
+  children, so the whole strand swings from its root; existing weights are
+  untouched.
+- **Spring**: stiffness (1/s², default 90 ≈ firm, 25 ≈ floppy), damping as
+  a fraction of critical (default 0.25 = lively overshoot), optional
+  gravity sag. The bake runs over the armature action's frame range
+  (`frames=` overrides) at 8 substeps per frame.
+- Output is a copy `.blend` (source untouched), motion-strip previews at
+  frames across the range, and a report (drivers, secondaries, keys baked,
+  largest applied angle). `JIGGLE-VISUAL` stays `NOT_TESTED` until the
+  strip is inspected and the run repeated with approval — a still strip
+  can prove keys exist, not that the bounce feels right.
+- A character with no animation bakes rest keys (the spring has nothing to
+  chase); animate first, jiggle second.

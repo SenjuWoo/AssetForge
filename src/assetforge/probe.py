@@ -137,6 +137,9 @@ def _probe_mesh(path: Path) -> dict:
         recommend.append(_step("mesh-lattice",
                                "a Blender scene: reshape a rigged character with a lattice cage (region=hips|thighs|chest|waist|belly|butt|thicc), cage stays live in the saved copy",
                                f"assetforge run mesh-lattice --input {_quote(path)} --set region=thicc"))
+        recommend.append(_step("mesh-jiggle",
+                               "a Blender scene: add baked jiggle bones (secondary bones + spring keys from the existing animation, no addon at runtime)",
+                               f"assetforge run mesh-jiggle --input {_quote(path)} --set regions=chest"))
     return {"facts": facts, "findings": findings, "recommend": recommend}
 
 

@@ -2065,6 +2065,7 @@ def _blender_lattice(ctx: Context) -> dict:
         provider, source, out_blend, out_glb,
         region=clean["region"], amount=clean["amount"], depth=clean["depth"],
         falloff=clean["falloff"], center=clean["center"], front=clean["front"],
+        anchor=clean["anchor"],
         objects=",".join(clean["objects"]), preview_dir=preview_dir,
         preview_size=int(ctx.params.get("preview_size") or 640),
         timeout=float(ctx.params.get("timeout") or 900),
@@ -2121,6 +2122,66 @@ def _blender_lattice(ctx: Context) -> dict:
     if failed:
         detail += f"; {len(failed)} refused"
     return {"status": status, "detail": detail}
+
+
+def _blender_jiggle(ctx: Context) -> dict:
+    provider = _provider(ctx, "blender")
+    source = ctx.outputs.get("blend") or ctx.outputs.get("jiggle_blend")
+    if source is None:
+        try:
+            source = ctx.input("source")
+        except RunFailed:
+            source = next((path for path in ctx.copied.values() if path.is_file()), None)
+    if source is None or not Path(source).is_file():
+        raise RunFailed("mesh-jiggle needs one .blend or .glb as --input")
+    source = Path(source)
+    try:
+        clean = lattice.validate_jiggle_params(ctx.params)
+    except lattice.LatticeError as exc:
+        raise RunFailed(str(exc)) from exc
+    out_blend = ctx.asset.path("outputs", f"{_base(source)}-jiggle.blend")
+    preview_dir = ctx.asset.path("previews", f"{_base(source)}-jiggle")
+    result = adapters.blender_jiggle(
+        provider, source, out_blend,
+        regions=",".join(clean["regions"]), bones=",".join(clean["bones"]),
+        stiffness=clean["stiffness"], damping=clean["damping"],
+        amplitude=clean["amplitude"], gravity=clean["gravity"],
+        frames=clean["frames"], preview_dir=preview_dir,
+        preview_size=int(ctx.params.get("preview_size") or 480),
+        timeout=float(ctx.params.get("timeout") or 900),
+    )
+    report = result.get("report") or {}
+    ctx.outputs["jiggle"] = report
+    ctx.outputs["blend"] = out_blend
+    ctx.artifact(out_blend, "source", "jiggle-boned blend")
+    views = []
+    for name in report.get("previews") or []:
+        path = preview_dir / name
+        if path.is_file():
+            ctx.artifact(path, "preview", name)
+            views.append(path)
+    compare = None
+    if len(views) >= 2:
+        compare = ctx.asset.path("previews", f"{_base(source)}-jiggle-strip.png")
+        lattice.compare_grid([views], compare, labels=["JIGGLE BAKE: frames across the range"])
+        ctx.artifact(compare, "preview", "jiggle motion strip")
+    secondaries = report.get("secondaries") or {}
+    bakes = report.get("bakes") or []
+    keyed = sum(int(bake.get("keyed") or 0) for bake in bakes)
+    max_angle = max((float(bake.get("max_angle_deg") or 0) for bake in bakes), default=0.0)
+    status = "PASS" if secondaries and keyed else "WARNING"
+    ctx.validation.append({"artifact": out_blend.name, "id": "JIGGLE-001", "status": status,
+                           "detail": f"{len(secondaries)} secondary bone(s) baked over {keyed} key(s) "
+                                     f"(stiffness {clean['stiffness']:g}, damping {clean['damping']:g}, "
+                                     f"max applied angle {max_angle:.1f}°); drivers: "
+                                     + ", ".join(sorted({spec.get('driver', '?') for spec in secondaries.values()}))})
+    visual_status, visual_detail = _blender_visual_review(
+        str(ctx.params.get("visual_review") or "pending"), str(ctx.params.get("approval_note") or ""))
+    ctx.validation.append({"artifact": (compare or out_blend).name, "id": "JIGGLE-VISUAL",
+                           "status": visual_status, "detail": visual_detail})
+    ctx.report(f"{_base(source)}-jiggle.json", report)
+    return {"status": status,
+            "detail": f"{len(secondaries)} jiggle bone(s) baked ({keyed} keys, max {max_angle:.1f}°)"}
 
 
 def _image_lattice(ctx: Context) -> dict:
@@ -2189,6 +2250,7 @@ HANDLERS = {
     "blender.convert": _blender_convert,
     "blender.sprites": _blender_sprites,
     "blender.lattice": _blender_lattice,
+    "blender.jiggle": _blender_jiggle,
     "blender.skills.build": _blender_skills_build,
     "blender.skills.material": _blender_skills_material,
     "blender.skills.qa": _blender_skills_qa,
@@ -2291,6 +2353,7 @@ STEP_PROVIDERS = {
     "blender.sample": ["blender"], "blender.gameready": ["blender"], "blender.convert": ["blender"],
     "blender.sprites": ["blender", "pillow"],
     "blender.lattice": ["blender", "pillow"],
+    "blender.jiggle": ["blender", "pillow"],
     **{f"blender.skills.{name}": ["blender-skills", "blender"] for name in ("build", "material", "qa", "export", "run")},
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
     "comfyforge.music": lambda params: ["comfy-forge"] + (["audio-sfx?"] if params.get("check", True) else []),
@@ -2356,6 +2419,11 @@ def _check_params(recipe: dict, params: dict) -> None:
                 lattice.validate_params(params, three_dimensional=three_dimensional)
             except lattice.LatticeError as exc:
                 raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+    if "blender.jiggle" in recipe.get("steps", []):
+        try:
+            lattice.validate_jiggle_params(params)
+        except lattice.LatticeError as exc:
+            raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
 
 
 def _check_providers(recipe: dict, params: dict, project: Project) -> None:
