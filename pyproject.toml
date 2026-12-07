@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "assetforge"
-version = "0.13.0"
+version = "0.14.0"
 description = "Standalone asset production, validation and export toolkit for AI-assisted game work"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,8 +18,8 @@ Repository = "https://github.com/SenjuWoo/AssetForge"
 Changelog = "https://github.com/SenjuWoo/AssetForge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-images = ["Pillow>=10.3"]
-dev = ["Pillow>=10.3", "jsonschema>=4"]
+images = ["Pillow>=10.3", "numpy>=1.26"]
+dev = ["Pillow>=10.3", "numpy>=1.26", "jsonschema>=4"]
 
 [project.scripts]
 assetforge = "assetforge.cli:main"

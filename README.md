@@ -20,6 +20,7 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Video editing.** `assetforge video` cuts, crops, scales, speeds up, reverses and boomerangs clips, makes seamless loops, stretches a loop to an exact length and frame count with motion interpolation, stamps a machine-readable timecode strip (so a shader or script can tell which frame a player shows), and pulls evenly spaced frames for texture atlases. Output is H.264 yuv420p, which every player and Media Foundation decode. No project needed; details in [docs/VIDEO.md](docs/VIDEO.md).
 - **Ask before you act.** `probe` reads any file or folder with no project and no writes: triangles, textures, rig, animations, which export budgets it fits, and the exact recipe command to run next.
 - **Game-ready meshes, enforced.** `mesh-gameready` collapses a sculpt-density GLB in Blender under a hard triangle cap (20,000 by default) and shrinks textures, then validates the result. Over the cap is a failure, not a warning.
+- **Thicker characters, by lattice.** `mesh-lattice` puts a real Blender lattice cage over a rigged `.blend` (body and clothing together, modifier before the Armature so the rig still poses it; Grease Pencil strokes included) and widens a named region — hips, thighs, chest, waist, belly, butt, `thicc` — with front/back-aware depth, saving a copy with the cage live. `image-lattice` does the same to a flat picture through a 2D B-spline cage. Both write front and three-quarter before/after comparisons. Details in [docs/LATTICE.md](docs/LATTICE.md).
 - **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle in 1 to 16 facings, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all.
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
@@ -54,7 +55,7 @@ The installer needs Python 3.11 or newer (`python` or the `py` launcher) and wri
 
 | Optional provider | Unlocks |
 |---|---|
-| Blender 5.2+ | `mesh-convert`, `mesh-gameready`, `sprite-render`, the `blender-*` recipes |
+| Blender 5.2+ | `mesh-convert`, `mesh-gameready`, `mesh-lattice`, `sprite-render`, the `blender-*` recipes |
 | [blender-skills](https://github.com/EL4CTEO/blender-skills) | the Blender QA gate, PBR presets, export pipelines, LODs, retopology and UV packing |
 | Blender MCP 2.5.0 (`mcp-for-blender`, pinned, optional) | nothing in AssetForge — live-Blender control for an agent chat; `doctor` reports uvx and the addon protocol |
 | Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize` and official glTF conformance |
@@ -94,13 +95,14 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-35 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+37 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
 | Any mesh to one validated GLB | `mesh-convert` (FBX, OBJ, STL, PLY, glTF, USD, Alembic, `.blend`; rigs and animations kept) |
 | Inspect, validate, optimize a GLB | `glb-inspect`, `glb-optimize` |
 | Under a triangle budget | `mesh-gameready` (`budget=game` 20,000, `hero` 30,000, `accessory` 4,000) |
+| Reshape a character's proportions | `mesh-lattice` (3D/Grease Pencil cage in Blender), `image-lattice` (2D cage on a picture): `region=hips\|thighs\|chest\|waist\|belly\|butt\|thicc` |
 | A 3D model from a picture | `comfy-3d` |
 | Sprites of a 3D model | `sprite-render` |
 | A sprite from words | `sprite-generate`, then `pixel-art` for a pixel game |
@@ -117,7 +119,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ![Terminal (0.9.1, when there were 31 recipes): assetforge recipes lists them from audio-music to texture-tileable; assetforge run texture-pbr on a 256 px PNG succeeds with one material: base colour, normal (OpenGL), height, roughness, occlusion, metallic and ORM](docs/presentation/screenshot-recipes.png)
 
-Guides: [game-ready meshes](docs/GAME-READY.md) · [textures and sprites](docs/TEXTURES-SPRITES.md) · [audio](docs/AUDIO.md).
+Guides: [game-ready meshes](docs/GAME-READY.md) · [textures and sprites](docs/TEXTURES-SPRITES.md) · [audio](docs/AUDIO.md) · [lattice reshaping](docs/LATTICE.md).
 
 ## Commands
 

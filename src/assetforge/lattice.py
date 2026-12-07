@@ -1,0 +1,536 @@
+"""Lattice-style body reshaping for 3D models and flat pictures.
+
+A Blender lattice is a cage of control points inside a Lattice modifier:
+geometry inside the cage follows the cage's deformation through B-spline
+interpolation, smoothly and non-destructively. The same idea reshapes a
+character in every medium AssetForge handles:
+
+- 3D meshes (and Grease Pencil stroke objects, which carry their own
+  `GREASE_PENCIL_LATTICE` modifier): the real Blender cage, built by
+  `data/blender/lattice.py` from the band presets here.
+- Flat pictures: a 2D B-spline cage with the same semantics (control points
+  displaced by smooth regional bands, picture inverse-mapped through the
+  cage), implemented with Pillow alone so the core stays dependency-free.
+
+Bands are defined in fractions of the subject, never pixels or metres, so one
+preset reads the same on a 1.8 m character and a 2000 px illustration:
+`hips`, `thighs`, `chest`, `waist`, `belly`, `butt`, `thicc` (hips + thighs
+with a slight waist cinch) and `custom` (the caller's centre and amount).
+
+`amount=0` keeps each band's default percent; any other amount replaces the
+horizontal scale and each band keeps its share of it (thighs 0.8x hips, the
+waist cinch -0.3x). `depth` is the front-to-back percent for 3D (and the
+vertical percent for pictures); 0 keeps each band's default ratio to its
+horizontal scale. `falloff` scales every band's width (30-300%).
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from . import images
+
+REGIONS = ("hips", "thighs", "chest", "waist", "belly", "butt", "thicc", "custom")
+
+# 3D bands: (centre height fraction from the bbox floor, sigma fraction,
+# share of an explicit amount, depth as a fraction of the effective x
+# percent, default x percent). Signs move points away from the body axis.
+_BANDS_3D: dict[str, tuple] = {
+    "hips": ((0.53, 0.10, 1.0, 0.50, 30.0),),
+    "thighs": ((0.34, 0.12, 1.0, 0.40, 24.0),),
+    "chest": ((0.72, 0.105, 1.0, 1.25, 17.0),),
+    "waist": ((0.60, 0.07, 1.0, 0.50, -12.0),),
+    "belly": ((0.56, 0.09, 1.0, 1.30, 14.0),),
+    "butt": ((0.52, 0.09, 1.0, 4.00, 8.0),),
+    "thicc": (
+        (0.53, 0.10, 1.0, 0.50, 30.0),
+        (0.34, 0.12, 0.80, 0.40, 24.0),
+        (0.60, 0.07, -0.30, 0.50, -8.0),
+    ),
+    "custom": ((0.50, 0.12, 1.0, 0.50, 20.0),),
+}
+
+# 2D bands: (centre height fraction from the top, sigma fraction, share of an
+# explicit amount, default x percent). y in a picture is measured down.
+_BANDS_2D: dict[str, tuple] = {
+    "hips": ((0.60, 0.10, 1.0, 14.0),),
+    "thighs": ((0.80, 0.13, 1.0, 16.0),),
+    "chest": ((0.38, 0.10, 1.0, 12.0),),
+    "waist": ((0.51, 0.07, 1.0, -8.0),),
+    "belly": ((0.55, 0.09, 1.0, 10.0),),
+    "butt": ((0.62, 0.11, 1.0, 12.0),),
+    "thicc": (
+        (0.60, 0.10, 1.0, 14.0),
+        (0.80, 0.13, 0.85, 16.0),
+        (0.51, 0.07, -0.35, -6.0),
+    ),
+    "custom": ((0.55, 0.12, 1.0, 14.0),),
+}
+
+
+class LatticeError(ValueError):
+    pass
+
+
+def _percent(name: str, value, low: float, high: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise LatticeError(f"{name} must be a number, got {value!r}") from exc
+    if not low <= number <= high:
+        raise LatticeError(f"{name} must be between {low:g} and {high:g}, got {number:g}")
+    return number
+
+
+def _centre(raw, parts: int, name: str = "center") -> tuple[float, ...] | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    pieces = [piece.strip() for piece in text.split(",")]
+    if len(pieces) != parts:
+        raise LatticeError(f"{name} must be {parts} comma-separated fractions (0 to 1), got {raw!r}")
+    values = tuple(_percent(name, piece, 0.0, 1.0) for piece in pieces)
+    return values
+
+
+def validate_params(params: dict, *, three_dimensional: bool) -> dict:
+    """Clean and range-check lattice parameters before any job is created."""
+    region = str(params.get("region") or "thicc").strip().lower()
+    if region not in REGIONS:
+        raise LatticeError(f"region must be one of {', '.join(REGIONS)}, got {region!r}")
+    amount = _percent("amount", params.get("amount") or 0, -60, 150)
+    depth = _percent("depth", params.get("depth") or 0, -60, 150)
+    falloff = _percent("falloff", params.get("falloff") or 100, 30, 300) / 100.0
+    centre = _centre(params.get("center"), 3 if three_dimensional else 2)
+    if region == "custom" and centre is None:
+        raise LatticeError("region=custom needs center=<fractions>, such as center=0.5,0.5,0.53 for a model "
+                           "or center=0.5,0.6 for a picture")
+    objects = [item.strip() for item in str(params.get("objects") or "").split(",") if item.strip()]
+    front = str(params.get("front") or "auto").strip().lower()
+    if front not in ("auto", "-y", "+y"):
+        raise LatticeError(f"front must be auto, -y or +y, got {front!r}")
+    return {
+        "region": region,
+        "amount": amount,
+        "depth": depth,
+        "falloff": falloff,
+        "center": centre,
+        "objects": objects,
+        "front": "+y" if front == "+y" else "-y",
+    }
+
+
+def bands_3d(region: str, amount: float, depth: float, falloff: float) -> list[dict]:
+    """Resolved 3D bands: height fraction, sigma fraction, x/y percents."""
+    bands = []
+    for centre, sigma, share, ratio, default in _BANDS_3D[region]:
+        x = default if amount == 0 else amount * share
+        y = x * ratio if depth == 0 else depth * share
+        bands.append({"z": centre, "sigma_z": sigma * falloff, "x": x, "y": y})
+    return bands
+
+
+def bands_2d(region: str, amount: float, depth: float, falloff: float) -> list[dict]:
+    """Resolved 2D bands: centre/sigma as height fractions, x/y percents."""
+    bands = []
+    for centre, sigma, share, default in _BANDS_2D[region]:
+        x = default if amount == 0 else amount * share
+        y = 0.0 if depth == 0 else depth * share
+        bands.append({"cy": centre, "sigma_y": sigma * falloff, "x": x, "y": y})
+    return bands
+
+
+def displace_point(point, bbox_min, bbox_max, bands: list[dict], centre, front: str = "-y") -> tuple[float, float, float]:
+    """Move one cage point the way a lattice band at its height would.
+
+    `point`, `bbox_min/max` and `centre` are world (x, y, z) triples.
+    Weight is a gaussian in height and across the body, so a band widens the
+    hips without dragging the shoulders or the feet with them. Depth moves
+    are asymmetric: the front of the body carries most of a chest or belly
+    band and the back only a little, because a symmetric push would grow a
+    back hump instead of a chest. `front` names the facing axis (`-y` is
+    Blender's usual front view); flip it for a character facing the other way.
+    """
+    x, y, z = point
+    depth_z = max(bbox_max[2] - bbox_min[2], 1e-9)
+    width_x = max(bbox_max[0] - bbox_min[0], 1e-9)
+    width_y = max(max(bbox_max[1] - bbox_min[1], 0.0), 1e-9)
+    scale_x = 0.0
+    scale_y = 0.0
+    front_side = -1.0 if front == "+y" else 1.0
+    for band in bands:
+        band_z = bbox_min[2] + band["z"] * depth_z
+        wz = math.exp(-((z - band_z) / max(band["sigma_z"] * depth_z, 1e-9)) ** 2)
+        if wz < 1e-4:
+            continue
+        # Plateau (super-gaussian) across the body: the silhouette itself
+        # must take nearly the full scale, or widening a narrow subject
+        # does nothing; decay only bites past the body's own edges.
+        tx = (x - centre[0]) / max(width_x / 2, 1e-9)
+        wx = math.exp(-((tx / 1.35) ** 4))
+        if width_y > 1e-6:
+            ty = (y - centre[1]) / (width_y / 2)
+            wy = math.exp(-((ty / 1.35) ** 4))
+        else:
+            wy = 1.0
+        # 1.55 on the front half of the body, 0.35 on the back half, blended
+        # across the centre plane so points near the spine do not kink.
+        sided = front_side * (centre[1] - y) / max(width_y / 2, 1e-9)
+        front_factor = 0.95 + 0.60 * math.tanh(2.0 * sided)
+        scale_x += wz * wx * band["x"] / 100.0
+        scale_y += wz * wy * band["y"] / 100.0 * front_factor
+    return (
+        centre[0] + (x - centre[0]) * (1.0 + scale_x),
+        centre[1] + (y - centre[1]) * (1.0 + scale_y),
+        z,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 2D cage warp (Pillow only)
+# ---------------------------------------------------------------------------
+
+def _bspline_weights(t: float) -> tuple[float, float, float, float]:
+    t2 = t * t
+    t3 = t2 * t
+    return (
+        (1 - t) ** 3 / 6,
+        (3 * t3 - 6 * t2 + 4) / 6,
+        (-3 * t3 + 3 * t2 + 3 * t + 1) / 6,
+        t3 / 6,
+    )
+
+
+class _Cage:
+    """Uniform cubic B-spline cage over a picture, displaced by 2D bands."""
+
+    def __init__(self, width: int, height: int, bands: list[dict], centre_x: float, falloff: float):
+        self.width = width
+        self.height = height
+        self.sx = max(24.0, width / 16.0)
+        self.sy = max(24.0, height / 20.0)
+        self.nx = int(math.ceil((width + 2 * self.sx) / self.sx)) + 1
+        self.ny = int(math.ceil((height + 2 * self.sy) / self.sy)) + 1
+        self.points = [[self._displace(-self.sx + i * self.sx, -self.sy + j * self.sy,
+                                        bands, centre_x, falloff)
+                         for i in range(self.nx)] for j in range(self.ny)]
+
+    def _displace(self, x, y, bands, centre_x, falloff):
+        dx = 0.0
+        dy = 0.0
+        for band in bands:
+            cy = band["cy"] * self.height
+            sigma_y = max(band["sigma_y"] * self.height, 1e-9)
+            w = math.exp(-((y - cy) / sigma_y) ** 2)
+            if w < 1e-4:
+                continue
+            tx = (x - centre_x) / max(self.width / 2, 1e-9)
+            wx = math.exp(-((tx / 1.35) ** 4))
+            dx += w * wx * band["x"] / 100.0 * (x - centre_x)
+            dy += w * band["y"] / 100.0 * (y - cy)
+        return (x + dx, y + dy)
+
+    def forward(self, x: float, y: float) -> tuple[float, float]:
+        u = (x + self.sx) / self.sx
+        v = (y + self.sy) / self.sy
+        i = min(max(int(math.floor(u)) - 1, 0), self.nx - 4)
+        j = min(max(int(math.floor(v)) - 1, 0), self.ny - 4)
+        tu = u - math.floor(u)
+        tv = v - math.floor(v)
+        # At the clamped ends the local parameter leaves [0, 1]; clamp it so
+        # weights stay valid (the cage extends past the picture either way).
+        tu = min(max(tu, 0.0), 1.0)
+        tv = min(max(tv, 0.0), 1.0)
+        wx = _bspline_weights(tu)
+        wy = _bspline_weights(tv)
+        fx = fy = 0.0
+        for b in range(4):
+            row = self.points[j + b]
+            for a in range(4):
+                px, py = row[i + a]
+                w = wx[a] * wy[b]
+                fx += w * px
+                fy += w * py
+        return fx, fy
+
+    def inverse(self, x: float, y: float) -> tuple[float, float]:
+        sx, sy = x, y
+        for _ in range(6):
+            fx, fy = self.forward(sx, sy)
+            sx += x - fx
+            sy += y - fy
+        return sx, sy
+
+
+def warp_image(image, bands: list[dict], centre, falloff: float):
+    """Warp a Pillow image through the displaced 2D cage. Alpha rides along.
+
+    The primary sampler is a per-pixel Catmull-Rom bicubic remap through the
+    cage's inverse (numpy, from the optional `images` extra): a displaced
+    pixel lands exactly where the cage puts it, with no seams. Pillow's
+    mesh transform was measured unsuitable as the primary path — it is
+    affine per quad, so hard ink edges pick up comb-striping at every quad
+    boundary — and remains only as the no-numpy fallback (supersampled).
+    """
+    from PIL import Image
+
+    width, height = image.size
+    if all(band["x"] == 0 and band["y"] == 0 for band in bands):
+        return image.copy()
+    try:
+        import numpy  # noqa: F401
+    except ImportError:
+        return _warp_mesh(image, bands, centre, falloff)
+    return _warp_bicubic(image, bands, centre, falloff)
+
+
+def _cage_forward_np(pts, spacing_x, spacing_y, xs, ys):
+    """Vectorised twin of _Cage.forward over control-point array `pts`."""
+    import numpy as np
+
+    ny, nx = pts.shape[0], pts.shape[1]
+    u = (xs + spacing_x) / spacing_x
+    v = (ys + spacing_y) / spacing_y
+    iu = np.floor(u).astype(np.int64)
+    iv = np.floor(v).astype(np.int64)
+    i0 = np.clip(iu - 1, 0, nx - 4)
+    j0 = np.clip(iv - 1, 0, ny - 4)
+    tu = np.clip(u - iu, 0.0, 1.0)
+    tv = np.clip(v - iv, 0.0, 1.0)
+
+    def weights(t):
+        t2 = t * t
+        t3 = t2 * t
+        return ((1 - t) ** 3 / 6, (3 * t3 - 6 * t2 + 4) / 6,
+                (-3 * t3 + 3 * t2 + 3 * t + 1) / 6, t3 / 6)
+
+    wx = weights(tu)
+    wy = weights(tv)
+    fx = np.zeros_like(xs)
+    fy = np.zeros_like(ys)
+    for b in range(4):
+        for a in range(4):
+            point = pts[j0 + b, i0 + a]
+            weight = wx[a] * wy[b]
+            fx += weight * point[..., 0]
+            fy += weight * point[..., 1]
+    return fx, fy
+
+
+def _sample_bicubic_np(arr, xs, ys):
+    """Catmull-Rom bicubic sample of an (H, W, C) float array at (xs, ys)."""
+    import numpy as np
+
+    height, width = arr.shape[0], arr.shape[1]
+    x0 = np.floor(xs).astype(np.int64)
+    y0 = np.floor(ys).astype(np.int64)
+    tx = xs - x0
+    ty = ys - y0
+
+    def kernel(t):
+        t2 = t * t
+        t3 = t2 * t
+        return (-0.5 * t3 + t2 - 0.5 * t,
+                1.5 * t3 - 2.5 * t2 + 1.0,
+                -1.5 * t3 + 2.0 * t2 + 0.5 * t,
+                0.5 * t3 - 0.5 * t2)
+
+    wx = kernel(tx)
+    wy = kernel(ty)
+    out = np.zeros(xs.shape + (arr.shape[2],), dtype=np.float32)
+    for b, offset_y in enumerate((-1, 0, 1, 2)):
+        yy = np.clip(y0 + offset_y, 0, height - 1)
+        for a, offset_x in enumerate((-1, 0, 1, 2)):
+            xx = np.clip(x0 + offset_x, 0, width - 1)
+            out += (wx[a] * wy[b])[..., None].astype(np.float32) * arr[yy, xx]
+    return out
+
+
+def _warp_bicubic(image, bands: list[dict], centre, falloff: float):
+    """Per-pixel bicubic remap through the inverse cage (numpy path)."""
+    import numpy as np
+    from PIL import Image
+
+    if image.mode not in ("RGB", "RGBA", "L", "LA"):
+        image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
+    width, height = image.size
+    centre_x = (centre[0] if centre else 0.5) * width
+    cage = _Cage(width, height, bands, centre_x, falloff)
+    points = np.asarray(cage.points, dtype=np.float64)
+    arr = np.asarray(image).astype(np.float32)
+    single = arr.ndim == 2
+    if single:
+        arr = arr[:, :, None]
+    colour, alpha_index = (slice(0, 3), 3) if image.mode == "RGBA" else (
+        (slice(0, 1), 1) if image.mode == "LA" else (None, None))
+    if alpha_index is not None:
+        arr[:, :, colour] *= (arr[:, :, alpha_index:alpha_index + 1] / 255.0)
+    out = np.empty_like(arr)
+    block = 384
+    xs_base = np.arange(width, dtype=np.float64)
+    for top in range(0, height, block):
+        bottom = min(height, top + block)
+        grid_x, grid_y = np.meshgrid(xs_base, np.arange(top, bottom, dtype=np.float64))
+        src_x, src_y = grid_x.copy(), grid_y.copy()
+        for _ in range(5):
+            fwd_x, fwd_y = _cage_forward_np(points, cage.sx, cage.sy, src_x, src_y)
+            src_x += grid_x - fwd_x
+            src_y += grid_y - fwd_y
+        out[top:bottom] = _sample_bicubic_np(arr, src_x, src_y)
+    if alpha_index is not None:
+        sampled_alpha = out[:, :, alpha_index:alpha_index + 1] / 255.0
+        safe = np.maximum(sampled_alpha, 1e-4)
+        out[:, :, colour] = np.where(sampled_alpha > 0.001, out[:, :, colour] / safe, 0.0)
+    result = np.clip(np.round(out), 0, 255).astype(np.uint8)
+    if single:
+        result = result[:, :, 0]
+    return Image.fromarray(result)
+
+
+def _warp_mesh(image, bands: list[dict], centre, falloff: float):
+    """Supersampled Pillow mesh warp (no-numpy fallback; see warp_image)."""
+    from PIL import Image
+
+    width, height = image.size
+    supersample = 2 if max(width, height) <= 2400 else 1
+    if supersample > 1:
+        working = image.resize((width * supersample, height * supersample), Image.LANCZOS)
+        warped = _warp_native(working, bands, centre, falloff)
+        return warped.resize((width, height), Image.LANCZOS)
+    return _warp_native(image, bands, centre, falloff)
+
+
+def _warp_native(image, bands: list[dict], centre, falloff: float):
+    """One cage warp at the image's own resolution (see warp_image)."""
+    from PIL import Image
+
+    width, height = image.size
+    centre_x = (centre[0] if centre else 0.5) * width
+    cage = _Cage(width, height, bands, centre_x, falloff)
+    cell = max(4, min(width, height) // 220)
+    xs = list(range(0, width, cell)) + [width]
+    ys = list(range(0, height, cell)) + [height]
+    inv = {}
+    for yy in ys:
+        for xx in xs:
+            inv[(xx, yy)] = cage.inverse(float(xx), float(yy))
+    mesh = []
+    for j in range(len(ys) - 1):
+        for i in range(len(xs) - 1):
+            quad = (xs[i], ys[j], xs[i + 1], ys[j + 1])
+            src = [inv[(xs[i], ys[j])], inv[(xs[i + 1], ys[j])],
+                   inv[(xs[i + 1], ys[j + 1])], inv[(xs[i], ys[j + 1])]]
+            flat = [src[0][0], src[0][1], src[1][0], src[1][1], src[2][0], src[2][1], src[3][0], src[3][1]]
+            mesh.append((quad, tuple(flat)))
+    try:
+        return image.transform((width, height), Image.MESH, mesh, Image.BICUBIC)
+    except TypeError:  # older Pillow without the filter argument spelling
+        return image.transform((width, height), Image.MESH, mesh)
+
+
+def _extent(image, top: int, bottom: int) -> int:
+    """Width of everything that is not the border colour, over a row band."""
+    from PIL import ImageChops
+
+    rgb = image.convert("RGB")
+    corners = [rgb.getpixel((0, 0)), rgb.getpixel((rgb.width - 1, 0)),
+               rgb.getpixel((0, rgb.height - 1)), rgb.getpixel((rgb.width - 1, rgb.height - 1))]
+    from PIL import Image
+    background = tuple(int(round(sum(channel) / 4)) for channel in zip(*corners))
+    bg = Image.new("RGB", rgb.size, background)
+    diff = ImageChops.difference(rgb, bg).convert("L").point(lambda v: 255 if v > 24 else 0)
+    mask = diff.crop((0, max(top, 0), rgb.width, min(bottom, rgb.height)))
+    bbox = mask.getbbox()
+    return (bbox[2] - bbox[0]) if bbox else 0
+
+
+def reshaped_picture(source: Path, target: Path, params: dict) -> dict:
+    """Run the 2D cage warp over one picture and measure what moved."""
+    clean = validate_params(params, three_dimensional=False)
+    bands = bands_2d(clean["region"], clean["amount"], clean["depth"], clean["falloff"])
+    if clean["region"] == "custom" and clean["center"] is not None:
+        bands = [{"cy": clean["center"][1], "sigma_y": 0.12 * clean["falloff"],
+                  "x": bands[0]["x"], "y": bands[0]["y"]}]
+    image = images.open_image(source)
+    warped = warp_image(image, bands, clean["center"], clean["falloff"])
+    images.save_image(warped, target)
+    height = image.height
+    measured = []
+    for band in bands:
+        cy = band["cy"] * height
+        half = max(band["sigma_y"] * height / 2, 6)
+        top, bottom = int(cy - half), int(cy + half)
+        measured.append({
+            "band_cy_fraction": round(band["cy"], 4),
+            "x_percent": band["x"],
+            "width_before": _extent(image, top, bottom),
+            "width_after": _extent(warped, top, bottom),
+        })
+    return {
+        "width": image.width,
+        "height": image.height,
+        "region": clean["region"],
+        "amount": clean["amount"],
+        "bands": measured,
+    }
+
+
+def compare_pair(before: Path, after: Path, target: Path,
+                 before_label: str = "BEFORE", after_label: str = "AFTER") -> Path:
+    """Side-by-side before/after picture with a label strip on top."""
+    from PIL import Image, ImageDraw
+
+    first = Image.open(before).convert("RGB")
+    second = Image.open(after).convert("RGB")
+    height = max(first.height, second.height)
+
+    def fitted(picture):
+        if picture.height == height:
+            return picture
+        return picture.resize((max(1, round(picture.width * height / picture.height)), height))
+
+    first, second = fitted(first), fitted(second)
+    strip = 36
+    canvas = Image.new("RGB", (first.width + second.width + 10, height + strip), (30, 30, 30))
+    canvas.paste(first, (0, strip))
+    canvas.paste(second, (first.width + 10, strip))
+    draw = ImageDraw.Draw(canvas)
+    draw.text((10, 11), before_label, fill=(255, 255, 255))
+    draw.text((first.width + 20, 11), after_label, fill=(255, 255, 255))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(target)
+    return target
+
+
+def compare_grid(rows: list[list[Path]], target: Path, labels: list[str] | None = None) -> Path:
+    """Grid of pictures (rows of before/after pairs) with a label per row."""
+    from PIL import Image, ImageDraw
+
+    opened = [[Image.open(path).convert("RGB") for path in row] for row in rows]
+    heights = [max(picture.height for picture in row) for row in opened]
+    widths = []
+    for row, height in zip(opened, heights):
+        fitted = []
+        for picture in row:
+            if picture.height != height:
+                picture = picture.resize((max(1, round(picture.width * height / picture.height)), height))
+            fitted.append(picture)
+        widths.append(fitted)
+    strip = 30
+    total_w = max(sum(picture.width for picture in row) + 10 * (len(row) - 1) for row in widths)
+    total_h = sum(heights) + strip * len(widths)
+    canvas = Image.new("RGB", (total_w, total_h), (30, 30, 30))
+    draw = ImageDraw.Draw(canvas)
+    y = 0
+    for index, (row, height) in enumerate(zip(widths, heights)):
+        if labels and index < len(labels):
+            draw.text((10, y + 8), labels[index], fill=(255, 255, 255))
+        x = 0
+        for picture in row:
+            canvas.paste(picture, (x, y + strip))
+            x += picture.width + 10
+        y += height + strip
+    target.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(target)
+    return target

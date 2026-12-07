@@ -25,6 +25,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Rig and animation validation | VERIFIED | Joints, inverse bind matrices, skin weights and animation channels are consistent; deformation is not rendered |
 | Embedded texture budgets | VERIFIED | Sizes read from PNG, JPEG, WebP and KTX2 headers inside the GLB |
 | Mesh conversion | VERIFIED | Blender 5.3: rigged animated FBX and OBJ to GLB; other formats depend on the installed Blender build |
+| Lattice character reshaping | VERIFIED deformation, gated visual | `mesh-lattice` cage-before-Armature proven on a synthetic rigged capsule (band widening measured, modifier order checked) and on a real rigged character through the CLI; `image-lattice` cage warp measured per band. Both stay `LATTICE-VISUAL` `NOT_TESTED` until a person approves the comparison preview (`docs/LATTICE.md`) |
 | Khronos glTF validation | VERIFIED when installed | Optional Node package in `.tools`; otherwise `NOT_TESTED` |
 | Conservative GLB optimization | VERIFIED | glTF-Transform; source and optimized structure compared |
 | Game-ready mesh collapse | VERIFIED | `mesh-gameready` decimates a GLB in Blender and fails above the budget cap (default 20,000 triangles). Real Blender 5.3 runs: a 699,878-triangle GLB to 17,000 (official validator 0 errors) and the 21,856-triangle showcase sword to 16,951 (glTF checks PASS=14, FAIL=0). Engine import remains `NOT_TESTED` |
@@ -124,6 +125,8 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `glb-inspect` | Record geometry, rig, material and texture statistics and structural conformance. |
 | `glb-optimize` | Conservative glTF-Transform pass: no simplification, compression, flattening or joining. |
 | `mesh-gameready` | Collapse a generated GLB under a hard triangle cap. Default `game` fails above 20,000 triangles. |
+| `mesh-lattice` | Reshape a rigged `.blend`/GLB character (and Grease Pencil strokes) with a live Blender lattice cage, modifier before the Armature; optional baked GLB. |
+| `image-lattice` | Reshape a flat picture through a 2D B-spline lattice cage with the same region names. |
 | `blender-sample` | Headless Blender bevelled-cube export. Requires Blender. |
 | `blender-pipeline` | Procedural crate → PBR material → upstream QA gate → GLB export → optimize → validate. |
 | `blender-qa` | Run upstream `blender-asset-qa` and review sheets on an existing `.blend`. |

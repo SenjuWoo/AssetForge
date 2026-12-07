@@ -158,6 +158,72 @@ def blender_convert(provider: dict, source: Path, out_path: Path, animations: bo
     return result
 
 
+def blender_lattice(provider: dict, source: Path, out_blend: Path, out_glb: Path | None = None,
+                    region: str = "thicc", amount: float = 0.0, depth: float = 0.0,
+                    falloff: float = 1.0, center: tuple | None = None, front: str = "-y",
+                    objects: str = "", preview_dir: Path | None = None,
+                    preview_size: int = 640, timeout: float = 900) -> dict:
+    """Reshape a .blend or GLB with a Blender lattice cage.
+
+    The cage script puts one lattice object over the targets' combined
+    bounds and a Lattice modifier (GREASE_PENCIL_LATTICE on stroke objects)
+    before each target's Armature modifier, so the rig still poses the
+    reshaped body. The source file is never modified: the shaped copy is
+    written to `out_blend`.
+    """
+    script = Path(__file__).resolve().parent / "data" / "blender" / "lattice.py"
+    src = str(Path(__file__).resolve().parent.parent)
+    suffix = source.suffix.lower()
+    command = [provider["path"], "-b"]
+    if suffix == ".blend":
+        command += [str(source)]
+    elif suffix == ".glb":
+        command += ["--factory-startup"]
+    else:
+        raise AdapterError(f"{suffix or 'this file'} cannot be lattice-shaped; use a .blend or .glb")
+    command += [
+        "--python", str(script), "--",
+        f"--out-blend={out_blend}",
+        f"--region={region}",
+        f"--amount={float(amount):g}",
+        f"--depth={float(depth):g}",
+        f"--falloff={float(falloff):g}",
+        f"--front={front}",
+        f"--objects={objects or ''}",
+        f"--preview-size={int(preview_size)}",
+    ]
+    if suffix == ".glb":
+        command += [f"--input={source}"]
+    if center:
+        command += [f"--center={','.join(f'{float(v):g}' for v in center)}"]
+    if out_glb is not None:
+        command += [f"--out-glb={out_glb}"]
+    if preview_dir is not None:
+        command += [f"--preview-dir={preview_dir}"]
+    result = run(command, timeout=timeout, cwd=out_blend.parent, env={"ASSETFORGE_SRC": src})
+    result["command"] = command
+    if result.get("timed_out"):
+        raise AdapterError(f"Blender timed out after {timeout:g}s")
+    payload = None
+    for line in reversed((result.get("stdout") or "").splitlines()):
+        if line.startswith("LATTICE "):
+            try:
+                payload = json.loads(line[len("LATTICE "):])
+            except ValueError:
+                payload = None
+            break
+    result["report"] = payload
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise AdapterError(f"Blender could not reshape {source.name}: {payload.get('error')}")
+    if result["returncode"] != 0:
+        raise AdapterError(f"Blender exited {result['returncode']}: {(result.get('stderr') or result.get('stdout') or '')[-800:]}")
+    if not out_blend.exists() or out_blend.stat().st_size < 1000:
+        raise AdapterError("Blender reported success but no reshaped .blend was written")
+    if out_glb is not None and not out_glb.exists():
+        raise AdapterError("Blender reported success but no GLB was written")
+    return result
+
+
 def blender_sprites(provider: dict, source: Path, out_dir: Path, directions: int = 8, pitch: float = 30.0,
                     yaw: float = 0.0, size: int = 128, frames: int = 8, animations: str = "all",
                     engine: str = "workbench", antialias: bool = True, outline: bool = False,

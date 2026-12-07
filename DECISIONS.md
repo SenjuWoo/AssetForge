@@ -54,6 +54,14 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
   venvs); no recipe launches or calls them, and their code-execution tools stay behind the
   owning chat's own wiring. Detection proves files, never a live connection (0.12.4).
 - **Release notes are the changelog entry.** There is no separate hand-kept release-notes file.
+- **Lattice reshaping is one vocabulary in every medium (0.14.0).** Region presets (`hips`,
+  `thighs`, `chest`, `waist`, `belly`, `butt`, `thicc`, `custom`) live in `assetforge/lattice.py`
+  and drive both the Blender cage (`mesh-lattice`, modifier before the Armature, Grease Pencil
+  included) and the flat-picture cage (`image-lattice` prefers the numpy bicubic sampler from
+  the optional `images` extra and falls back to a supersampled Pillow mesh warp; core hard
+  dependencies stay zero — the mesh path was measured combing hard ink edges and demoted). Depth pushes are front-biased by construction: a symmetric front-to-back scale grows
+  a back hump where a chest was asked for. Visual approval stays a human gate (`LATTICE-VISUAL`),
+  because band extents measure width, not whether the result looks right.
 
 ## Earlier
 
