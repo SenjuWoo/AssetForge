@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import proc as procs
-from .util import _RawCommand, _windows_shim, run
+from .util import _RawCommand, _windows_shim, child_env, run
 
 PORTS = (8188, *range(7820, 7833))
 
@@ -70,18 +70,22 @@ def _alive(url: str, timeout: float = 2.0) -> dict | None:
 
 
 def find_running(explicit: str = "") -> tuple[str, dict] | None:
-    """The first ComfyUI API that answers: COMFYUI_URL, then the ports
-    comfy-forge knows. An explicit URL (the recipe's `url`) is the only
-    candidate: when it does not answer that is an error, not a reason to send
-    the job to some other server."""
+    """The first ComfyUI API that answers: the recipe's `url`, else
+    COMFYUI_URL, else the ports comfy-forge knows. A URL that was set (either
+    way) is the only candidate: when it does not answer that is an error, not
+    a reason to send the job to some other server with other models."""
     explicit = (explicit or "").strip().rstrip("/")
+    source = "the url you set"
+    if not explicit:
+        explicit = os.environ.get("COMFYUI_URL", "").strip().rstrip("/")
+        source = "COMFYUI_URL"
     if explicit:
         stats = _alive(explicit)
         if not stats:
-            raise BackendError(f"no ComfyUI answered at {explicit} (the url you set); start it or leave url empty")
+            hint = "leave url empty" if source != "COMFYUI_URL" else "unset COMFYUI_URL to use the local ports"
+            raise BackendError(f"no ComfyUI answered at {explicit} ({source}); start it or {hint}")
         return explicit, stats
-    candidates = [os.environ.get("COMFYUI_URL", "")]
-    candidates += [f"http://127.0.0.1:{port}" for port in PORTS]
+    candidates = [f"http://127.0.0.1:{port}" for port in PORTS]
     urls = list(dict.fromkeys(url.strip().rstrip("/") for url in candidates if url.strip()))
     # Every candidate is probed at once; the answer is still the first one in
     # preference order, decided as soon as every earlier candidate is known dead.
@@ -97,9 +101,18 @@ def find_running(explicit: str = "") -> tuple[str, dict] | None:
         pool.shutdown(wait=False, cancel_futures=True)
 
 
+_PYTHON_ANSWERS: dict[str, Path] = {}
+
+
 def comfy_python(root: Path) -> Path:
     """Ask comfy-forge which interpreter its ComfyUI uses (`image-stack.ps1
-    python`), so AssetForge never guesses the install."""
+    python`), so AssetForge never guesses the install. A found answer is kept
+    for this process: each ask starts PowerShell (~0.4 s), and one job asks
+    for the SwarmUI folder and again for ComfyUI when it falls back."""
+    key = str(Path(root).resolve())
+    cached = _PYTHON_ANSWERS.get(key)
+    if cached is not None and cached.is_file():
+        return cached
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     if not powershell:
         raise BackendError("PowerShell is required to ask comfy-forge for its ComfyUI")
@@ -108,6 +121,7 @@ def comfy_python(root: Path) -> Path:
     for line in reversed((result.get("stdout") or "").splitlines()):
         candidate = Path(line.strip().strip('"'))
         if line.strip() and candidate.suffix.lower() in (".exe", "") and candidate.is_file():
+            _PYTHON_ANSWERS[key] = candidate
             return candidate
     said = result.get("error") or (result.get("stderr") or result.get("stdout") or "").strip()[-800:]
     raise BackendError("comfy-forge found no ComfyUI interpreter (`image-stack.ps1 python`); install ComfyUI or SwarmUI through comfy-forge"
@@ -191,11 +205,11 @@ def _swarm_body(root: Path, mode: str, log_path: Path, startup_timeout: float):
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
-        proc = subprocess.Popen(argv.line() if isinstance(argv, _RawCommand) else argv, cwd=folder,
-                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
-        # A hard-killed AssetForge must not leave a GPU server holding VRAM.
-        job = procs.KillOnClose()
-        job.add(proc)
+        # A hard-killed AssetForge must not leave a GPU server holding VRAM:
+        # the launcher joins the job before it can start ComfyUI.
+        proc, job = procs.popen_in_job(argv.line() if isinstance(argv, _RawCommand) else argv, cwd=folder,
+                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                       creationflags=flags, env=child_env(isolate_python=True))
         try:
             deadline = time.time() + startup_timeout
             while time.time() < deadline:
@@ -274,10 +288,12 @@ def _backend_body(root: Path, mode: str, log_path: Path, startup_timeout: float,
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
-        proc = subprocess.Popen([str(python), "-s", "main.py", "--listen", "127.0.0.1", "--port", str(port), "--disable-auto-launch"],
-                                cwd=folder, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
-        job = procs.KillOnClose()
-        job.add(proc)
+        # Job first (a venv python.exe redirector starts the real one at once);
+        # a venv or manual ComfyUI honours PYTHONPATH, so it is stripped.
+        proc, job = procs.popen_in_job([str(python), "-s", "main.py", "--listen", "127.0.0.1", "--port", str(port),
+                                        "--disable-auto-launch"],
+                                       cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                       creationflags=flags, env=child_env(isolate_python=True))
         try:
             deadline = time.time() + startup_timeout
             stats = None

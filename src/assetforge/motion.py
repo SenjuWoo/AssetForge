@@ -121,26 +121,64 @@ def cached_repos() -> list[str]:
     return found
 
 
+def hf_token_file() -> Path | None:
+    """The first saved Hugging Face token file (`hf auth login`), or None.
+    Generation sets HF_HOME to the motion home, which would hide a token
+    saved in the default cache, so generate() hands this path to the child
+    as HF_TOKEN_PATH. Only the path is used, never the value."""
+    explicit = os.environ.get("HF_TOKEN_PATH", "").strip()
+    candidates = [Path(os.path.expandvars(os.path.expanduser(explicit)))] if explicit else []
+    candidates += [hf_home() / "token", Path.home() / ".cache" / "huggingface" / "token"]
+    hf_home_env = os.environ.get("HF_HOME", "").strip()
+    if hf_home_env:
+        candidates.append(Path(os.path.expandvars(os.path.expanduser(hf_home_env))) / "token")
+    return next((path for path in candidates if path.is_file()), None)
+
+
 def hf_token_present() -> bool:
     """Presence only — the value is never read into a report or a log line."""
     if os.environ.get("HF_TOKEN", "").strip() or os.environ.get("HUGGING_FACE_HUB_TOKEN", "").strip():
         return True
-    candidates = [Path.home() / ".cache" / "huggingface" / "token"]
-    hf_home_env = os.environ.get("HF_HOME", "").strip()
-    if hf_home_env:
-        candidates.append(Path(os.path.expandvars(os.path.expanduser(hf_home_env))) / "token")
-    return any(path.is_file() for path in candidates)
+    return hf_token_file() is not None
 
 
-def llama_weights_cached() -> bool:
-    """The gated repo's weights already sit in a cache transformers will
-    read by repo id (config plus at least one safetensors shard)."""
+def llama_weights_root() -> Path | None:
+    """The hub cache that already holds the gated repo's weights (config
+    plus at least one safetensors shard), or None."""
     folder = "models--" + LLAMA_REPO.replace("/", "--")
     for root in _cache_roots():
         for snap in (root / folder / "snapshots").glob("*"):
             if (snap / "config.json").is_file() and any(snap.glob("*.safetensors")):
-                return True
-    return False
+                return root
+    return None
+
+
+def child_hub_cache() -> tuple[Path, bool]:
+    """(hub cache the generation child reads, whether the Llama weights are in it).
+
+    generate() sets HF_HOME to the motion home, so the child reads
+    `<motion home>/hf/hub`. Weights cached elsewhere (the default user cache)
+    are used by pointing HF_HUB_CACHE there, but only while the motion hub
+    holds no models yet: HF_HUB_CACHE is one folder, and redirecting it would
+    hide the Kimodo checkpoint and adapters already cached under the motion
+    home (they would download again). Detection counts the weights only when
+    the child will actually read them."""
+    motion_hub = hf_home() / "hub"
+    root = llama_weights_root()
+    if root is None:
+        return motion_hub, False
+    if os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(motion_hub)):
+        return motion_hub, True
+    try:
+        motion_has_models = motion_hub.is_dir() and any(item.name.startswith("models--") for item in motion_hub.iterdir())
+    except OSError:
+        motion_has_models = False
+    return (motion_hub, False) if motion_has_models else (root, True)
+
+
+def llama_weights_cached() -> bool:
+    """The gated repo's weights sit in a cache the generation child reads."""
+    return child_hub_cache()[1]
 
 
 def default_text_encoder_dir() -> Path:
@@ -244,7 +282,7 @@ def _info(python: Path) -> dict:
     probe = ("import json, torch; print(json.dumps({'torch': torch.__version__, "
              "'cuda': torch.cuda.is_available(), "
              "'gpu': torch.cuda.get_device_name(0) if torch.cuda.is_available() else None}))")
-    proc = run([str(python), "-c", probe], timeout=300)
+    proc = run([str(python), "-I", "-c", probe], timeout=300, isolate_python=True)
     if proc["returncode"] != 0:
         raise MotionError(f"torch import failed in {python}:\n{(proc.get('stderr') or '').strip()[-2000:]}")
     return json.loads(proc["stdout"].strip().splitlines()[-1])
@@ -262,6 +300,9 @@ def setup(device: str = "auto", log=print) -> list[dict]:
     folder = runtime_dir()
     python = runtime_python()
     entry = {"runtime": "kimodo", "path": str(folder), "device": device, "ok": False}
+    # A re-run that fails half-way must not leave the previous run's marker
+    # reporting a ready runtime with stale torch/CUDA facts.
+    (folder / MARKER).unlink(missing_ok=True)
     steps = []
     if not python.exists():
         # A machine may set uv's Python downloads to never; creating this
@@ -284,7 +325,8 @@ def setup(device: str = "auto", log=print) -> list[dict]:
             return [entry]
     try:
         log("[kimodo] smoke test (kimodo_gen --help)")
-        help_proc = run([str(python), "-m", "kimodo.scripts.generate", "--help"], timeout=600)
+        help_proc = run([str(python), "-I", "-m", "kimodo.scripts.generate", "--help"], timeout=600,
+                        isolate_python=True)
         if help_proc["returncode"] != 0:
             raise MotionError("kimodo_gen --help failed:\n"
                               + "\n".join((help_proc.get("stderr") or help_proc.get("stdout") or "").strip().splitlines()[-15:]))
@@ -333,7 +375,8 @@ def generate(prompt: str, duration="5.0", samples=1, seed=0, model: str = DEFAUL
     duration, samples = check_args(prompt, duration, samples, model, text_encoder_device)
     if out_dir is None:
         raise MotionError("generate needs an output folder")
-    out_dir = Path(out_dir)
+    # Absolute: --output is built from it and the child runs with cwd=out_dir.
+    out_dir = Path(out_dir).resolve()
     python, root, external = find_runtime()
     if python is None:
         raise MotionError(f"Kimodo runtime not installed at {root}; run `assetforge motion-setup kimodo`")
@@ -344,7 +387,9 @@ def generate(prompt: str, duration="5.0", samples=1, seed=0, model: str = DEFAUL
         raise MotionError(blocker)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem_path = out_dir / stem
-    argv = [str(python), "-m", "kimodo.scripts.generate", str(prompt).strip(),
+    # -I: the runtime's own packages only (a caller's PYTHONPATH once put a
+    # foreign PIL ahead of the runtime's), and no cwd module shadowing.
+    argv = [str(python), "-I", "-m", "kimodo.scripts.generate", str(prompt).strip(),
             "--model", model, "--duration", duration, "--num_samples", str(samples),
             "--output", str(stem_path), "--bvh"]
     try:
@@ -354,6 +399,14 @@ def generate(prompt: str, duration="5.0", samples=1, seed=0, model: str = DEFAUL
     if seed:
         argv += ["--seed", str(seed)]
     env = {"HF_HOME": str(hf_home())}
+    # HF_HOME moves the token and hub cache the child reads; keep what
+    # detection counted: the saved token file and the cache with the weights.
+    token_file = hf_token_file()
+    if token_file is not None:
+        env["HF_TOKEN_PATH"] = str(token_file)
+    hub, _ = child_hub_cache()
+    if hub != hf_home() / "hub":
+        env["HF_HUB_CACHE"] = str(hub)
     # Local text encoder, always: Kimodo's auto mode probes a remote
     # encoder service first and only falls back when it is unreachable.
     if "TEXT_ENCODER_MODE" not in os.environ:
@@ -362,12 +415,12 @@ def generate(prompt: str, duration="5.0", samples=1, seed=0, model: str = DEFAUL
     # wrapper joins it with each repo id, so the adapter config (patched
     # to the local base folder) never resolves the gated repo.
     dropin = text_encoder_dir()
-    if dropin is not None:
-        env["TEXT_ENCODERS_DIR"] = str(dropin)
+    # An incomplete folder named by the variable must not reach the child.
+    env["TEXT_ENCODERS_DIR"] = str(dropin) if dropin is not None else None
     if text_encoder_device in ("cpu", "gpu"):
         env["TEXT_ENCODER_DEVICE"] = text_encoder_device
     with audio.gpu_lock():
-        proc = run(argv, timeout=timeout, env=env)
+        proc = run(argv, timeout=timeout, cwd=out_dir, env=env, isolate_python=True)
     files = sorted(p for p in out_dir.rglob(f"{stem}*")
                    if p.is_file() and p.suffix.lower() in (".npz", ".bvh"))
     if proc["returncode"] != 0 or not files:

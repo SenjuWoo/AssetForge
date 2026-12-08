@@ -206,8 +206,12 @@ class ExplicitComfyUrl(unittest.TestCase):
             self.assertIn("no ComfyUI answered", str(caught.exception))
             self.assertIn("http://127.0.0.1:9", str(caught.exception))
             self.assertEqual(comfybackend.find_running("")[0], "http://127.0.0.1:8188")
+            # A set COMFYUI_URL is a decision too: dead means an error naming
+            # the variable, never a silent switch to the local 8188 server.
             with mock.patch.dict(os.environ, {"COMFYUI_URL": "http://127.0.0.1:9"}):
-                self.assertEqual(comfybackend.find_running("")[0], "http://127.0.0.1:8188")
+                with self.assertRaises(comfybackend.BackendError) as env_caught:
+                    comfybackend.find_running("")
+                self.assertIn("COMFYUI_URL", str(env_caught.exception))
 
     def test_backend_modes_with_a_dead_explicit_url(self):
         for mode in ("auto", "running"):

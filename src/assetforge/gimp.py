@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from . import proc as procs
+from .util import child_env
 from .util import read_json
 
 HOST = "127.0.0.1"
@@ -182,10 +183,12 @@ def session(gimp_exe: Path | str | None = None, log=None):
             "--batch-interpreter=plug-in-script-fu-eval",
             "--batch", "(plug-in-mcp-server RUN-NONINTERACTIVE)"]
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, creationflags=flags)
-    job = _KillOnClose()
-    job.add(proc)
+    # In the job before it runs (GIMP starts its plug-in processes at once),
+    # and without the caller's PYTHONPATH/PYTHONHOME: GIMP's bundled Python
+    # honours them and the MCP plug-in then dies on a foreign package.
+    proc, job = procs.popen_in_job(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, creationflags=flags,
+                                   env=child_env(isolate_python=True))
     try:
         limit = float(os.environ.get("GIMP_MCP_START_TIMEOUT") or START_TIMEOUT)
         deadline = time.monotonic() + limit
@@ -254,13 +257,12 @@ def serve_mcp(root: Path | str | None = None, gimp_exe: Path | str | None = None
         if server and plugin and server != plugin:
             log(f"gimp-mcp server {server} and the installed GIMP plug-in {plugin} differ; run "
                 f"`uv run --directory \"{root}\" {SERVER_SCRIPT} install-plugin` so they match")
-    job = _KillOnClose()
+    job = None
     try:
         with session(gimp_exe, log=log) as info:
             if not info["started"]:
                 log(f"using the GIMP that is already serving on {HOST}:{info['port']}")
-            server = subprocess.Popen(argv)
-            job.add(server)
+            server, job = procs.popen_in_job(argv, env=child_env(isolate_python=True))
             try:
                 return server.wait()
             except KeyboardInterrupt:
@@ -270,11 +272,11 @@ def serve_mcp(root: Path | str | None = None, gimp_exe: Path | str | None = None
         # Still serve: gimp-mcp's own tools then report GIMP as unreachable,
         # which the agent sees, instead of a server that never starts.
         log(f"{exc}; starting the gimp-mcp server without a headless GIMP")
-        server = subprocess.Popen(argv)
-        job.add(server)
+        server, job = procs.popen_in_job(argv, env=child_env(isolate_python=True))
         return server.wait()
     finally:
-        job.close()
+        if job is not None:
+            job.close()
 
 
 MAX_REPLY_BYTES = 64 << 20
@@ -296,8 +298,10 @@ class Client:
         self.timeout = float(timeout or os.environ.get("GIMP_MCP_TIMEOUT") or DEFAULT_TIMEOUT)
 
     def _exchange(self, payload: dict):
+        connected = False
         try:
             with socket.create_connection((HOST, self.port), timeout=min(self.timeout, 15.0)) as sock:
+                connected = True
                 sock.settimeout(self.timeout)
                 sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
                 buf = bytearray()
@@ -319,6 +323,13 @@ class Client:
                     except (ValueError, UnicodeDecodeError):
                         continue
                     break
+        except TimeoutError as exc:
+            if not connected:
+                raise GimpError(f"GIMP's MCP server on {HOST}:{self.port} did not accept the connection in time "
+                                f"({exc}); is GIMP busy or hung?") from exc
+            # GIMP is up and still working: say so, not "open GIMP".
+            raise GimpError(f"GIMP's MCP server on {HOST}:{self.port} did not finish its {payload.get('type')!r} "
+                            f"reply within {self.timeout:g}s; raise GIMP_MCP_TIMEOUT for a long job") from exc
         except OSError as exc:
             raise GimpError(
                 f"GIMP's MCP server is not reachable on {HOST}:{self.port} ({exc}). "

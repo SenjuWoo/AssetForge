@@ -5,7 +5,7 @@ inside this folder, uses a .pth file instead of a network install, and keeps the
 previous environment if the new one fails its self-check.
 
   Install.ps1                  build or rebuild .venv (keeps what the last install chose)
-  Install.ps1 -WithImages      also install Pillow into .venv
+  Install.ps1 -WithImages      also install Pillow and numpy into .venv
   Install.ps1 -WithNodeTools   also install the pinned glTF-Transform and Khronos validator into .tools (npm ci)
   Install.ps1 -Rollback        swap .venv with .venv.prev (the environment before the last install)
   Install.ps1 -Uninstall       remove what this installer created inside this folder
@@ -32,10 +32,28 @@ Write-Host "root: $Root"
 
 if ($Uninstall) {
     # Only what this installer makes. Projects, the audio home and the source stay.
-    foreach ($item in $venv, $stage, $previous, (Join-Path $Root '.tools'), $stateFile) {
+    foreach ($item in $venv, $stage, $previous, $stateFile) {
         if (Test-Path -LiteralPath $item) {
             Remove-Item -LiteralPath $item -Recurse -Force
             Write-Host "removed $item"
+        }
+    }
+    # .tools also holds folders other installers put there (MCP server venvs
+    # registered elsewhere); only the Node tools -WithNodeTools made are removed.
+    $tools = Join-Path $Root '.tools'
+    if (Test-Path -LiteralPath $tools) {
+        foreach ($name in 'node_modules', 'package.json', 'package-lock.json') {
+            $item = Join-Path $tools $name
+            if (Test-Path -LiteralPath $item) {
+                Remove-Item -LiteralPath $item -Recurse -Force
+                Write-Host "removed $item"
+            }
+        }
+        $left = @(Get-ChildItem -LiteralPath $tools -Force)
+        if ($left.Count -eq 0) {
+            Remove-Item -LiteralPath $tools -Force
+        } else {
+            Write-Host ("kept: {0} (not made by this installer: {1})" -f $tools, (($left | ForEach-Object Name) -join ', '))
         }
     }
     $audio = if ($env:ASSETFORGE_AUDIO_HOME) { $env:ASSETFORGE_AUDIO_HOME } else { Join-Path $HOME '.assetforge' }
@@ -113,9 +131,13 @@ $pth = Join-Path $stage 'Lib\site-packages\assetforge-src.pth'
 [IO.File]::WriteAllText($pth, (Join-Path $Root 'src') + "`n", $Utf8)
 
 if ($WithImages) {
-    # 10.3 is the oldest Pillow the cut-out and texture recipes work with.
-    & $stagePython -m pip install --disable-pip-version-check --quiet "Pillow>=10.3"
-    if ($LASTEXITCODE -ne 0) { throw 'Pillow installation failed; the previous environment was kept.' }
+    # The `images` extra: 10.3 is the oldest Pillow the cut-out and texture
+    # recipes work with; numpy drives the bicubic image-lattice warp (without
+    # it that recipe falls back to the mesh warp that combs hard ink edges).
+    # --ignore-installed: the venv sees the system site packages, and a copy
+    # found there would otherwise satisfy pip and leave .venv borrowing it.
+    & $stagePython -m pip install --disable-pip-version-check --quiet --ignore-installed "Pillow>=10.3" "numpy>=1.26"
+    if ($LASTEXITCODE -ne 0) { throw 'Pillow/numpy installation failed; the previous environment was kept.' }
 }
 
 # The gate is the install's own self-check. `doctor` also reads the project around the

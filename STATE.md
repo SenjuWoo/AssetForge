@@ -2,7 +2,7 @@
 
 - **Version:** 0.17.0 (released)
 - **Milestone:** 0.11.0: owner audit (86 findings fixed), `verify`, JSON errors, one GPU lock, verified release workflow
-- **Active task:** none — 0.17.0 shipped; next work awaits owner direction
+- **Active task:** 0.18.0 owner audit (PLAN.md, 30 ranked rows). NEXT ACTION: write `tests/test_audit_0180.py` for the in-tree fixes (A1 A2 A8 F2 F3 F7 F8), then A3-A6, N1 motion-retarget, docs, release
 - **Current revision:** `935b836` + quality commit `f09ca4e`; tagged `v0.17.0` at `f09ca4e` (released)
 - **Last known-good:** tag `v0.17.0`
 - **Build/run:** gate `python -m unittest discover -s tests` then `assetforge verify --json` (`--quick` while iterating); `assetforge doctor`; installer `Install.ps1`; release `scripts/build_release.py` + tag push (RELEASE.md). Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.

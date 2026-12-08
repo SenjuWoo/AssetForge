@@ -497,18 +497,26 @@ def reshaped_picture(source: Path, target: Path, params: dict) -> dict:
     }
 
 
-def region_mask(width: int, height: int, region: str, falloff: float = 1.0, center=None):
+def region_mask(width: int, height: int, region: str, falloff: float = 1.0, center=None,
+                feather: float | None = None):
     """Feathered inpaint mask (white = edit here) for a 2D lattice region.
 
     One soft ellipse per band, blurred: solid well inside the band, feathered
     at its edges so inpainting blends instead of cutting a hard line. Sized
     to the picture; `center` (x, y fractions) overrides the band centre x.
+    `falloff` scales the band height (1.0 = the preset), `feather` is the
+    blur radius in pixels (None = 1.8% of the short side, at least 6; 0 = a
+    hard edge, for when a feature at the edge must not be half-repainted).
     """
     from PIL import Image, ImageDraw, ImageFilter
 
     bands = bands_2d(region, 0, 0, falloff)
     if center is not None:
-        bands = [dict(band, cy=center[1]) for band in bands]
+        # Move the bands as a group so their mean height lands on the centre;
+        # setting every band's cy collapsed a multi-band region (thicc) onto
+        # one row.
+        shift = center[1] - sum(band["cy"] for band in bands) / len(bands)
+        bands = [dict(band, cy=band["cy"] + shift) for band in bands]
     cx_fraction = center[0] if center is not None else 0.5
     mask = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(mask)
@@ -518,7 +526,101 @@ def region_mask(width: int, height: int, region: str, falloff: float = 1.0, cent
         rx = width * 0.34
         cx = cx_fraction * width
         draw.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=255)
-    return mask.filter(ImageFilter.GaussianBlur(radius=max(6.0, min(width, height) * 0.018)))
+    radius = max(6.0, min(width, height) * 0.018) if feather is None else float(feather)
+    return mask.filter(ImageFilter.GaussianBlur(radius=radius)) if radius > 0 else mask
+
+
+# Mean absolute difference (0-255, all channels) above which pixels the edit
+# was told to leave alone count as changed. SwarmUI's own paste-back measured
+# 0.0 outside the mask; JPEG-ish resampling noise stays well under 1.
+EDIT_TOLERANCE = 2.0
+
+
+def validate_mask_params(params: dict) -> dict:
+    """Range-check image-edit's mask parameters before any job exists."""
+    region = str(params.get("mask_region") or "").strip().lower()
+    centre = _centre(params.get("mask_center"), 2, "mask_center")
+    if region:
+        if region not in REGIONS:
+            raise LatticeError(f"mask_region must be one of {', '.join(REGIONS)}, got {region!r}")
+        if region == "custom" and centre is None:
+            raise LatticeError("mask_region=custom needs mask_center=x,y (fractions of the picture)")
+    falloff = _percent("mask_falloff", params.get("mask_falloff") or 100, 30, 300) / 100.0
+    raw_feather = params.get("mask_feather")
+    feather = None
+    if raw_feather not in (None, "", -1, "-1"):
+        feather = _percent("mask_feather", raw_feather, 0, 512)
+    return {"region": region, "falloff": falloff, "center": centre, "feather": feather}
+
+
+def effective_mask(mask, protect=None):
+    """The mask actually sent: `mask` (L, white = edit) with every pixel the
+    `protect` picture marks (white = keep) taken out, protect resized to the
+    mask. A grey protect pixel keeps that share of the source."""
+    from PIL import Image, ImageChops
+
+    mask = mask.convert("L")
+    if protect is None:
+        return mask
+    keep = protect.convert("L")
+    if keep.size != mask.size:
+        keep = keep.resize(mask.size, Image.Resampling.BILINEAR)
+    return ImageChops.multiply(mask, ImageChops.invert(keep))
+
+
+def paste_masked(source: Path, edited: Path, mask, target: Path) -> Path:
+    """Blend the edit back over the source through `mask`: source where the
+    mask is black, the edit where white, mixed in the feather. Pixels the
+    edit was not allowed to touch come back byte-exact from the source,
+    whatever the backend did to them."""
+    from PIL import Image
+
+    base = Image.open(source)
+    mode = "RGBA" if "A" in base.getbands() else "RGB"
+    base = base.convert(mode)
+    over = Image.open(edited).convert(mode)
+    if over.size != base.size:
+        over = over.resize(base.size, Image.Resampling.LANCZOS)
+    alpha = mask.convert("L")
+    if alpha.size != base.size:
+        alpha = alpha.resize(base.size, Image.Resampling.BILINEAR)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    Image.composite(over, base, alpha).save(target)
+    return target
+
+
+def masked_differences(source: Path, edited: Path, mask, protect=None) -> dict:
+    """Mean absolute difference (0-255) between source and edit inside the
+    mask (white >= 248), outside it (black <= 7) and on protected pixels
+    (protect >= 128). None for a zone with no pixels. Measured, so a report
+    can say whether an edit stayed where it was told to."""
+    from PIL import Image, ImageChops, ImageStat
+
+    base = Image.open(source).convert("RGB")
+    over = Image.open(edited).convert("RGB")
+    if over.size != base.size:
+        over = over.resize(base.size, Image.Resampling.LANCZOS)
+    diff = ImageChops.difference(base, over)
+    alpha = mask.convert("L")
+    if alpha.size != base.size:
+        alpha = alpha.resize(base.size, Image.Resampling.BILINEAR)
+
+    def zone(selector):
+        if selector.getbbox() is None:
+            return None
+        return round(sum(ImageStat.Stat(diff, mask=selector).mean) / 3.0, 3)
+
+    result = {
+        "inside": zone(alpha.point(lambda v: 255 if v >= 248 else 0)),
+        "outside": zone(alpha.point(lambda v: 255 if v <= 7 else 0)),
+        "protected": None,
+    }
+    if protect is not None:
+        keep = protect.convert("L")
+        if keep.size != base.size:
+            keep = keep.resize(base.size, Image.Resampling.BILINEAR)
+        result["protected"] = zone(keep.point(lambda v: 255 if v >= 128 else 0))
+    return result
 
 
 def compare_pair(before: Path, after: Path, target: Path,

@@ -114,8 +114,10 @@ def human_bytes(size: int) -> str:
 
 
 # Characters cmd.exe never acts on; an argument made only of these is passed
-# bare (paths, flags, numbers), everything else is quoted.
-_CMD_SAFE = re.compile(r"[A-Za-z0-9_\-.,:/\\=+@]+")
+# bare (paths, flags, numbers), everything else is quoted. `=`, `,` and `;`
+# are batch argument delimiters (`--port=8080` reached a .bat as %1=--port,
+# %2=8080), so they are quoted too.
+_CMD_SAFE = re.compile(r"[A-Za-z0-9_\-.:/\\+@]+")
 # An npm-generated .cmd shim ends by running node on one script with %*.
 _NPM_SHIM = re.compile(r'"%dp0%\\([^"%]+\.[cm]?js)"\s+%\*')
 
@@ -229,9 +231,45 @@ def _collect_after_kill(proc, grace: float = 5.0):
         return out, err
 
 
-def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | None = None) -> dict:
+# Variables that make a foreign Python interpreter load AssetForge's (or the
+# caller's) packages instead of its own: a runtime venv, GIMP's bundled Python
+# or a ComfyUI install then imports a mismatched PIL/torch and dies with an
+# error that names the wrong cause. Removed for every child that runs its own
+# Python; Blender ignores them unless told otherwise, AssetForge's own
+# interpreter children (sys.executable) need them kept.
+PYTHON_LEAK_VARS = ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE",
+                    "PYTHONSAFEPATH", "PYTHONNOUSERSITE", "PYTHONEXECUTABLE",
+                    "VIRTUAL_ENV", "CONDA_PREFIX", "__PYVENV_LAUNCHER__")
+
+
+def child_env(env: dict | None = None, isolate_python: bool = False) -> dict:
+    """The environment for a child process: this process's, then `env` on top.
+
+    A value of None in `env` removes that variable (a plain dict merge could
+    only add or override). With `isolate_python`, PYTHON_LEAK_VARS are removed
+    first, so a child interpreter sees only its own packages."""
+    merged = dict(os.environ)
+    if isolate_python:
+        for name in list(merged):
+            if name.upper() in PYTHON_LEAK_VARS:
+                del merged[name]
+    for name, value in (env or {}).items():
+        if value is None:
+            for key in [key for key in merged if key.upper() == name.upper()]:
+                del merged[key]
+        else:
+            merged[name] = str(value)
+    return merged
+
+
+def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | None = None,
+        isolate_python: bool = False) -> dict:
     """Run a command with list arguments. Returns a result dict, never raises on
     a non-zero exit; callers decide what an exit code means.
+
+    `env` is merged over this process's environment; a None value removes a
+    variable. `isolate_python` strips PYTHON_LEAK_VARS for a child that runs
+    a different Python installation (see child_env).
 
     The child and everything it starts are ended on timeout: Windows puts it
     in a kill-on-close job object (which also ends it if AssetForge itself is
@@ -243,9 +281,7 @@ def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | No
     except ShimArgumentError as exc:
         return {"cmd": [str(part) for part in cmd], "returncode": None, "stdout": "", "stderr": "",
                 "timed_out": False, "error": str(exc)}
-    merged = dict(os.environ)
-    if env:
-        merged.update(env)
+    merged = child_env(env, isolate_python)
 
     try:
         child, job = procs.popen_in_job(

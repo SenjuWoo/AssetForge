@@ -15,7 +15,24 @@ import struct
 from pathlib import Path
 from urllib.parse import unquote
 
-from .util import human_bytes
+from .util import _replace, human_bytes
+
+# Extensions GLB-011 does not warn about when they are *required*: every
+# Khronos-ratified KHR_ extension plus the multi-vendor EXT_ ones in the
+# registry (github.com/KhronosGroup/glTF/tree/main/extensions, checked
+# 2026-12). A required extension outside this set is one a target engine is
+# unlikely to load; GLB-011 names it. Whether a given engine ships a decoder
+# for a ratified one (Draco, Basis) is the export profile's concern.
+KNOWN_EXTENSIONS = frozenset({
+    "KHR_animation_pointer", "KHR_draco_mesh_compression", "KHR_gaussian_splatting", "KHR_interactivity",
+    "KHR_lights_punctual", "KHR_materials_anisotropy", "KHR_materials_clearcoat", "KHR_materials_dispersion",
+    "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_iridescence",
+    "KHR_materials_retroreflection", "KHR_materials_sheen", "KHR_materials_specular",
+    "KHR_materials_transmission", "KHR_materials_unlit", "KHR_materials_variants", "KHR_materials_volume",
+    "KHR_mesh_quantization", "KHR_node_hoverability", "KHR_node_selectability", "KHR_node_visibility",
+    "KHR_texture_basisu", "KHR_texture_transform", "KHR_xmp_json_ld",
+    "EXT_mesh_gpu_instancing", "EXT_meshopt_compression", "EXT_texture_webp",
+})
 
 GLB_MAGIC = 0x46546C67
 CHUNK_JSON = 0x4E4F534A
@@ -864,21 +881,7 @@ def _validate(path: Path) -> dict:
         else:
             checks.append(_check("GLB-010", "PASS", f"bounding box {size[0]:g} x {size[1]:g} x {size[2]:g}"))
 
-    known_extensions = {
-        "KHR_materials_unlit",
-        "KHR_texture_transform",
-        "KHR_materials_emissive_strength",
-        "KHR_materials_clearcoat",
-        "KHR_materials_transmission",
-        "KHR_lights_punctual",
-        "KHR_mesh_quantization",
-        "EXT_texture_webp",
-        "EXT_meshopt_compression",
-        "KHR_materials_ior",
-        "KHR_materials_sheen",
-        "KHR_materials_specular",
-    }
-    unknown = [item for item in stats["extensions_required"] if item not in known_extensions]
+    unknown = [item for item in stats["extensions_required"] if item not in KNOWN_EXTENSIONS]
     checks.append(
         _check(
             "GLB-011",
@@ -1020,7 +1023,8 @@ def repair_unit_vectors(path: Path) -> dict:
         temp = path.with_name(path.name + ".part")
         try:
             temp.write_bytes(data)
-            temp.replace(path)
+            # A viewer or virus scan holding the GLB open must not fail the repair.
+            _replace(str(temp), path)
         finally:
             if temp.exists():
                 temp.unlink()
