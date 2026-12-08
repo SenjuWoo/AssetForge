@@ -31,7 +31,7 @@ if not _src:
 if _src not in sys.path:
     sys.path.insert(0, _src)
 
-from assetforge.lattice import JIGGLE_DRIVER_PATTERNS  # noqa: E402
+from assetforge.lattice import BREAST_WORDS, JIGGLE_DRIVER_PATTERNS, bone_side  # noqa: E402
 
 SECONDARY_PREFIX = "AF_Jig_"
 
@@ -76,20 +76,26 @@ def _bone_name(bone):
         return None
 
 
-def _chain_group_names(driver):
-    """Driver bone name plus all descendant bone names (decodable ones).
+def _chain_group_names(driver, region=None):
+    """Driver bone name plus its descendant bone names (decodable ones).
 
     Breast verts are skinned across the whole DEF-breast chain, not just
-    the root link, so the paint share reads the chain's total weight.
+    the root link, so the paint share reads the chain's total weight. For a
+    chest driver only descendants that are themselves breast bones count:
+    a torso fallback (VRM J_Bip_C_Chest) would otherwise pull in the neck,
+    head and arms and paint jiggle onto them.
     """
     names = []
     stack = [driver]
     while stack:
         bone = stack.pop()
         name = _bone_name(bone)
-        if name is not None:
+        if name is not None and (bone is driver or region != "chest"
+                                 or any(word in name.lower() for word in BREAST_WORDS)):
             names.append(name)
-        stack.extend(bone.children)
+            stack.extend(bone.children)
+        elif name is None and region != "chest":
+            stack.extend(bone.children)
     return names
 
 
@@ -147,17 +153,9 @@ def _find_drivers(armature, regions, explicit):
             # and the original Breast bones over the same verts; painting
             # both splits weights by processing order and the two springs
             # fight. Prefer DEF- (the deform system the skinning targets).
-            def side_of(bone):
-                low = _bone_name(bone).lower()
-                if ".l" in low or "left" in low:
-                    return "L"
-                if ".r" in low or "right" in low:
-                    return "R"
-                return "C"
-
             best = {}
             for bone in chosen:
-                key = side_of(bone)
+                key = bone_side(_bone_name(bone))
                 rank = (0 if _bone_name(bone).upper().startswith("DEF-") else 1, len(best))
                 if key not in best or rank < best[key][0]:
                     best[key] = (rank, bone)
@@ -430,7 +428,7 @@ def main() -> int:
                         near.append((point, math.exp(-((dist / radius) ** 2))))
             centroid = _weighted_centroid(near) or Vector(driver.head_local)
             sides = [(None, centroid, weights)]
-            if region in ("chest", "custom") and not any(tag in driver_name for tag in (".L", ".R", "_L", "_R", "left", "right")):
+            if region in ("chest", "custom") and bone_side(driver_name) == "C":
                 left = [(p, w) for p, w in near if p.x < centroid.x]
                 right = [(p, w) for p, w in near if p.x >= centroid.x]
                 if left and right and min(
@@ -458,10 +456,10 @@ def main() -> int:
                     secondary = _add_secondary(armature, name, head, tail, driver_edit)
                 specs[name] = {
                     "driver": driver_name,
-                    "driver_groups": _chain_group_names(driver),
+                    "driver_groups": _chain_group_names(driver, region),
                     "segments": [(Vector(armature.data.bones[g].head_local),
                                   Vector(armature.data.bones[g].tail_local))
-                                 for g in _chain_group_names(driver) if g in armature.data.bones],
+                                 for g in _chain_group_names(driver, region) if g in armature.data.bones],
                     "region": region,
                     "head_rest": Vector(secondary.head),
                     "tail_rest": Vector(secondary.tail),

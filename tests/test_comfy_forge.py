@@ -16,7 +16,7 @@ from helpers import ROOT, make_glb, make_png
 
 sys.path.insert(0, str(ROOT / "src"))
 
-from assetforge import adapters, exporters, providers, recipes, runner  # noqa: E402
+from assetforge import adapters, exporters, lattice, providers, recipes, runner  # noqa: E402
 from assetforge.runner import ProviderMissing  # noqa: E402
 from assetforge.store import Job, Project  # noqa: E402
 
@@ -75,8 +75,8 @@ print(json.dumps({"variant": args.variant, "name": args.name, "files": [model], 
 
 def forge(folder: Path, params: str = NEW_PARAMS, model3d: bool = True) -> Path:
     root = folder / "comfy-forge"
-    (root / "TOOLS").mkdir(parents=True)
-    (root / "presets").mkdir()
+    (root / "TOOLS").mkdir(parents=True, exist_ok=True)
+    (root / "presets").mkdir(exist_ok=True)
     (root / "presets" / "presets.json").write_text("{}", encoding="utf-8")
     (root / "TOOLS" / "image-stack.ps1").write_text(params, encoding="utf-8")
     if model3d:
@@ -288,7 +288,14 @@ class ImageEditRecipeTests(unittest.TestCase):
             seen["init"] = init_image
             seen["mask"] = mask_image
             out_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(self.picture, out_dir / "edited-raw.png")
+            if getattr(self, "paint", None) is not None:
+                # A backend that repaints everything: the worst case paste-back must undo.
+                from PIL import Image
+
+                with Image.open(self.picture) as source:
+                    Image.new("RGB", source.size, self.paint).save(out_dir / "edited-raw.png")
+            else:
+                shutil.copyfile(self.picture, out_dir / "edited-raw.png")
             return {"prompt": gen_params.get("prompt")}
 
         with mock.patch("assetforge.runner.providers.get",
@@ -337,9 +344,75 @@ class ImageEditRecipeTests(unittest.TestCase):
         (job, _asset, _), seen = self.run_recipe(
             inputs={"image": self.picture, "mask": mask}, prompt="repaint shading", mask_region="hips")
         self.assertEqual(job.data["status"], "SUCCEEDED")
-        self.assertEqual(seen["mask"].name, "mask.png")
+        self.assertTrue(seen["mask"].name.endswith("-edit-mask.png"), seen["mask"])
         report = json.loads(next(self.project.root.rglob("image-edit.json")).read_text(encoding="utf-8"))
         self.assertEqual(report["mask"], "mask.png")
+
+    def _report(self):
+        return json.loads(next(self.project.root.rglob("image-edit.json")).read_text(encoding="utf-8"))
+
+    def test_paste_back_restores_what_the_mask_excluded(self):
+        from PIL import Image
+
+        self.paint = (255, 0, 0)
+        (job, asset, _), seen = self.run_recipe(prompt="repaint shading", mask_region="hips")
+        self.assertEqual(job.data["status"], "SUCCEEDED")
+        state = {item["id"]: item for item in asset.manifest["validation"]}
+        self.assertEqual(state["EDIT-OUTSIDE"]["status"], "PASS", state["EDIT-OUTSIDE"])
+        diffs = self._report()["differences"]
+        self.assertGreater(diffs["raw"]["outside"], 50)       # the backend repainted the corners
+        self.assertEqual(diffs["final"]["outside"], 0.0)      # the delivered picture did not
+        edited = next(self.project.root.rglob("outputs/generated/edited.png"))
+        with Image.open(edited) as out, Image.open(self.picture) as src:
+            self.assertEqual(out.convert("RGB").getpixel((2, 2)), src.convert("RGB").getpixel((2, 2)))
+            self.assertGreater(out.convert("RGB").getpixel((64, 58))[0], 240)   # the edit, at the band centre
+        self.assertTrue(list(self.project.root.rglob("work/edited-raw.png")))
+
+    def test_without_paste_back_the_drift_is_a_warning(self):
+        self.paint = (255, 0, 0)
+        (job, asset, _), _ = self.run_recipe(prompt="repaint", mask_region="hips", mask_paste="false")
+        state = {item["id"]: item for item in asset.manifest["validation"]}
+        self.assertEqual(state["EDIT-OUTSIDE"]["status"], "WARNING", state["EDIT-OUTSIDE"])
+
+    def test_inside_edge_keeps_the_feather_within_the_region(self):
+        from PIL import Image
+
+        (_, _, _), seen = self.run_recipe(prompt="repaint", mask_region="hips", mask_feather="8")
+        hard = lattice.region_mask(128, 96, "hips", feather=0)
+        mask = Image.open(seen["mask"]).convert("L")
+        outside = [mask.getpixel((x, y)) for x in range(128) for y in range(96) if hard.getpixel((x, y)) == 0]
+        self.assertEqual(max(outside), 0)
+        (_, _, _), seen = self.run_recipe(prompt="repaint", mask_region="hips", mask_feather="8", mask_edge="center")
+        mask = Image.open(seen["mask"]).convert("L")
+        outside = [mask.getpixel((x, y)) for x in range(128) for y in range(96) if hard.getpixel((x, y)) == 0]
+        self.assertGreater(max(outside), 0)                  # the 0.17 centred blur crosses the edge
+
+    def test_protected_pixels_are_kept(self):
+        from PIL import Image, ImageDraw
+
+        protect = Image.new("L", (128, 96), 0)
+        ImageDraw.Draw(protect).ellipse([54, 50, 74, 66], fill=255)
+        protect_path = self.dir / "keep.png"
+        protect.save(protect_path)
+        self.paint = (0, 0, 255)
+        (job, asset, _), seen = self.run_recipe(inputs={"image": self.picture, "protect": protect_path},
+                                                prompt="repaint", mask_region="hips")
+        sent = Image.open(seen["mask"]).convert("L")
+        self.assertEqual(sent.getpixel((64, 58)), 0)          # protected spot is not sent for editing
+        state = {item["id"]: item for item in asset.manifest["validation"]}
+        self.assertEqual(state["EDIT-PROTECT"]["status"], "PASS", state["EDIT-PROTECT"])
+        diffs = self._report()["differences"]
+        self.assertGreater(diffs["raw"]["protected"], 50)
+        self.assertEqual(diffs["final"]["protected"], 0.0)
+
+    def test_bad_mask_and_creativity_values_are_refused_before_a_job(self):
+        for overrides in ({"mask_region": "custom"}, {"mask_falloff": "5"}, {"mask_edge": "outside"},
+                          {"creativity": "lots"}, {"creativity": "1.5"}, {"mask_center": "0.5"}):
+            recipe = recipes.get("image-edit", self.project)
+            with self.subTest(overrides=overrides):
+                with self.assertRaises((recipes.RecipeError, ValueError)):
+                    params = recipes.resolve_params(recipe, {"prompt": "x", **overrides})
+                    runner.execute(self.project, recipe, {"image": self.picture}, params, dry_run=True)
 
 
 class ProviderDetailTests(unittest.TestCase):

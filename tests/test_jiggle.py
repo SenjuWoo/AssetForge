@@ -173,6 +173,86 @@ class BlenderJiggleTests(unittest.TestCase):
             self.assertEqual(ran.returncode, 2, ran.stdout[-1200:] + ran.stderr[-1200:])
 
 
+def _breast_fixture(blender_path: str, tmp_path: Path, left: str, right: str) -> Path:
+    """A swaying body with one breast bone per side named in a given rig
+    convention, each skinning the verts on its side of the chest."""
+    source = tmp_path / f"chest-{left}.blend"
+    script = tmp_path / f"make_chest_{left}.py"
+    script.write_text(textwrap.dedent(f"""
+        import bpy, math
+        from mathutils import Quaternion
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=24, radius=1.0, location=(0, 0, 1.0))
+        body = bpy.context.active_object
+        body.name = "Body"
+        body.scale = (0.30, 0.20, 1.0)
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        spine = body.vertex_groups.new(name="spine")
+        groups = {{"L": body.vertex_groups.new(name="{left}"), "R": body.vertex_groups.new(name="{right}")}}
+        for v in body.data.vertices:
+            co = v.co
+            chest = co.z > 1.2 and co.z < 1.6 and co.y < -0.05
+            if chest:
+                side = "L" if co.x > 0 else "R"
+                groups[side].add([v.index], 1.0, "REPLACE")
+            else:
+                spine.add([v.index], 1.0, "REPLACE")
+        arm_data = bpy.data.armatures.new("Rig")
+        arm = bpy.data.objects.new("Rig", arm_data)
+        bpy.context.collection.objects.link(arm)
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.mode_set(mode="EDIT")
+        root = arm_data.edit_bones.new("spine")
+        root.head = (0, 0, 0.2)
+        root.tail = (0, 0, 1.8)
+        for name, x in (("{left}", 0.12), ("{right}", -0.12)):
+            b = arm_data.edit_bones.new(name)
+            b.head = (x, -0.10, 1.40)
+            b.tail = (x, -0.25, 1.40)
+            b.parent = root
+        bpy.ops.object.mode_set(mode="OBJECT")
+        mod = body.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm
+        arm.animation_data_create()
+        arm.animation_data.action = bpy.data.actions.new("Sway")
+        pb = arm.pose.bones["spine"]
+        pb.rotation_mode = "QUATERNION"
+        sc = bpy.context.scene
+        sc.frame_start = 1
+        sc.frame_end = 24
+        for frame, deg in ((1, 0), (8, 20), (16, -15), (24, 0)):
+            pb.rotation_quaternion = Quaternion((1, 0, 0), math.radians(deg))
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+        bpy.ops.wm.save_as_mainfile(filepath=r"{source.as_posix()}")
+    """).strip(), encoding="utf-8")
+    made = subprocess.run([blender_path, "-b", "--factory-startup", "--python", str(script)],
+                          capture_output=True, text=True, errors="replace", timeout=180)
+    if made.returncode != 0 or not source.is_file():
+        raise AssertionError(f"fixture build failed: {(made.stderr or made.stdout)[-1200:]}")
+    return source
+
+
+class ChestSideJiggleTests(unittest.TestCase):
+    """0.18.0 A4: Breast_L/Breast_R and Daz lPectoral/rPectoral once landed in
+    one side bucket, so only one breast got a spring."""
+
+    def test_both_sides_get_a_secondary_in_every_naming_convention(self):
+        blender = providers.get("blender")
+        if not blender.get("available"):
+            self.skipTest("Blender is not installed")
+        for left, right in (("Breast_L", "Breast_R"), ("lPectoral", "rPectoral")):
+            with self.subTest(names=(left, right)), tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                source = _breast_fixture(blender["path"], tmp_path, left, right)
+                project = Project.init(tmp_path / "project", "Chest sides")
+                ran = run_cli(["run", "mesh-jiggle", "--input", str(source), "--set", "regions=chest",
+                               "--set", "preview_size=200", "--json"], project.root)
+                self.assertEqual(ran.returncode, 0, ran.stdout[-1500:] + ran.stderr[-1500:])
+                detail = json.loads(next(project.root.rglob("*-jiggle.json")).read_text(encoding="utf-8"))
+                names = sorted(detail["secondaries"])
+                self.assertEqual(names, sorted([f"AF_Jig_{left}", f"AF_Jig_{right}"]), detail["secondaries"])
+
+
 class HairSkirtJiggleTests(unittest.TestCase):
     """Hair/skirt insertion path on a synthetic rig (Juniper has hair bones
     but no skirt; both share the inserted-link code path)."""

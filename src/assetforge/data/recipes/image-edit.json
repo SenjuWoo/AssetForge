@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "image-edit",
   "title": "Edit a picture by prompt through comfy-forge (SwarmUI)",
-  "description": "Rework an existing picture with a text instruction through comfy-forge's SwarmUI: the source is the init image at its native size (width/height 0), creativity is the img2img strength (0.45 default; lower stays closer to the source). With today's shipped presets this is prompt-guided img2img restyle; pass model= an installed SwarmUI edit model (Qwen-Image-Edit, FLUX Kontext) and the same path becomes true instruction editing. Writes the edited picture, a before/after comparison and a report; EDIT-VISUAL stays NOT_TESTED until the comparison is inspected and the run repeated with approval. Chain after image-lattice when stretched shading needs repainting, or standalone for outfit/pose/background edits.",
+  "description": "Rework an existing picture with a text instruction through comfy-forge's SwarmUI: the source is the init image at its native size (width/height 0), creativity is the img2img strength (0.45 default; lower stays closer to the source). With today's shipped presets this is prompt-guided img2img restyle; pass model= an installed SwarmUI edit model (Qwen-Image-Edit, FLUX Kontext) and the same path becomes true instruction editing. With mask_region= or mask=, the backend's result is blended back through the mask (mask_paste) and a protect= picture (white = keep) shields features; EDIT-OUTSIDE/EDIT-PROTECT report the measured change. Writes the edited picture, a before/after comparison and a report; EDIT-VISUAL stays NOT_TESTED until the comparison is inspected and the run repeated with approval. Chain after image-lattice when stretched shading needs repainting, or standalone for outfit/pose/background edits.",
   "input": {
     "name": "image",
     "kind": "image",
@@ -10,6 +10,10 @@
   },
   "inputs": {
     "mask": {
+      "kind": "image",
+      "required": false
+    },
+    "protect": {
       "kind": "image",
       "required": false
     }
@@ -29,7 +33,36 @@
     "mask_region": {
       "type": "string",
       "default": "",
-      "description": "lattice region (hips, thighs, chest, waist, belly, butt, thicc) to auto-build a feathered inpaint mask for; a mask= input wins over this"
+      "description": "lattice region (hips, thighs, chest, waist, belly, butt, thicc, custom) to auto-build an inpaint mask for; a mask= input wins over this"
+    },
+    "mask_falloff": {
+      "type": "string",
+      "default": "100",
+      "description": "region mask height in percent of the preset band (30-300)"
+    },
+    "mask_center": {
+      "type": "string",
+      "default": "",
+      "description": "x,y fractions moving the region mask (needed for mask_region=custom)"
+    },
+    "mask_feather": {
+      "type": "integer",
+      "default": -1,
+      "description": "feather in pixels (-1 = 1.8% of the short side, at least 6; 0 = hard edge)"
+    },
+    "mask_edge": {
+      "type": "string",
+      "default": "inside",
+      "choices": [
+        "inside",
+        "center"
+      ],
+      "description": "inside keeps the feather within the region (nothing outside is touched); center blurs across the edge (0.17 behaviour)"
+    },
+    "mask_paste": {
+      "type": "boolean",
+      "default": true,
+      "description": "blend the backend's result back through the mask so pixels it was not allowed to change stay the source's"
     },
     "preset": {
       "type": "string",
@@ -72,12 +105,19 @@
     "backend": {
       "type": "string",
       "default": "auto",
-      "choices": ["auto", "running", "start"]
+      "choices": [
+        "auto",
+        "running",
+        "start"
+      ]
     },
     "visual_review": {
       "type": "string",
       "default": "pending",
-      "choices": ["pending", "approved"]
+      "choices": [
+        "pending",
+        "approved"
+      ]
     },
     "approval_note": {
       "type": "string",

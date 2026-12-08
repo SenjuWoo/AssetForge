@@ -896,19 +896,7 @@ def _comfykit_edit(ctx: Context) -> dict:
     if int(params.get("seed", -1)) < 0:
         params["seed"] = secrets.randbelow(2 ** 31 - 1)
         ctx.params["seed"] = params["seed"]
-    mask_path = ctx.copied.get("mask")
-    mask_report = mask_path.name if mask_path is not None else None
-    mask_region = str(params.get("mask_region") or "").strip().lower()
-    if mask_path is None and mask_region:
-        try:
-            lattice.validate_params({"region": mask_region}, three_dimensional=False)
-        except lattice.LatticeError as exc:
-            raise RunFailed(str(exc)) from exc
-        mask_path = ctx.asset.path("work", f"{_base(source)}-mask-{mask_region}.png")
-        mask_path.parent.mkdir(parents=True, exist_ok=True)
-        lattice.region_mask(info["width"], info["height"], mask_region).save(mask_path)
-        ctx.artifact(mask_path, "source", f"edit mask ({mask_region})")
-        mask_report = f"region:{mask_region}"
+    mask_path, mask_report, mask_image, outside_shape, protect_image = _edit_mask(ctx, params, source, info)
     try:
         with comfybackend.swarm(root, str(params.get("backend") or "auto"), ctx.asset.path("work", "swarmui.log")) as (port, how):
             ctx.job.log(f"comfy-forge edit: {how}")
@@ -920,6 +908,9 @@ def _comfykit_edit(ctx: Context) -> dict:
     if not files:
         raise RunFailed("comfy-forge reported success but produced no edited image in the assigned output folder")
     files = _rename_generated(files, str(params.get("name") or "edited"))
+    measured = None
+    if mask_image is not None:
+        measured = _edit_paste_and_measure(ctx, params, source, files, mask_image, outside_shape, protect_image)
     role = ctx.role("comfykit.edit", "image")
     for path in files:
         ctx.artifact(path, role, "edited")
@@ -935,8 +926,12 @@ def _comfykit_edit(ctx: Context) -> dict:
         "negative": str(params.get("negative") or "") or None,
         "source": source.name, "source_size": [info["width"], info["height"]],
         "mask": mask_report,
+        "mask_paste": bool(params.get("mask_paste", True)) if mask_image is not None else None,
+        "differences": measured,
         "files": [path.name for path in files],
     })
+    if measured is not None:
+        ctx.validation.extend(_edit_checks(files[0].name, measured, bool(params.get("mask_paste", True))))
     ctx.validation.append({"artifact": files[0].name, "id": "IMAGE-EDIT", "status": "PASS",
                            "detail": f"edited through {how} (creativity {params.get('creativity')}, "
                                      f"{params.get('preset') or 'preset default'}{', model ' + str(params.get('model')) if params.get('model') else ''})"})
@@ -945,6 +940,104 @@ def _comfykit_edit(ctx: Context) -> dict:
     ctx.validation.append({"artifact": compare.name, "id": "EDIT-VISUAL",
                            "status": visual_status, "detail": visual_detail})
     return {"status": "PASS", "detail": f"{len(files)} edited image(s), seed {params['seed']}, through {how}"}
+
+
+def _edit_mask(ctx: Context, params: dict, source: Path, info: dict):
+    """The inpaint mask image-edit sends: (path or None, report label,
+    effective mask image or None, hard outside shape, protect image).
+
+    A `mask=` input wins over `mask_region`; a region mask is built from the
+    lattice bands at the source size with `mask_falloff`, `mask_center` and
+    `mask_feather`, feathered inward by default (`mask_edge=inside`) so
+    nothing outside the region is half-repainted. A `protect=` picture
+    (white = keep) is taken out of whichever mask is used."""
+    from PIL import Image
+
+    mask_path = ctx.copied.get("mask")
+    protect_path = ctx.copied.get("protect")
+    region = str(params.get("mask_region") or "").strip().lower()
+    if mask_path is None and not region and protect_path is None:
+        return None, None, None, None, None
+    try:
+        clean = lattice.validate_mask_params(params)
+    except lattice.LatticeError as exc:
+        raise RunFailed(str(exc)) from exc
+    size = (info["width"], info["height"])
+    if mask_path is not None:
+        mask = Image.open(mask_path).convert("L")
+        if mask.size != size:
+            mask = mask.resize(size, Image.Resampling.BILINEAR)
+        outside_shape = mask
+        label = mask_path.name
+    elif region:
+        hard = lattice.region_mask(size[0], size[1], region, clean["falloff"], clean["center"], feather=0)
+        default_feather = max(6.0, min(size) * 0.018)
+        feather = default_feather if clean["feather"] is None else clean["feather"]
+        if clean["edge"] == "inside":
+            mask = lattice.inward_feather(hard, feather)
+        else:
+            mask = lattice.region_mask(size[0], size[1], region, clean["falloff"], clean["center"], feather=feather)
+        outside_shape = hard if clean["edge"] == "inside" else mask
+        label = f"region:{region}"
+    else:
+        # protect alone: edit everywhere except the protected pixels.
+        mask = Image.new("L", size, 255)
+        outside_shape = mask
+        label = "whole picture"
+    protect = None
+    if protect_path is not None:
+        protect = Image.open(protect_path).convert("L")
+        label += f" minus protect:{protect_path.name}"
+    effective = lattice.effective_mask(mask, protect)
+    path = ctx.asset.path("work", f"{_base(source)}-edit-mask.png")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    effective.save(path)
+    ctx.artifact(path, "source", f"edit mask ({label})")
+    return path, label, effective, outside_shape, protect
+
+
+def _edit_paste_and_measure(ctx: Context, params: dict, source: Path, files: list[Path],
+                            mask, outside_shape, protect) -> dict:
+    """Measure the backend's own result against the source, then (unless
+    mask_paste=false) blend it back through the mask so untouched pixels are
+    the source's, and measure the delivered picture too."""
+    raw = lattice.masked_differences(source, files[0], mask, protect, outside=outside_shape)
+    if bool(params.get("mask_paste", True)):
+        for path in files:
+            kept = ctx.asset.path("work", f"{path.stem}-raw{path.suffix}")
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, kept)
+            ctx.artifact(kept, "intermediate", "backend output before paste-back")
+            lattice.paste_masked(source, kept, mask, path)
+    final = lattice.masked_differences(source, files[0], mask, protect, outside=outside_shape)
+    return {"raw": raw, "final": final, "tolerance": lattice.EDIT_TOLERANCE}
+
+
+def _edit_checks(artifact: str, measured: dict, pasted: bool) -> list[dict]:
+    """EDIT-OUTSIDE / EDIT-PROTECT on the delivered picture, with the
+    backend's own drift (before paste-back) in the detail."""
+    tol = measured["tolerance"]
+    raw, final = measured["raw"], measured["final"]
+    checks = []
+
+    def fmt(value):
+        return "n/a" if value is None else f"{value:g}"
+
+    if final.get("outside") is not None:
+        status = "PASS" if final["outside"] <= tol else "WARNING"
+        detail = (f"mean change outside the mask {fmt(final['outside'])} (tolerance {tol:g}); backend output "
+                  f"before {'paste-back' if pasted else 'delivery'} {fmt(raw.get('outside'))}, "
+                  f"feather {fmt(raw.get('feather'))}, inside {fmt(raw.get('inside'))}")
+        if status != "PASS":
+            detail += "; pixels the mask excluded changed: keep mask_paste=true or tighten the mask"
+        checks.append({"artifact": artifact, "id": "EDIT-OUTSIDE", "status": status, "detail": detail})
+    if final.get("protected") is not None:
+        status = "PASS" if final["protected"] <= tol else "WARNING"
+        checks.append({"artifact": artifact, "id": "EDIT-PROTECT", "status": status,
+                       "detail": f"mean change on protected pixels {fmt(final['protected'])} (tolerance {tol:g}); "
+                                 f"backend repainted them by {fmt(raw.get('protected'))} before "
+                                 f"{'paste-back' if pasted else 'delivery'}"})
+    return checks
 
 
 def _rename_generated(files: list[Path], wanted: str) -> list[Path]:
@@ -2286,11 +2379,7 @@ def _image_lattice(ctx: Context) -> dict:
         lattice.compare_pair(source, target, compare)
         ctx.artifact(target, role, "lattice-reshaped picture")
         ctx.artifact(compare, "preview", "lattice comparison")
-        moved = [band for band in info["bands"] if band["width_after"] != band["width_before"]]
-        status = "PASS" if moved else "WARNING"
-        detail = "; ".join(
-            f"band {band['band_cy_fraction']:.2f}: {band['width_before']} -> {band['width_after']} px"
-            for band in info["bands"]) or "no bands measured"
+        status, detail = lattice.lattice_2d_verdict(info)
         ctx.validation.append({"artifact": target.name, "id": "LATTICE-2D", "status": status,
                                "detail": f"2D cage warp ({info['region']}); subject extent {detail}"})
         statuses.append(status)
@@ -2511,6 +2600,20 @@ def _check_params(recipe: dict, params: dict) -> None:
             lattice.validate_jiggle_params(params)
         except lattice.LatticeError as exc:
             raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+    if "comfykit.edit" in recipe.get("steps", []):
+        try:
+            lattice.validate_mask_params(params)
+        except lattice.LatticeError as exc:
+            raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+        creativity = str(params.get("creativity") or "").strip()
+        if creativity:
+            try:
+                strength = float(creativity)
+            except ValueError:
+                raise RecipeError(f"recipe {recipe['id']}: creativity must be a number from 0 to 1, "
+                                  f"got {creativity!r}") from None
+            if not 0.0 <= strength <= 1.0:
+                raise RecipeError(f"recipe {recipe['id']}: creativity must be from 0 to 1, got {creativity}")
 
 
 def _check_providers(recipe: dict, params: dict, project: Project) -> None:

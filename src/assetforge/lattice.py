@@ -27,6 +27,7 @@ horizontal scale. `falloff` scales every band's width (30-300%).
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 from . import images
@@ -223,6 +224,20 @@ def _bspline_weights(t: float) -> tuple[float, float, float, float]:
     )
 
 
+def _bspline_slopes(t: float) -> tuple[float, float, float, float]:
+    """d/dt of _bspline_weights (for the cage Jacobian)."""
+    return (-(1 - t) ** 2 / 2, (3 * t * t - 4 * t) / 2, (-3 * t * t + 2 * t + 1) / 2, t * t / 2)
+
+
+# The inverse cage map is solved to this many pixels. A fixed number of
+# fixed-point steps (the old solver) diverged once the warp's local stretch
+# passed about 2x: residual 1.3 px at amount 50, 49 px at 90, 559 px at 150.
+INVERSE_TOLERANCE = 0.05
+INVERSE_ITERATIONS = 40
+# A converged inverse above this residual means the picture is wrong there.
+INVERSE_WARN_PX = 0.5
+
+
 class _Cage:
     """Uniform cubic B-spline cage over a picture, displaced by 2D bands."""
 
@@ -252,40 +267,83 @@ class _Cage:
             dy += w * band["y"] / 100.0 * (y - cy)
         return (x + dx, y + dy)
 
-    def forward(self, x: float, y: float) -> tuple[float, float]:
-        u = (x + self.sx) / self.sx
-        v = (y + self.sy) / self.sy
-        i = min(max(int(math.floor(u)) - 1, 0), self.nx - 4)
-        j = min(max(int(math.floor(v)) - 1, 0), self.ny - 4)
-        tu = u - math.floor(u)
-        tv = v - math.floor(v)
-        # At the clamped ends the local parameter leaves [0, 1]; clamp it so
-        # weights stay valid (the cage extends past the picture either way).
-        tu = min(max(tu, 0.0), 1.0)
-        tv = min(max(tv, 0.0), 1.0)
+    @staticmethod
+    def _local(coord: float, spacing: float, count: int) -> tuple[int, float, bool]:
+        """(first control index, local parameter, inside) along one axis.
+        The parameter is measured from the clamped index, so past either end
+        it leaves [0, 1] and is clamped (the cage holds its edge value there)
+        instead of wrapping back as the fraction of an unclamped floor did."""
+        u = (coord + spacing) / spacing
+        i = min(max(int(math.floor(u)) - 1, 0), count - 4)
+        raw = u - (i + 1)
+        return i, min(max(raw, 0.0), 1.0), 0.0 <= raw <= 1.0
+
+    def evaluate(self, x: float, y: float):
+        """(fx, fy, (dfx/dx, dfx/dy, dfy/dx, dfy/dy)) of the cage map."""
+        i, tu, inside_u = self._local(x, self.sx, self.nx)
+        j, tv, inside_v = self._local(y, self.sy, self.ny)
         wx = _bspline_weights(tu)
         wy = _bspline_weights(tv)
-        fx = fy = 0.0
+        du = _bspline_slopes(tu) if inside_u else (0.0, 0.0, 0.0, 0.0)
+        dv = _bspline_slopes(tv) if inside_v else (0.0, 0.0, 0.0, 0.0)
+        fx = fy = a11 = a12 = a21 = a22 = 0.0
         for b in range(4):
             row = self.points[j + b]
             for a in range(4):
                 px, py = row[i + a]
                 w = wx[a] * wy[b]
+                wu = du[a] * wy[b] / self.sx
+                wv = wx[a] * dv[b] / self.sy
                 fx += w * px
                 fy += w * py
+                a11 += wu * px
+                a12 += wv * px
+                a21 += wu * py
+                a22 += wv * py
+        return fx, fy, (a11, a12, a21, a22)
+
+    def forward(self, x: float, y: float) -> tuple[float, float]:
+        fx, fy, _ = self.evaluate(x, y)
         return fx, fy
 
     def inverse(self, x: float, y: float) -> tuple[float, float]:
+        """The source point the cage maps onto (x, y): damped Newton steps to
+        INVERSE_TOLERANCE. The worst residual is kept in `max_residual`."""
         sx, sy = x, y
-        for _ in range(6):
-            fx, fy = self.forward(sx, sy)
-            sx += x - fx
-            sy += y - fy
+        fx, fy, jac = self.evaluate(sx, sy)
+        error = math.hypot(fx - x, fy - y)
+        for _ in range(INVERSE_ITERATIONS):
+            if error <= INVERSE_TOLERANCE:
+                break
+            a11, a12, a21, a22 = jac
+            rx, ry = fx - x, fy - y
+            det = a11 * a22 - a12 * a21
+            if abs(det) > 1e-9:
+                step_x, step_y = (a22 * rx - a12 * ry) / det, (-a21 * rx + a11 * ry) / det
+            else:
+                step_x, step_y = rx, ry
+            scale = 1.0
+            while True:
+                cx, cy = sx - scale * step_x, sy - scale * step_y
+                cfx, cfy, cjac = self.evaluate(cx, cy)
+                candidate = math.hypot(cfx - x, cfy - y)
+                if candidate < error or scale < 1.0 / 64:
+                    break
+                scale /= 2
+            if candidate >= error:
+                break
+            sx, sy, fx, fy, jac, error = cx, cy, cfx, cfy, cjac, candidate
+        if 0.5 <= sx <= self.width - 1.5 and 0.5 <= sy <= self.height - 1.5:
+            # A source beyond the edge samples the border either way.
+            self.max_residual = max(getattr(self, "max_residual", 0.0), error)
         return sx, sy
 
 
-def warp_image(image, bands: list[dict], centre, falloff: float):
+def warp_image(image, bands: list[dict], centre, falloff: float, stats: dict | None = None):
     """Warp a Pillow image through the displaced 2D cage. Alpha rides along.
+    `stats`, when given, receives `inverse_residual_px` (worst distance, in
+    pixels, between where the solved source point maps and the target pixel)
+    and `sampler`.
 
     The primary sampler is a per-pixel Catmull-Rom bicubic remap through the
     cage's inverse (numpy, from the optional `images` extra): a displaced
@@ -296,29 +354,34 @@ def warp_image(image, bands: list[dict], centre, falloff: float):
     """
     from PIL import Image
 
-    width, height = image.size
+    stats = stats if stats is not None else {}
     if all(band["x"] == 0 and band["y"] == 0 for band in bands):
+        stats.update(inverse_residual_px=0.0, sampler="identity")
         return image.copy()
     try:
         import numpy  # noqa: F401
     except ImportError:
-        return _warp_mesh(image, bands, centre, falloff)
-    return _warp_bicubic(image, bands, centre, falloff)
+        stats["sampler"] = "mesh"
+        return _warp_mesh(image, bands, centre, falloff, stats)
+    stats["sampler"] = "bicubic"
+    return _warp_bicubic(image, bands, centre, falloff, stats)
 
 
-def _cage_forward_np(pts, spacing_x, spacing_y, xs, ys):
-    """Vectorised twin of _Cage.forward over control-point array `pts`."""
+def _cage_eval_np(pts, spacing_x, spacing_y, xs, ys):
+    """Vectorised twin of _Cage.evaluate: (fx, fy, a11, a12, a21, a22)."""
     import numpy as np
 
     ny, nx = pts.shape[0], pts.shape[1]
     u = (xs + spacing_x) / spacing_x
     v = (ys + spacing_y) / spacing_y
-    iu = np.floor(u).astype(np.int64)
-    iv = np.floor(v).astype(np.int64)
-    i0 = np.clip(iu - 1, 0, nx - 4)
-    j0 = np.clip(iv - 1, 0, ny - 4)
-    tu = np.clip(u - iu, 0.0, 1.0)
-    tv = np.clip(v - iv, 0.0, 1.0)
+    i0 = np.clip(np.floor(u).astype(np.int64) - 1, 0, nx - 4)
+    j0 = np.clip(np.floor(v).astype(np.int64) - 1, 0, ny - 4)
+    raw_u = u - (i0 + 1)
+    raw_v = v - (j0 + 1)
+    tu = np.clip(raw_u, 0.0, 1.0)
+    tv = np.clip(raw_v, 0.0, 1.0)
+    inside_u = ((raw_u >= 0.0) & (raw_u <= 1.0)).astype(np.float64)
+    inside_v = ((raw_v >= 0.0) & (raw_v <= 1.0)).astype(np.float64)
 
     def weights(t):
         t2 = t * t
@@ -326,17 +389,103 @@ def _cage_forward_np(pts, spacing_x, spacing_y, xs, ys):
         return ((1 - t) ** 3 / 6, (3 * t3 - 6 * t2 + 4) / 6,
                 (-3 * t3 + 3 * t2 + 3 * t + 1) / 6, t3 / 6)
 
-    wx = weights(tu)
-    wy = weights(tv)
+    def slopes(t):
+        return (-(1 - t) ** 2 / 2, (3 * t * t - 4 * t) / 2, (-3 * t * t + 2 * t + 1) / 2, t * t / 2)
+
+    wx, wy = weights(tu), weights(tv)
+    du = [s * inside_u / spacing_x for s in slopes(tu)]
+    dv = [s * inside_v / spacing_y for s in slopes(tv)]
     fx = np.zeros_like(xs)
     fy = np.zeros_like(ys)
+    a11 = np.zeros_like(xs)
+    a12 = np.zeros_like(xs)
+    a21 = np.zeros_like(xs)
+    a22 = np.zeros_like(xs)
     for b in range(4):
         for a in range(4):
             point = pts[j0 + b, i0 + a]
+            px, py = point[..., 0], point[..., 1]
             weight = wx[a] * wy[b]
-            fx += weight * point[..., 0]
-            fy += weight * point[..., 1]
+            wu = du[a] * wy[b]
+            wv = wx[a] * dv[b]
+            fx += weight * px
+            fy += weight * py
+            a11 += wu * px
+            a12 += wv * px
+            a21 += wu * py
+            a22 += wv * py
+    return fx, fy, a11, a12, a21, a22
+
+
+def _cage_forward_np(pts, spacing_x, spacing_y, xs, ys):
+    """Vectorised twin of _Cage.forward over control-point array `pts`."""
+    fx, fy, *_ = _cage_eval_np(pts, spacing_x, spacing_y, xs, ys)
     return fx, fy
+
+
+def _cage_inverse_np(pts, spacing_x, spacing_y, gx, gy):
+    """Vectorised twin of _Cage.inverse: (src_x, src_y, residual).
+
+    Each Newton round works only on the points not yet within
+    INVERSE_TOLERANCE, so a few stubborn pixels do not cost whole-picture
+    evaluations. A point whose step stops improving is dropped: that is a
+    target whose source lies beyond the cage (outside the picture), where
+    the sampler clamps to the border anyway."""
+    import numpy as np
+
+    shape = gx.shape
+    tx = np.asarray(gx, dtype=np.float64).ravel()
+    ty = np.asarray(gy, dtype=np.float64).ravel()
+    src_x, src_y = tx.copy(), ty.copy()
+    fx, fy, a11, a12, a21, a22 = _cage_eval_np(pts, spacing_x, spacing_y, src_x, src_y)
+    error = np.hypot(fx - tx, fy - ty)
+    todo = np.flatnonzero(error > INVERSE_TOLERANCE)
+    for _ in range(INVERSE_ITERATIONS):
+        if todo.size == 0:
+            break
+        rx, ry = fx[todo] - tx[todo], fy[todo] - ty[todo]
+        j11, j12, j21, j22 = a11[todo], a12[todo], a21[todo], a22[todo]
+        det = j11 * j22 - j12 * j21
+        solvable = np.abs(det) > 1e-9
+        safe = np.where(solvable, det, 1.0)
+        step_x = np.where(solvable, (j22 * rx - j12 * ry) / safe, rx)
+        step_y = np.where(solvable, (-j21 * rx + j11 * ry) / safe, ry)
+        base_x, base_y, base_error = src_x[todo], src_y[todo], error[todo]
+        cand_x, cand_y = base_x - step_x, base_y - step_y
+        cfx, cfy, c11, c12, c21, c22 = _cage_eval_np(pts, spacing_x, spacing_y, cand_x, cand_y)
+        cand_error = np.hypot(cfx - tx[todo], cfy - ty[todo])
+        scale = 1.0
+        for _ in range(6):
+            worse = np.flatnonzero(cand_error >= base_error)
+            if worse.size == 0:
+                break
+            scale /= 2
+            wx_, wy_ = base_x[worse] - scale * step_x[worse], base_y[worse] - scale * step_y[worse]
+            w = _cage_eval_np(pts, spacing_x, spacing_y, wx_, wy_)
+            cand_x[worse], cand_y[worse] = wx_, wy_
+            cfx[worse], cfy[worse] = w[0], w[1]
+            c11[worse], c12[worse], c21[worse], c22[worse] = w[2], w[3], w[4], w[5]
+            cand_error[worse] = np.hypot(w[0] - tx[todo][worse], w[1] - ty[todo][worse])
+        better = cand_error < base_error
+        moved = todo[better]
+        src_x[moved], src_y[moved] = cand_x[better], cand_y[better]
+        fx[moved], fy[moved] = cfx[better], cfy[better]
+        a11[moved], a12[moved], a21[moved], a22[moved] = c11[better], c12[better], c21[better], c22[better]
+        error[moved] = cand_error[better]
+        todo = moved[error[moved] > INVERSE_TOLERANCE]
+    return src_x.reshape(shape), src_y.reshape(shape), error.reshape(shape)
+
+
+def _inside_residual(src_x, src_y, residual, width: int, height: int) -> float:
+    """Worst residual over targets whose solved source lies in the picture.
+    A target whose source is beyond the edge samples the border pixel either
+    way, so its leftover distance says nothing about the picture."""
+    import numpy as np
+
+    # Half a pixel in from the edge: a solve that stalls on the border is a
+    # target whose true source lies outside (the cage is flat past its edge).
+    inside = (src_x >= 0.5) & (src_x <= width - 1.5) & (src_y >= 0.5) & (src_y <= height - 1.5)
+    return float(residual[inside].max()) if inside.any() else 0.0
 
 
 def _sample_bicubic_np(arr, xs, ys):
@@ -368,7 +517,7 @@ def _sample_bicubic_np(arr, xs, ys):
     return out
 
 
-def _warp_bicubic(image, bands: list[dict], centre, falloff: float):
+def _warp_bicubic(image, bands: list[dict], centre, falloff: float, stats: dict | None = None):
     """Per-pixel bicubic remap through the inverse cage (numpy path)."""
     import numpy as np
     from PIL import Image
@@ -390,15 +539,15 @@ def _warp_bicubic(image, bands: list[dict], centre, falloff: float):
     out = np.empty_like(arr)
     block = 384
     xs_base = np.arange(width, dtype=np.float64)
+    worst = 0.0
     for top in range(0, height, block):
         bottom = min(height, top + block)
         grid_x, grid_y = np.meshgrid(xs_base, np.arange(top, bottom, dtype=np.float64))
-        src_x, src_y = grid_x.copy(), grid_y.copy()
-        for _ in range(5):
-            fwd_x, fwd_y = _cage_forward_np(points, cage.sx, cage.sy, src_x, src_y)
-            src_x += grid_x - fwd_x
-            src_y += grid_y - fwd_y
+        src_x, src_y, residual = _cage_inverse_np(points, cage.sx, cage.sy, grid_x, grid_y)
+        worst = max(worst, _inside_residual(src_x, src_y, residual, width, height))
         out[top:bottom] = _sample_bicubic_np(arr, src_x, src_y)
+    if stats is not None:
+        stats["inverse_residual_px"] = round(worst, 4)
     if alpha_index is not None:
         sampled_alpha = out[:, :, alpha_index:alpha_index + 1] / 255.0
         safe = np.maximum(sampled_alpha, 1e-4)
@@ -409,7 +558,7 @@ def _warp_bicubic(image, bands: list[dict], centre, falloff: float):
     return Image.fromarray(result)
 
 
-def _warp_mesh(image, bands: list[dict], centre, falloff: float):
+def _warp_mesh(image, bands: list[dict], centre, falloff: float, stats: dict | None = None):
     """Supersampled Pillow mesh warp (no-numpy fallback; see warp_image)."""
     from PIL import Image
 
@@ -417,12 +566,12 @@ def _warp_mesh(image, bands: list[dict], centre, falloff: float):
     supersample = 2 if max(width, height) <= 2400 else 1
     if supersample > 1:
         working = image.resize((width * supersample, height * supersample), Image.LANCZOS)
-        warped = _warp_native(working, bands, centre, falloff)
+        warped = _warp_native(working, bands, centre, falloff, stats, scale=supersample)
         return warped.resize((width, height), Image.LANCZOS)
-    return _warp_native(image, bands, centre, falloff)
+    return _warp_native(image, bands, centre, falloff, stats)
 
 
-def _warp_native(image, bands: list[dict], centre, falloff: float):
+def _warp_native(image, bands: list[dict], centre, falloff: float, stats: dict | None = None, scale: int = 1):
     """One cage warp at the image's own resolution (see warp_image)."""
     from PIL import Image
 
@@ -444,6 +593,9 @@ def _warp_native(image, bands: list[dict], centre, falloff: float):
                    inv[(xs[i + 1], ys[j + 1])], inv[(xs[i], ys[j + 1])]]
             flat = [src[0][0], src[0][1], src[1][0], src[1][1], src[2][0], src[2][1], src[3][0], src[3][1]]
             mesh.append((quad, tuple(flat)))
+    if stats is not None:
+        # In the caller's pixels, not the supersampled working copy's.
+        stats["inverse_residual_px"] = round(getattr(cage, "max_residual", 0.0) / scale, 4)
     try:
         return image.transform((width, height), Image.MESH, mesh, Image.BICUBIC)
     except TypeError:  # older Pillow without the filter argument spelling
@@ -451,9 +603,18 @@ def _warp_native(image, bands: list[dict], centre, falloff: float):
 
 
 def _extent(image, top: int, bottom: int) -> int:
-    """Width of everything that is not the border colour, over a row band."""
+    """Width of the subject over a row band: its alpha where the picture has
+    transparency (a cut-out sprite's corners are transparent, and their RGB
+    says nothing), else everything that is not the border colour."""
     from PIL import ImageChops
 
+    if "A" in image.getbands():
+        alpha = image.getchannel("A")
+        if alpha.getextrema()[0] < 250:
+            mask = alpha.point(lambda v: 255 if v > 24 else 0).crop(
+                (0, max(top, 0), image.width, min(bottom, image.height)))
+            bbox = mask.getbbox()
+            return (bbox[2] - bbox[0]) if bbox else 0
     rgb = image.convert("RGB")
     corners = [rgb.getpixel((0, 0)), rgb.getpixel((rgb.width - 1, 0)),
                rgb.getpixel((0, rgb.height - 1)), rgb.getpixel((rgb.width - 1, rgb.height - 1))]
@@ -474,7 +635,8 @@ def reshaped_picture(source: Path, target: Path, params: dict) -> dict:
         bands = [{"cy": clean["center"][1], "sigma_y": 0.12 * clean["falloff"],
                   "x": bands[0]["x"], "y": bands[0]["y"]}]
     image = images.open_image(source)
-    warped = warp_image(image, bands, clean["center"], clean["falloff"])
+    stats: dict = {}
+    warped = warp_image(image, bands, clean["center"], clean["falloff"], stats)
     images.save_image(warped, target)
     height = image.height
     measured = []
@@ -494,7 +656,36 @@ def reshaped_picture(source: Path, target: Path, params: dict) -> dict:
         "region": clean["region"],
         "amount": clean["amount"],
         "bands": measured,
+        "sampler": stats.get("sampler"),
+        "inverse_residual_px": stats.get("inverse_residual_px"),
     }
+
+
+def lattice_2d_verdict(info: dict) -> tuple[str, str]:
+    """(status, detail) for LATTICE-2D. PASS needs every band that was told
+    to widen or narrow to move that way (none the other way, at least one
+    measurably) and the cage inverse to have converged; a change in either
+    direction no longer passes, nor does a warp the solver could not invert."""
+    bands = info.get("bands") or []
+    detail = "; ".join(f"band {band['band_cy_fraction']:.2f}: {band['width_before']} -> {band['width_after']} px"
+                       for band in bands) or "no bands measured"
+    residual = info.get("inverse_residual_px")
+    if residual is not None:
+        detail += f"; inverse residual {residual:g} px"
+    directed = [band for band in bands if band.get("x_percent")]
+    if directed:
+        right = [b for b in directed if (b["width_after"] - b["width_before"]) * b["x_percent"] > 0]
+        wrong = [b for b in directed if (b["width_after"] - b["width_before"]) * b["x_percent"] < 0]
+        moved_ok = bool(right) and not wrong
+    else:
+        moved_ok = any(band["width_after"] != band["width_before"] for band in bands)
+    converged = residual is None or residual <= INVERSE_WARN_PX
+    status = "PASS" if moved_ok and converged else "WARNING"
+    if not converged:
+        detail += f" (above {INVERSE_WARN_PX:g} px: the warp is too strong to invert cleanly; lower amount)"
+    elif not moved_ok:
+        detail += " (the subject did not move the way the region asked)"
+    return status, detail
 
 
 def region_mask(width: int, height: int, region: str, falloff: float = 1.0, center=None,
@@ -536,6 +727,25 @@ def region_mask(width: int, height: int, region: str, falloff: float = 1.0, cent
 EDIT_TOLERANCE = 2.0
 
 
+def inward_feather(hard, radius: float):
+    """Feather a hard mask inward only: 0 on and outside the shape's edge,
+    rising to full strength `radius` pixels inside it. A centred blur (the
+    0.17 mask) reaches past the edge at half strength, which is how features
+    just outside a region still got repainted."""
+    from PIL import ImageFilter
+
+    hard = hard.convert("L")
+    if radius <= 0:
+        return hard
+    blurred = hard.filter(ImageFilter.GaussianBlur(radius=radius))
+    # The blur reads ~128 on the edge and 255 well inside; stretch 128..255
+    # to 0..255 and cut everything outside the hard shape.
+    lifted = blurred.point([0] * 128 + [min(255, (value - 128) * 2) for value in range(128, 256)])
+    from PIL import ImageChops
+
+    return ImageChops.multiply(lifted, hard)
+
+
 def validate_mask_params(params: dict) -> dict:
     """Range-check image-edit's mask parameters before any job exists."""
     region = str(params.get("mask_region") or "").strip().lower()
@@ -550,7 +760,10 @@ def validate_mask_params(params: dict) -> dict:
     feather = None
     if raw_feather not in (None, "", -1, "-1"):
         feather = _percent("mask_feather", raw_feather, 0, 512)
-    return {"region": region, "falloff": falloff, "center": centre, "feather": feather}
+    edge = str(params.get("mask_edge") or "inside").strip().lower()
+    if edge not in ("inside", "center"):
+        raise LatticeError(f"mask_edge must be inside or center, got {edge!r}")
+    return {"region": region, "falloff": falloff, "center": centre, "feather": feather, "edge": edge}
 
 
 def effective_mask(mask, protect=None):
@@ -589,11 +802,13 @@ def paste_masked(source: Path, edited: Path, mask, target: Path) -> Path:
     return target
 
 
-def masked_differences(source: Path, edited: Path, mask, protect=None) -> dict:
+def masked_differences(source: Path, edited: Path, mask, protect=None, outside=None) -> dict:
     """Mean absolute difference (0-255) between source and edit inside the
-    mask (white >= 248), outside it (black <= 7) and on protected pixels
-    (protect >= 128). None for a zone with no pixels. Measured, so a report
-    can say whether an edit stayed where it was told to."""
+    mask (white >= 248), outside it (black <= 7, or `outside`'s black when a
+    stricter shape is given, such as the region before feathering), in the
+    feather between, and on protected pixels (protect >= 128). None for a
+    zone with no pixels. Measured, so a report can say whether an edit stayed
+    where it was told to."""
     from PIL import Image, ImageChops, ImageStat
 
     base = Image.open(source).convert("RGB")
@@ -610,9 +825,13 @@ def masked_differences(source: Path, edited: Path, mask, protect=None) -> dict:
             return None
         return round(sum(ImageStat.Stat(diff, mask=selector).mean) / 3.0, 3)
 
+    shape = (outside if outside is not None else mask).convert("L")
+    if shape.size != base.size:
+        shape = shape.resize(base.size, Image.Resampling.BILINEAR)
     result = {
         "inside": zone(alpha.point(lambda v: 255 if v >= 248 else 0)),
-        "outside": zone(alpha.point(lambda v: 255 if v <= 7 else 0)),
+        "feather": zone(alpha.point(lambda v: 255 if 7 < v < 248 else 0)),
+        "outside": zone(shape.point(lambda v: 255 if v <= 7 else 0)),
         "protected": None,
     }
     if protect is not None:
@@ -691,13 +910,43 @@ def compare_grid(rows: list[list[Path]], target: Path, labels: list[str] | None 
 # order. VRM humanoid names (chest/spine/hips), Rigify DEF- names and Daz
 # Genesis names all appear in real rigs; explicit `bones=` always wins.
 JIGGLE_DRIVER_PATTERNS: dict[str, tuple[str, ...]] = {
-    "chest": ("breast", "pectoral", "chest"),
+    # VRoid/VRM rigs name the breast chain J_Sec_L_Bust1/2; without "bust"
+    # the torso bone J_Bip_C_Chest was picked instead. "chest" stays last:
+    # it is the torso fallback for rigs with no breast bones at all.
+    "chest": ("breast", "pectoral", "bust", "chest"),
     # Braids are hair by every measure except name: back-hair meshes are
     # commonly weighted to Braid.* chains (verified on Juniper's HairTails).
     "hair": ("hair", "braid"),
     "skirt": ("skirt",),
 }
 JIGGLE_REGIONS = ("chest", "hair", "skirt", "all")
+# Words that mark a bone as part of a breast chain (not the torso).
+BREAST_WORDS = ("breast", "pectoral", "bust")
+
+_SIDE_PATTERNS = (
+    # (pattern, flags-insensitive?, side). Order matters: explicit words
+    # first, then separators, then Daz's lowercase prefix (lPectoral).
+    (re.compile(r"left", re.I), "L"),
+    (re.compile(r"right", re.I), "R"),
+    (re.compile(r"(^|[._\- ])l([._\- ]|\d|$)", re.I), "L"),
+    (re.compile(r"(^|[._\- ])r([._\- ]|\d|$)", re.I), "R"),
+    (re.compile(r"^l(?=[A-Z])"), "L"),
+    (re.compile(r"^r(?=[A-Z])"), "R"),
+)
+
+
+def bone_side(name: str | None) -> str:
+    """'L', 'R' or 'C' for a bone name across rig conventions: Rigify
+    `DEF-breast.L`, `Breast_L`, `breast_l`, VRM `J_Sec_L_Bust1`, Mixamo
+    `LeftBreast`, Daz `lPectoral`/`rPectoral`, Blender `hair.L.001`.
+    Used by the jiggle script for driver dedupe and per-side splitting, so
+    both places agree (a Breast_L/Breast_R rig once lost one side)."""
+    if not name:
+        return "C"
+    for pattern, side in _SIDE_PATTERNS:
+        if pattern.search(name):
+            return side
+    return "C"
 
 
 def validate_jiggle_params(params: dict) -> dict:
