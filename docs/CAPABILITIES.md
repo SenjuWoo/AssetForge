@@ -27,6 +27,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Mesh conversion | VERIFIED | Blender 5.3: rigged animated FBX and OBJ to GLB; other formats depend on the installed Blender build |
 | Lattice character reshaping | VERIFIED deformation, gated visual | `mesh-lattice` cage-before-Armature proven on a synthetic rigged capsule (band widening measured, modifier order checked) and on a real rigged character through the CLI; `image-lattice` cage warp measured per band. Both stay `LATTICE-VISUAL` `NOT_TESTED` until a person approves the comparison preview (`docs/LATTICE.md`) |
 | Baked jiggle bones | VERIFIED bake, gated visual | `mesh-jiggle` spring bake proven on an animated synthetic rig (secondary lag measured in evaluated vertices); real-character runs recorded per job. `JIGGLE-VISUAL` stays `NOT_TESTED` until the motion strip is inspected |
+| Motion retarget | VERIFIED transfer and engine import, gated visual | `motion-retarget` proven on a synthetic SOMA-named T-pose clip onto an A-pose Mixamo rig (knee bend lands on the right bone, arms follow the clip, source rig removed) and on a real Kimodo walk onto a Blender rig, imported by Godot 4 with the clip named. `RETARGET-VISUAL` stays `NOT_TESTED` until the strip is inspected |
 | Prompt picture editing | VERIFIED wiring, gated visual | `image-edit` drives comfy-forge img2img (`-InitImage`, source size, creativity) with before/after compare; stubbed-backend recipe test green. True instruction-edit models (Qwen-Image-Edit/FLUX Kontext) are not installed in the stack at release — pass one via `model=` once present. `EDIT-VISUAL` gated on inspection |
 | Khronos glTF validation | VERIFIED when installed | Optional Node package in `.tools`; otherwise `NOT_TESTED` |
 | Conservative GLB optimization | VERIFIED | glTF-Transform; source and optimized structure compared |
@@ -146,7 +147,8 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `audio-sfx` | Sound effects from text prompts with MOSS-SoundEffect v2; CLAP-checked takes. |
 | `audio-music` | Songs and instrumentals from style tags (and lyrics): ACE-Step 1.5 through comfy-forge; CLAP-checked takes. |
 | `audio-process` | Trim, level, convert and measure existing audio files or a folder of them. |
-| `motion-generate` | Human motion from a text prompt through Kimodo-SOMA: NPZ + SOMA-77 BVH to retarget in Blender. |
+| `motion-generate` | Human motion from a text prompt through Kimodo-SOMA: NPZ + SOMA-77 BVH for `motion-retarget`. |
+| `motion-retarget` | A BVH clip onto a rigged character (rest aligned, limbs matched by structure), exported as an animated GLB. |
 
 Every recipe writes a job record under `.assetforge/jobs/` with per-step status, errors and tool versions. Assets keep copied inputs, a JSON manifest, relative artifact paths and provenance. A manifest-defined primary artifact decides what gets exported.
 

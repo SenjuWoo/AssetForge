@@ -22,6 +22,7 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Game-ready meshes, enforced.** `mesh-gameready` collapses a sculpt-density GLB in Blender under a hard triangle cap (20,000 by default) and shrinks textures, then validates the result. Over the cap is a failure, not a warning.
 - **Thicker characters, by lattice.** `mesh-lattice` puts a real Blender lattice cage over a rigged `.blend` (body and clothing together, modifier before the Armature so the rig still poses it; Grease Pencil strokes included) and widens a named region — hips, thighs, chest, waist, belly, butt, `thicc` — with front/back-aware depth, saving a copy with the cage live. `image-lattice` does the same to a flat picture through a 2D B-spline cage. Both write front and three-quarter before/after comparisons. Details in [docs/LATTICE.md](docs/LATTICE.md).
 - **Baked jiggle bones.** `mesh-jiggle` adds secondary bones under chest/hair/skirt drivers, paints their weights, and bakes a spring simulation to rotation keys driven by the existing animation — bounce with no addon at runtime. Band centres can follow the skeleton itself (`anchor=bones` on `mesh-lattice`, VRM/Daz/Rigify names recognised), which is what makes the presets survive VRoid proportions; the VRM Add-on (`blender-vrm-addon` provider) is detected read-only.
+- **Motion from words, on your own rig.** `motion-generate` turns a prompt into a BVH clip (Kimodo-SOMA, local); `motion-retarget` puts any BVH on your rigged character and exports an animated GLB. The clip's rest pose is aligned to the character's first (Kimodo's SOMA rest, T-pose clips on A-pose rigs, clips facing another way), limbs are matched by skeleton structure where names mislead, and the motion is keyed back with its drift measured.
 - **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle in 1 to 16 facings, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all.
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
@@ -96,7 +97,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-39 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+40 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
@@ -105,6 +106,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | Under a triangle budget | `mesh-gameready` (`budget=game` 20,000, `hero` 30,000, `accessory` 4,000) |
 | Reshape a character's proportions | `mesh-lattice` (3D/Grease Pencil cage in Blender), `image-lattice` (2D cage on a picture): `region=hips\|thighs\|chest\|waist\|belly\|butt\|thicc` |
 | Bounce for chest, hair, skirts | `mesh-jiggle` (secondary bones + baked spring keys, no addon at runtime) |
+| Motion on your character | `motion-generate` (text to BVH, Kimodo), then `motion-retarget` (BVH onto your rig, animated GLB) |
 | Edit a picture by prompt | `image-edit` (comfy-forge/SwarmUI img2img at native size; chain after `image-lattice` to repaint stretched shading) |
 | A 3D model from a picture | `comfy-3d` |
 | Sprites of a 3D model | `sprite-render` |

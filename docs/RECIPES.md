@@ -410,7 +410,34 @@ Human motion from a text prompt through Kimodo-SOMA (isolated runtime, `assetfor
 | `text_encoder_device` | `cpu` | the prompt encoder is an 8B model: on GPU Kimodo wants ~17 GB VRAM, on CPU generation stays under 3 GB |
 | `timeout` | 3600 | seconds |
 
-Steps: `motion.generate` → `asset.record`. Outputs: one NPZ per sample (`motion-npz`: posed joints, rotations, foot contacts) and the matching SOMA-77 BVH (`motion-bvh`), plus `motion-generation.json` with the exact argv. Validation: `MOTION-001` PASS names the model, prompt, duration and seed. The BVH is on the SOMA skeleton, not your character's: retarget it in Blender (blender-skills `blender-animation`) and export GLB from there. Generation also needs a text-encoder route (see `docs/PROVIDERS.md`): Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` config the adapter resolves, or a complete local drop-in folder under the motion home. `doctor` reports which route exists.
+Steps: `motion.generate` → `asset.record`. Outputs: one NPZ per sample (`motion-npz`: posed joints, rotations, foot contacts) and the matching SOMA-77 BVH (`motion-bvh`), plus `motion-generation.json` with the exact argv. Validation: `MOTION-001` PASS names the model, prompt, duration and seed. The BVH is on the SOMA skeleton, not your character's: `motion-retarget` puts it on your rig and exports the animated GLB. Generation also needs a text-encoder route (see `docs/PROVIDERS.md`): Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` config the adapter resolves, or a complete local drop-in folder under the motion home. `doctor` reports which route exists.
+
+## `motion-retarget`
+
+A BVH clip (from `motion-generate`, mocap or any BVH) onto your rigged character, exported as an animated GLB. Inputs: `--input target=character.blend|.glb|.gltf|.vrm|.fbx` and `--input bvh=clip.bvh`. Needs Blender and blender-skills (its `blender-animation` retarget writes the keys: each mapped bone takes the source bone's world-space rotation change from rest; the hips also take the travel, scaled by the hip-height ratio).
+
+| Param | Default | Meaning |
+| --- | --- | --- |
+| `name` | BVH file name | clip name in the GLB (an engine lists the animation under it) |
+| `in_place` | false | keep the hips over the origin, for a game's own locomotion |
+| `align_rest` | true | pose the clip's rest to match the character's rest first (see below) |
+| `map` | `auto` | or a JSON file `{target_bone: source_bone}`; every run writes the map it used as `*-bonemap.json` |
+| `frames` | clip range | `START-END` |
+| `armature` | rig with most deform bones | target armature name |
+| `bvh_scale` | 1.0 | import scale of the clip; the transfer scales travel by hip height either way |
+| `preview_size`, `visual_review`, `approval_note`, `timeout` | 360, `pending`, , 900 | |
+
+Rest alignment: the transfer copies rotation *changes from rest*, so both rests must agree. Kimodo's SOMA BVH has a degenerate rest (every chain laid along +X), a T-pose clip on an A-pose rig differs by the arm angle, and a clip can face another way. With `align_rest` the source is posed so each mapped bone points the way the character's rest points it (the hips also match the facing, from spine and thigh positions), that pose becomes the source rest, and every frame is keyed back from the recorded armature-space pose; the report gives the largest turn and the measured motion drift.
+
+Limb repair: with `map=auto`, a limb whose upper and middle segments are not mapped to ancestors of the source hand or foot (SOMA calls the thigh `LeftLeg` and the shin `LeftShin`; Mixamo's `LeftLeg` is the shin) is remapped by structure: the topmost ancestor below the hips or shoulder, and the ancestor nearest the knee or elbow.
+
+Steps: `blender.retarget` → `glb.validate` → `asset.record`. Outputs: the GLB (the character and the clip only; the source rig is removed), a `.blend` copy with the clip active, the bone map, four follow-camera frames and a strip. `RETARGET-001` fails without a skin, an animation or a mapped bone, warns when a key body part has no source bone or the solver error passes 5°, and states bones driven, frames, fps, hips travel, rest alignment drift and limb repairs. `RETARGET-VISUAL` stays `NOT_TESTED` until the strip is inspected.
+
+```bash
+assetforge run motion-generate --set "prompt=a person walks forward" --set duration=4
+assetforge run motion-retarget --input target=hero.blend --input bvh=assets/<motion asset>/work/motion/motion.bvh --set name=Walk
+assetforge engine-check assets/<asset>/outputs/hero-motion.glb
+```
 
 ## `audio-process`
 
@@ -615,6 +642,11 @@ Rework an existing picture with a text prompt through comfy-forge's SwarmUI (img
 | `prompt` | string (required) | the edit instruction |
 | `creativity` | string 0..1 | `0.45` |
 | `mask_region` | lattice region name | `` (auto feathered inpaint mask; a `mask=` input wins) |
+| `mask_falloff` | percent of the preset band, 30..300 | `100` |
+| `mask_center` | `x,y` fractions | `` (required for `mask_region=custom`) |
+| `mask_feather` | pixels | `-1` (1.8% of the short side, at least 6; `0` = hard edge) |
+| `mask_edge` | `inside`, `center` | `inside` (the feather stays inside the band) |
+| `mask_paste` | boolean | `true` (pixels outside the mask are pasted back byte-exact) |
 | `preset` | string | `Anima - Author Daily (Euler + SGM)` |
 | `model` | string | `` (preset's model) |
 | `negative` | string | `` |
@@ -629,7 +661,7 @@ assetforge run image-edit --input char.png --set "prompt=widen her hips and thig
 assetforge run image-edit --input char.png --set "prompt=redraw shading naturally" --set model=qwen_image_edit_2511.safetensors
 ```
 
-Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `NOT_TESTED` until the comparison is inspected and approved; img2img at high creativity can drift identity, hands and line work — compare before keeping. Passing `mask_region=thicc` (or a `mask=` picture: white = edit here) confines the edit to that band: everything outside the feathered mask, face included, is left alone, so creativity can run higher where it is masked. The generated mask is recorded as an artifact and named in the report.
+Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `NOT_TESTED` until the comparison is inspected and approved; img2img at high creativity can drift identity, hands and line work — compare before keeping. Passing `mask_region=thicc` (or a `mask=` picture: white = edit here) confines the edit to that band: everything outside the feathered mask, face included, is left alone, so creativity can run higher where it is masked. The generated mask is recorded as an artifact and named in the report. An optional `protect=` picture (white = never change) is multiplied in, so protected pixels win over any mask. With `mask_paste` on, the final picture is the source outside the mask and the backend's result inside it; `EDIT-OUTSIDE` and `EDIT-PROTECT` measure that on the final pixels (the model's own drift outside the mask is in the detail, and its raw output is kept as `work/<name>-raw.png`).
 
 ## Custom recipes
 

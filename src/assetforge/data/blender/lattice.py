@@ -35,6 +35,19 @@ WIDGET_PREFIXES = ("WGT-", "cs_", "Bone.Shape")
 LATTICE_NAME = "AF_Lattice"
 
 
+def _use_eevee(scene):
+    """EEVEE under its id for this Blender: BLENDER_EEVEE (4.2 renamed the
+    legacy engine away; 5.x uses BLENDER_EEVEE again), BLENDER_EEVEE_NEXT
+    (4.2-4.5)."""
+    for name in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+        try:
+            scene.render.engine = name
+            return name
+        except TypeError:
+            continue
+    raise RuntimeError("this Blender has no EEVEE engine")
+
+
 def _args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
@@ -93,12 +106,14 @@ def _targets(objects_arg: str):
 def _bbox(objects):
     points = []
     for obj in objects:
-        if obj.type != "MESH":
+        # Grease Pencil strokes have bounds too: a stroke-only file used to
+        # stop here with "no mesh targets".
+        if obj.type not in ("MESH", "GREASEPENCIL"):
             continue
         for corner in obj.bound_box:
             points.append(obj.matrix_world @ Vector(corner))
     if not points:
-        raise RuntimeError("no mesh targets to measure")
+        raise RuntimeError("no mesh or Grease Pencil targets to measure")
     low = tuple(min(point[i] for point in points) for i in range(3))
     high = tuple(max(point[i] for point in points) for i in range(3))
     return low, high
@@ -227,13 +242,15 @@ def _render_pair(preview_dir, targets, lattice_mods, front_sign, low, high, size
     previous_camera = scene.camera
     previous_world = scene.world
     previous_res = (scene.render.resolution_x, scene.render.resolution_y)
-    world = previous_world or bpy.data.worlds.new("AF_Lattice_World")
+    # A temporary World: tinting the scene's own one would ship the preview
+    # background in the saved copy.
+    world = bpy.data.worlds.new("AF_Lattice_World")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
         bg.inputs[0].default_value = (0.10, 0.10, 0.12, 1)
-    scene.render.engine = "BLENDER_EEVEE"
+    _use_eevee(scene)
     scene.render.resolution_x = max(160, int(size * 0.57))
     scene.render.resolution_y = size
     scene.render.film_transparent = False
@@ -260,6 +277,7 @@ def _render_pair(preview_dir, targets, lattice_mods, front_sign, low, high, size
         scene.render.engine = previous_engine
         scene.camera = previous_camera
         scene.world = previous_world
+        bpy.data.worlds.remove(world)
         scene.render.resolution_x, scene.render.resolution_y = previous_res
         for extra in (front_cam, tq_cam, sun):
             bpy.data.objects.remove(extra, do_unlink=True)
@@ -290,7 +308,8 @@ def main() -> int:
         # bounds centre: wings, weapons and wide sleeves would otherwise
         # pull the widening off-centre. The cage still covers every target.
         meshes = [obj for obj in picked if obj.type == "MESH" and obj.data.vertices]
-        main = max(meshes, key=lambda obj: len(obj.data.vertices))
+        # A stroke-only file has no mesh: its first Grease Pencil object is the body.
+        main = max(meshes, key=lambda obj: len(obj.data.vertices)) if meshes else picked[0]
         main_low, main_high = _bbox([main])
         centre = (
             (main_low[0] + main_high[0]) / 2,

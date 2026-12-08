@@ -158,6 +158,25 @@ def _png(path: Path, size: int = 64) -> Path:
     return path
 
 
+def _subject_png(path: Path, size: int = 64) -> Path:
+    """A filled figure on a plain white background (what image-cutout and
+    image-lattice expect), written from bytes like `_png`."""
+    def pixel(x: int, y: int) -> bytes:
+        # A rounded body: wider at the hips, so a lattice band has something to move.
+        cx, half = size / 2, size * (0.16 + 0.10 * (y / size))
+        inside = size * 0.15 <= y <= size * 0.85 and abs(x + 0.5 - cx) <= half
+        return bytes((200, 80 + y, 60, 255)) if inside else bytes((255, 255, 255, 255))
+
+    rows = b"".join(b"\x00" + b"".join(pixel(x, y) for x in range(size)) for y in range(size))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return path
+
+
 def _glb(path: Path) -> Path:
     """One indexed triangle with normals and a material: a valid glTF 2.0 binary."""
     binary = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0) + struct.pack("<9f", 0, 0, 1, 0, 0, 1, 0, 0, 1) + struct.pack("<3I", 0, 1, 2)
@@ -346,8 +365,10 @@ def run(quick: bool = False, project=None) -> dict:
                 return check
 
             pillow = providers.get("pillow", work).get("available")
+            subject = _subject_png(fixtures.root / "subject.png")
             for recipe_id, inputs in (("image-prep", {"image": fixtures.png}), ("texture-pbr", {"image": fixtures.png}),
-                                      ("pixel-art", {"image": fixtures.png})):
+                                      ("pixel-art", {"image": fixtures.png}), ("image-cutout", {"image": subject}),
+                                      ("image-finish", {"image": fixtures.png}), ("image-lattice", {"image": subject})):
                 if pillow:
                     result.timed(f"smoke:{recipe_id}", smoke(recipe_id, inputs, export=True))
                 else:

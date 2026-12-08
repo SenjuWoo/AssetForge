@@ -291,9 +291,19 @@ def capabilities_payload(project=None) -> dict:
         {"id": "export-generic", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED"},
         {"id": "export-minecraft-sounds", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "Ogg sounds plus sounds.json for a resource pack or mod; sounds only"},
         {"id": "comfy-3d", "status": "IMPLEMENTED", "provider": "comfy-forge", "available": bool(now["comfy-forge"].get("details", {}).get("model3d")) and now["blender"]["available"], "note": "one picture to a game-ready GLB: comfy-forge's image-to-3D (0.11.0 or later, its ComfyUI running or started for the job), then mesh-gameready; nobody looks at the model"},
-        {"id": "rig-deformation-preview", "status": "PLANNED"},
+        {"id": "image-edit", "status": "IMPLEMENTED", "provider": "comfy-forge", "available": now["comfy-forge"]["available"] and now["pillow"]["available"], "note": "prompt img2img at native size; mask/protect pictures, paste-back outside the mask, EDIT-OUTSIDE/EDIT-PROTECT measured on the final picture"},
+        {"id": "image-finish", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"], "note": "one shared colour, grain and edge finish over a picture made from mixed sources"},
+        {"id": "image-lattice", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"], "note": "2D B-spline cage per body region; exact inverse (0.05 px), directional LATTICE-2D evidence"},
+        {"id": "mesh-lattice", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "Blender lattice cage before the Armature (Grease Pencil included); before/after renders, measured band widths"},
+        {"id": "mesh-jiggle", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "secondary bones under chest/hair/skirt drivers with a baked spring; no addon at runtime"},
+        {"id": "gimp-text", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "text layer through gimp-mcp with headless GIMP"},
+        {"id": "gimp-cutout", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "fuzzy-select cut-out through gimp-mcp with headless GIMP"},
+        {"id": "gimp-mcp-server", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "assetforge gimp-mcp: gimp-mcp's stdio server with a headless GIMP behind it"},
+        {"id": "motion-generate", "status": "IMPLEMENTED", "provider": "kimodo", "available": now["kimodo"]["available"], "note": "text to a SOMA-77 BVH + NPZ through Kimodo (motion-setup); needs a text-encoder route"},
+        {"id": "motion-retarget", "status": "IMPLEMENTED", "provider": "blender-skills", "available": now["blender"]["available"] and now["blender-skills"]["available"], "note": "a BVH onto a rigged character as an animated GLB; rest aligned, limbs matched by structure, drift measured"},
+        {"id": "rig-deformation-preview", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "posed-mesh frame strips from mesh-jiggle and motion-retarget, sprite-render per animation; judging them stays a person's job (*-VISUAL NOT_TESTED)"},
         {"id": "graphite-integration", "status": "PLANNED"},
-        {"id": "mcp-server", "status": "PLANNED"},
+        {"id": "mcp-server", "status": "PLANNED", "note": "AssetForge's own MCP server; `assetforge gimp-mcp` serves GIMP only"},
     ]
     return {"schema": 1, "version": __version__, "capabilities": capabilities, "commands": command_list()}
 

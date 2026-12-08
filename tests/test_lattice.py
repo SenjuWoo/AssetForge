@@ -240,6 +240,11 @@ def _rigged_fixture(blender_path: str, tmp_path: Path) -> Path:
         mat = bpy.data.materials.new("M")
         mat.use_nodes = True
         body.data.materials.append(mat)
+        world = bpy.data.worlds.new("UserWorld")
+        world.color = (0.9, 0.2, 0.1)
+        world.use_nodes = True
+        world.node_tree.nodes["Background"].inputs[0].default_value = (0.9, 0.2, 0.1, 1)
+        bpy.context.scene.world = world
         bpy.ops.wm.save_as_mainfile(filepath=r"{source.as_posix()}")
     """).strip(), encoding="utf-8")
     made = subprocess.run(
@@ -288,6 +293,10 @@ class BlenderLatticeTests(unittest.TestCase):
                 gp = bpy.data.objects["Strokes"]
                 print("GPMODS", [(m.name, m.type) for m in gp.modifiers])
                 print("CAGE", bpy.data.objects.get("AF_Lattice") is not None)
+                world = bpy.context.scene.world
+                bg = world.node_tree.nodes["Background"].inputs[0].default_value
+                print("WORLD", world.name, [round(c, 2) for c in world.color],
+                      [round(c, 2) for c in bg[:3]], sorted(w.name for w in bpy.data.worlds))
             """).strip(), encoding="utf-8")
             checked = subprocess.run(
                 [blender["path"], "-b", str(shaped[0]), "--python", str(probe)],
@@ -299,6 +308,43 @@ class BlenderLatticeTests(unittest.TestCase):
             self.assertLess(order_line.index("LATTICE"), order_line.index("ARMATURE"), order_line)
             self.assertIn("GREASE_PENCIL_LATTICE", out, out[-1200:])
             self.assertIn("CAGE True", out, out[-1200:])
+            # The preview renders on a temporary World: the user's own one is
+            # still the scene's, untinted, and no preview World is left behind.
+            world_line = next(line for line in out.splitlines() if line.startswith("WORLD"))
+            self.assertEqual(world_line, "WORLD UserWorld [0.9, 0.2, 0.1] [0.9, 0.2, 0.1] ['UserWorld']")
+
+    def test_stroke_only_file_gets_a_cage(self):
+        blender = providers.get("blender")
+        if not blender.get("available"):
+            self.skipTest("Blender is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            source = tmp_path / "strokes.blend"
+            script = tmp_path / "make_strokes.py"
+            script.write_text(textwrap.dedent(f"""
+                import bpy, math
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                gp_data = bpy.data.grease_pencils.new("Strokes")
+                gp = bpy.data.objects.new("Strokes", gp_data)
+                bpy.context.collection.objects.link(gp)
+                drawing = gp_data.layers.new("Lines").frames.new(1).drawing
+                drawing.add_strokes([40, 40])
+                position = drawing.attributes["position"]
+                for i in range(80):
+                    side = -1 if i < 40 else 1
+                    z = 0.2 + 1.6 * (i % 40) / 39
+                    position.data[i].vector = (side * (0.15 + 0.12 * math.sin(z * 2.0)), 0.0, z)
+                bpy.ops.wm.save_as_mainfile(filepath=r"{source.as_posix()}")
+            """).strip(), encoding="utf-8")
+            made = subprocess.run([blender["path"], "-b", "--factory-startup", "--python", str(script)],
+                                  capture_output=True, text=True, errors="replace", timeout=180)
+            self.assertTrue(source.is_file(), (made.stderr or made.stdout)[-1200:])
+            project = Project.init(tmp_path / "project", "Strokes")
+            ran = run_cli(["run", "mesh-lattice", "--input", str(source), "--set", "region=hips",
+                           "--set", "objects=Strokes", "--set", "preview_size=200", "--json"], project.root)
+            self.assertEqual(ran.returncode, 0, ran.stdout[-1500:] + ran.stderr[-1500:])
+            detail = json.loads(next(project.root.rglob("*-lattice.json")).read_text(encoding="utf-8"))
+            self.assertEqual(detail["targets"], ["Strokes"], detail)
 
 
     def test_bone_anchor_uses_the_skeleton(self):
