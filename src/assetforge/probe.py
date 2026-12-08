@@ -17,6 +17,8 @@ from .glb import GlbError, inspect_glb, validate_glb
 from .util import human_bytes
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga", ".dds"}
+VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
+MOTION_SUFFIXES = {".bvh"}
 CHANNEL_WORDS = {
     "occlusion": ("ao", "occlusion", "ambientocclusion"),
     "roughness": ("rough", "roughness"),
@@ -38,6 +40,10 @@ def classify(path: Path) -> str:
         return "image"
     if suffix in audio.AUDIO_SUFFIXES:
         return "audio"
+    if suffix in VIDEO_SUFFIXES:
+        return "video"
+    if suffix in MOTION_SUFFIXES:
+        return "motion"
     return "unknown"
 
 
@@ -114,6 +120,13 @@ def _probe_glb(path: Path) -> dict:
                                f"assetforge run glb-optimize --input {_quote(path)}"))
     recommend.append(_step("glb-inspect", "record the file as an asset with a validation report",
                            f"assetforge run glb-inspect --input {_quote(path)}"))
+    if stats["skins"]:
+        recommend.append(_step("motion-retarget", "a rigged character: put a BVH clip on it (motion-generate makes one from words)",
+                               f"assetforge run motion-retarget --input target={_quote(path)} --input bvh=<clip.bvh>"))
+        recommend.append(_step("mesh-jiggle", "a rigged character: baked jiggle bones for chest, hair or skirt",
+                               f"assetforge run mesh-jiggle --input {_quote(path)} --set regions=chest"))
+        recommend.append(_step("mesh-lattice", "a rigged character: reshape a body region with a lattice cage",
+                               f"assetforge run mesh-lattice --input {_quote(path)} --set region=thicc"))
     moving = f", {stats['animations']} animation(s) included" if stats["animations"] else ""
     recommend.append(_step("sprite-render", f"for a 2D game: render it as sprites in 8 facings at the game's camera angle{moving}",
                            f"assetforge run sprite-render --input {_quote(path)}"))
@@ -140,6 +153,9 @@ def _probe_mesh(path: Path) -> dict:
         recommend.append(_step("mesh-jiggle",
                                "a Blender scene: add baked jiggle bones (secondary bones + spring keys from the existing animation, no addon at runtime)",
                                f"assetforge run mesh-jiggle --input {_quote(path)} --set regions=chest"))
+        recommend.append(_step("motion-retarget",
+                               "a rigged Blender character: put a BVH clip on it and export an animated GLB",
+                               f"assetforge run motion-retarget --input target={_quote(path)} --input bvh=<clip.bvh>"))
     return {"facts": facts, "findings": findings, "recommend": recommend}
 
 
@@ -166,6 +182,8 @@ def _probe_image(path: Path) -> dict:
         recommend += _image_routes(path, info, facts)
     except images.ImageError:
         pass
+    recommend.append(_step("image-edit", "rework it by prompt at its own size (comfy-forge, GPU); a mask= limits where it changes",
+                           f'assetforge run image-edit --input {_quote(path)} --set "prompt=..."'))
     return {"facts": facts, "findings": findings, "recommend": recommend}
 
 
@@ -223,6 +241,51 @@ def _probe_audio(path: Path) -> dict:
     recommend = [_step("audio-process", "trim edge silence, level and encode (ogg by default)",
                        f"assetforge run audio-process --input {_quote(path)}")]
     return {"facts": facts, "findings": findings, "recommend": recommend}
+
+
+def _probe_motion(path: Path) -> dict:
+    """A BVH clip: joints, frames and frame rate from its text header."""
+    facts: dict = {"bytes": path.stat().st_size}
+    joints, frames, frame_time, root = [], None, None, None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                words = line.split()
+                if not words:
+                    continue
+                if words[0] in ("ROOT", "JOINT") and len(words) > 1:
+                    joints.append(words[1])
+                    root = root or words[1]
+                elif words[0] == "Frames:" and len(words) > 1:
+                    frames = int(float(words[1]))
+                elif words[:2] == ["Frame", "Time:"] and len(words) > 2:
+                    frame_time = float(words[2])
+                    break
+    except (OSError, ValueError) as exc:
+        return {"facts": facts, "findings": [{"status": "FAIL", "detail": f"not a readable BVH: {exc}"}], "recommend": []}
+    if not joints or frames is None:
+        return {"facts": facts, "findings": [{"status": "FAIL", "detail": "no HIERARCHY joints or MOTION frames found"}],
+                "recommend": []}
+    facts.update({"joints": len(joints), "root": root, "frames": frames})
+    if frame_time:
+        facts["fps"] = round(1.0 / frame_time, 3)
+        facts["seconds"] = round(frames * frame_time, 3)
+    if "LeftShin" in joints or "Neck2" in joints:
+        facts["looks_like"] = "SOMA skeleton (Kimodo)"
+    recommend = [_step("motion-retarget", "put this clip on your rigged character and export an animated GLB",
+                       f"assetforge run motion-retarget --input target=<character.blend|.glb> --input bvh={_quote(path)}")]
+    return {"facts": facts, "findings": [], "recommend": recommend}
+
+
+def _probe_video(path: Path) -> dict:
+    quoted = _quote(path)
+    recommend = [
+        _step("video info", "size, frame rate, duration and codec", f"assetforge video info {quoted} --json"),
+        _step("video frames", "evenly spaced frames as PNG, then sprite-atlas packs them",
+              f"assetforge video frames {quoted} frames --count 16"),
+        _step("video loop", "a seamless loop: the tail crossfades into the head", f"assetforge video loop {quoted} loop.mp4"),
+    ]
+    return {"facts": {"bytes": path.stat().st_size, "format": path.suffix.lower()}, "findings": [], "recommend": recommend}
 
 
 def _walk_files(root: Path):
@@ -298,11 +361,12 @@ def probe(path: Path) -> dict:
     if not path.exists():
         raise FileNotFoundError(str(path))
     kind = classify(path)
-    handler = {"glb": _probe_glb, "mesh": _probe_mesh, "image": _probe_image, "audio": _probe_audio, "directory": _probe_directory}.get(kind)
+    handler = {"glb": _probe_glb, "mesh": _probe_mesh, "image": _probe_image, "audio": _probe_audio,
+               "video": _probe_video, "motion": _probe_motion, "directory": _probe_directory}.get(kind)
     if handler is None:
         body = {
             "facts": {"bytes": path.stat().st_size},
-            "findings": [{"status": "WARNING", "detail": f"{path.suffix or 'this file'} is not an image, mesh or audio format AssetForge reads"}],
+            "findings": [{"status": "WARNING", "detail": f"{path.suffix or 'this file'} is not an image, mesh, audio, video or BVH format AssetForge reads"}],
             "recommend": [],
         }
     else:

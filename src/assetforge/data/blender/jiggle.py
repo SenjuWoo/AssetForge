@@ -36,6 +36,19 @@ from assetforge.lattice import BREAST_WORDS, JIGGLE_DRIVER_PATTERNS, bone_side  
 SECONDARY_PREFIX = "AF_Jig_"
 
 
+def _use_eevee(scene):
+    """EEVEE under its id for this Blender: BLENDER_EEVEE (4.2 renamed the
+    legacy engine away; 5.x uses BLENDER_EEVEE again), BLENDER_EEVEE_NEXT
+    (4.2-4.5)."""
+    for name in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+        try:
+            scene.render.engine = name
+            return name
+        except TypeError:
+            continue
+    raise RuntimeError("this Blender has no EEVEE engine")
+
+
 def _args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
@@ -345,14 +358,16 @@ def _render_previews(preview_dir, armature, secondary_names, frame_range, size):
     sun.hide_render = False
     previous = (scene.camera, scene.render.engine, scene.world,
                 scene.render.resolution_x, scene.render.resolution_y)
-    world = scene.world or bpy.data.worlds.new("AF_Jiggle_World")
+    # A temporary World: tinting the scene's own one would ship the preview
+    # background in the saved copy.
+    world = bpy.data.worlds.new("AF_Jiggle_World")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
         bg.inputs[0].default_value = (0.10, 0.10, 0.12, 1)
     scene.camera = cam
-    scene.render.engine = "BLENDER_EEVEE"
+    _use_eevee(scene)
     scene.render.resolution_x = max(160, int(size * 0.57))
     scene.render.resolution_y = size
     scene.render.film_transparent = False
@@ -369,6 +384,7 @@ def _render_previews(preview_dir, armature, secondary_names, frame_range, size):
     finally:
         scene.camera, scene.render.engine, scene.world = previous[0], previous[1], previous[2]
         scene.render.resolution_x, scene.render.resolution_y = previous[3], previous[4]
+        bpy.data.worlds.remove(world)
         for obj in bpy.data.objects:
             if obj.name in hidden:
                 obj.hide_render = hidden[obj.name]
@@ -484,6 +500,8 @@ def main() -> int:
         # many overlapping strands stacking a vertex to ~100% secondary,
         # which read as the whole hair mass swinging detached.
         share_by_mesh: dict[str, list[float]] = {}
+        deform_names = {bone.name for bone in armature.data.bones if bone.use_deform}
+        deform_indexes: dict[str, set[int]] = {}
         # Dominant skinning group per vertex, snapshot before any painting
         # mutates weights. Strand painting must never reach face/head verts:
         # eligibility below checks this snapshot, not proximity alone.
@@ -590,8 +608,12 @@ def main() -> int:
                     if weight <= 0.01:
                         continue
                     vertex = mesh.data.vertices[index]
+                    # Only skinning weights make room for the secondary:
+                    # masks and other non-deform groups keep their values.
                     for group_entry in vertex.groups:
-                        group_entry.weight *= (1.0 - weight)
+                        if group_entry.group in deform_indexes.setdefault(mesh.name, {
+                                g.index for g in mesh.vertex_groups if g.name in deform_names}):
+                            group_entry.weight *= (1.0 - weight)
                     group.add([index], weight, "REPLACE")
                     share[index] += weight
                     painted[mesh.name] = painted.get(mesh.name, 0) + 1

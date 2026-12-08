@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "motion-retarget",
+  "title": "Retarget a BVH motion onto a rigged character",
+  "description": "Puts a BVH clip (motion-generate's Kimodo output, mocap, any BVH) onto your own rigged character and exports an animated GLB. The BVH is imported as a separate armature and blender-skills' retarget (blender-animation) writes a new action on the character: each mapped bone takes the source bone's world-space rotation change from rest, the hips also take the travel scaled by the hip-height ratio. Bone names map automatically across Mixamo, Rigify, VRM, UE and SOMA conventions (map=auto) or from a JSON file; in_place keeps the hips over the origin for a game's own locomotion. The source rig is removed before export, so the GLB holds only the character and the clip; the target file is untouched and a .blend copy is written beside the GLB. align_rest (default on) first poses the clip's rest to match the character's rest, so Kimodo's SOMA rest, T- vs A-pose and clips facing another way transfer; limbs whose names mislead (SOMA LeftLeg is the thigh) are matched by skeleton structure, and the map used is written beside the GLB. RETARGET-001 fails without a skin, an animation or a mapped bone and warns on unmapped key body parts; RETARGET-VISUAL stays NOT_TESTED until the motion strip is inspected.",
+  "input": {
+    "name": "target",
+    "kind": "file",
+    "required": true
+  },
+  "inputs": {
+    "bvh": {
+      "kind": "file",
+      "required": true
+    }
+  },
+  "params": {
+    "name": {
+      "type": "string",
+      "default": "",
+      "description": "clip name in the GLB; empty = the BVH's file name"
+    },
+    "in_place": {
+      "type": "boolean",
+      "default": false,
+      "description": "keep the hips over the origin (no root travel)"
+    },
+    "align_rest": {
+      "type": "boolean",
+      "default": true,
+      "description": "pose the clip's rest to match the character's rest before transfer (needed for Kimodo SOMA clips, T- vs A-pose and clips facing another way)"
+    },
+    "map": {
+      "type": "string",
+      "default": "auto",
+      "description": "auto, or a JSON file {target_bone: source_bone}"
+    },
+    "frames": {
+      "type": "string",
+      "default": "",
+      "description": "START-END frames of the clip; empty = all"
+    },
+    "armature": {
+      "type": "string",
+      "default": "",
+      "description": "target armature name; empty = the rig with the most deform bones"
+    },
+    "bvh_scale": {
+      "type": "string",
+      "default": "1.0",
+      "description": "import scale of the clip (0.01 for centimetre clips); the transfer scales travel by hip height either way"
+    },
+    "preview_size": {
+      "type": "integer",
+      "default": 360
+    },
+    "visual_review": {
+      "type": "string",
+      "default": "pending",
+      "choices": [
+        "pending",
+        "approved"
+      ]
+    },
+    "approval_note": {
+      "type": "string",
+      "default": ""
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 900
+    }
+  },
+  "steps": [
+    "blender.retarget",
+    "glb.validate",
+    "asset.record"
+  ]
+}

@@ -1526,7 +1526,7 @@ def _motion_generate(ctx: Context) -> dict:
                | {"files": [p.name for p in result["files"]], "argv": result["argv"]})
     detail = (f"generated {len(result['files'])} file(s) with {model} from {prompt.strip()!r} "
               f"({duration} s, {samples} sample(s), seed {result['seed'] or 'random'}); "
-              "SOMA-77 skeleton — retarget onto your armature in Blender (blender-skills blender-animation) before engine use")
+              "SOMA-77 skeleton — put it on your character with motion-retarget before engine use")
     ctx.validation.append({"artifact": None, "id": "MOTION-001", "status": "PASS", "detail": detail})
     return {"status": "PASS", "detail": detail}
 
@@ -2362,6 +2362,119 @@ def _blender_jiggle(ctx: Context) -> dict:
             "detail": f"{len(secondaries)} jiggle bone(s) baked ({keyed} keys, max {max_angle:.1f}°)"}
 
 
+def _retarget_frames(value: str) -> tuple[int, int] | None:
+    """`start-end` (or `start,end`) frames, or None for the clip's range."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    pieces = [piece.strip() for piece in text.replace(",", "-").split("-") if piece.strip()]
+    try:
+        start, end = (int(piece) for piece in pieces)
+    except ValueError:
+        raise RunFailed(f"frames must be START-END, got {text!r}") from None
+    if start < 0 or end < start:
+        raise RunFailed(f"frames must be START-END with START <= END, got {text!r}")
+    return start, end
+
+
+def _blender_retarget(ctx: Context) -> dict:
+    skills, provider, skills_dir = _blender_skills(ctx)
+    try:
+        target = ctx.input("target")
+    except RunFailed:
+        raise RunFailed("motion-retarget needs the rigged character as --input target=PATH "
+                        "(.blend, .glb, .gltf, .vrm or .fbx)") from None
+    try:
+        bvh = ctx.input("bvh")
+    except RunFailed:
+        bvh = ctx.outputs.get("bvh")
+    if bvh is None or not Path(bvh).is_file():
+        raise RunFailed("motion-retarget needs a .bvh clip as --input bvh=PATH "
+                        "(motion-generate writes one)")
+    bvh = Path(bvh)
+    frames = _retarget_frames(ctx.params.get("frames"))
+    try:
+        scale = float(ctx.params.get("bvh_scale") or 1.0)
+    except ValueError:
+        raise RunFailed("bvh_scale must be a number") from None
+    if not 0.0001 <= scale <= 1000:
+        raise RunFailed(f"bvh_scale must be between 0.0001 and 1000, got {scale:g}")
+    name = str(ctx.params.get("name") or "").strip() or _base(bvh)
+    bone_map = str(ctx.params.get("map") or "auto").strip() or "auto"
+    if bone_map != "auto":
+        candidate = Path(bone_map)
+        if not candidate.is_file():
+            raise RunFailed(f"map must be auto or a JSON bone-map file, got {bone_map!r}")
+        bone_map = str(candidate.resolve())
+    stem = f"{_base(target)}-{_base(bvh)}"
+    out_glb = ctx.asset.path("outputs", f"{stem}.glb")
+    out_blend = ctx.asset.path("outputs", f"{stem}.blend")
+    preview_dir = ctx.asset.path("previews", f"{stem}-retarget")
+    result = adapters.blender_retarget(
+        provider, target, bvh, skills_dir, out_glb, out_blend=out_blend, name=name,
+        in_place=bool(ctx.params.get("in_place")), bone_map=bone_map, frames=frames,
+        armature=str(ctx.params.get("armature") or "").strip(), bvh_scale=scale,
+        preview_dir=preview_dir, preview_size=int(ctx.params.get("preview_size") or 360),
+        align_rest=bool(ctx.params.get("align_rest", True)),
+        timeout=float(ctx.params.get("timeout") or 900),
+    )
+    report = result.get("report") or {}
+    ctx.outputs["retarget"] = report
+    ctx.outputs["mesh"] = out_glb
+    ctx.outputs["blend"] = out_blend
+    ctx.artifact(out_glb, "mesh", "retargeted animated GLB")
+    ctx.asset.set_primary("mesh", out_glb)
+    if out_blend.is_file():
+        ctx.artifact(out_blend, "source", "retargeted blend")
+    bone_map_file = out_glb.parent / str(report.get("bone_map") or "")
+    if report.get("bone_map") and bone_map_file.is_file():
+        ctx.artifact(bone_map_file, "data", "bone map used (pass back as map=)")
+    views = []
+    for preview in report.get("previews") or []:
+        path = preview_dir / preview
+        if path.is_file():
+            ctx.artifact(path, "preview", preview)
+            views.append(path)
+    strip = None
+    if len(views) >= 2:
+        strip = ctx.asset.path("previews", f"{stem}-retarget-strip.png")
+        lattice.compare_grid([views], strip, labels=[f"RETARGET {name}: frames across the clip"])
+        ctx.artifact(strip, "preview", "retarget motion strip")
+    stats = inspect_glb(out_glb)
+    mapped = report.get("mapped") or {}
+    mapped_count = len(mapped) if isinstance(mapped, (dict, list)) else int(mapped or 0)
+    missing = list(report.get("unmapped_key_parts") or [])
+    error = report.get("max_error_deg")
+    if not stats.get("animations") or not stats.get("skins") or not mapped_count:
+        status = "FAIL"
+    elif missing or (error is not None and float(error) > 5.0):
+        status = "WARNING"
+    else:
+        status = "PASS"
+    span = report.get("frames") or ["?", "?"]
+    detail = (f"{mapped_count} of {report.get('target_bones', '?')} target bones driven over frames "
+              f"{span[0]}-{span[-1]} at {report.get('fps', '?')} fps; {stats.get('animations')} animation(s), "
+              f"{stats.get('skins')} skin(s) in the GLB; worst solver error "
+              f"{'?' if error is None else f'{float(error):.2f}'}°")
+    if report.get("travel") is not None:
+        detail += f"; hips travel {float(report['travel']):.2f} m"
+    alignment = report.get("rest_alignment") or {}
+    if alignment.get("aligned"):
+        detail += (f"; rest aligned on {alignment['aligned']} bone(s) (motion drift "
+                   f"{float(alignment.get('pose_drift') or 0) * 1000:.3f} mm)")
+    if report.get("limb_repairs"):
+        detail += "; limbs mapped by structure: " + "; ".join(report["limb_repairs"])
+    if missing:
+        detail += "; key body parts with no source bone: " + ", ".join(missing)
+    ctx.validation.append({"artifact": out_glb.name, "id": "RETARGET-001", "status": status, "detail": detail})
+    visual_status, visual_detail = _blender_visual_review(
+        str(ctx.params.get("visual_review") or "pending"), str(ctx.params.get("approval_note") or ""))
+    ctx.validation.append({"artifact": (strip or out_glb).name, "id": "RETARGET-VISUAL",
+                           "status": visual_status, "detail": visual_detail})
+    ctx.report(f"{stem}-retarget.json", {**report, "glb": stats})
+    return {"status": status, "detail": f"{name}: {mapped_count} bones retargeted, {report.get('keys', 0)} keys"}
+
+
 def _image_lattice(ctx: Context) -> dict:
     role = ctx.role("image.lattice", "image")
     try:
@@ -2425,6 +2538,7 @@ HANDLERS = {
     "blender.sprites": _blender_sprites,
     "blender.lattice": _blender_lattice,
     "blender.jiggle": _blender_jiggle,
+    "blender.retarget": _blender_retarget,
     "blender.skills.build": _blender_skills_build,
     "blender.skills.material": _blender_skills_material,
     "blender.skills.qa": _blender_skills_qa,
@@ -2529,6 +2643,7 @@ STEP_PROVIDERS = {
     "blender.sprites": ["blender", "pillow"],
     "blender.lattice": ["blender", "pillow"],
     "blender.jiggle": ["blender", "pillow"],
+    "blender.retarget": ["blender", "blender-skills", "pillow"],
     **{f"blender.skills.{name}": ["blender-skills", "blender"] for name in ("build", "material", "qa", "export", "run")},
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
     "comfykit.edit": ["comfy-forge"],

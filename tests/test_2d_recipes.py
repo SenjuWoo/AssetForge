@@ -625,7 +625,7 @@ class ProbeRouteTests(unittest.TestCase):
 
     def test_a_surface_that_does_not_tile_goes_to_tileable_then_pbr(self):
         report, found = self.routes(surface(self.dir / "moss.png"))
-        self.assertEqual(found[1:], ["texture-tileable", "texture-pbr"])
+        self.assertEqual(found[1:], ["texture-tileable", "texture-pbr", "image-edit"])
         self.assertEqual(report["facts"]["tiles"], "FAIL")
 
     def test_a_cut_out_sprite_goes_to_pixel_art_and_slicing(self):
@@ -633,7 +633,7 @@ class ProbeRouteTests(unittest.TestCase):
         ImageDraw.Draw(image).rectangle((10, 10, 29, 29), fill=(0, 200, 0, 255))
         image.save(self.dir / "s.png")
         _, found = self.routes(self.dir / "s.png")
-        self.assertEqual(found[1:], ["pixel-art", "sprite-slice"])
+        self.assertEqual(found[1:], ["pixel-art", "sprite-slice", "image-edit"])
 
     def test_a_named_channel_map_still_goes_to_texture_pack_only(self):
         Image.new("L", (32, 32), 90).save(self.dir / "wall_roughness.png")

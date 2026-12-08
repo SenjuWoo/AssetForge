@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "motion-generate",
   "title": "Make human motion from a text prompt",
-  "description": "Kimodo-SOMA turns a prompt (for example \"a person walks forward, turns and sits down\") into motion files: an NPZ with posed joints, rotations and foot contacts, plus a BVH on the SOMA 77-joint skeleton. The BVH is the game-ready starting point: import it in Blender and retarget it onto your character's armature (blender-skills blender-animation: retarget, bake, loop-check), then export GLB from there. Generation needs the motion-setup runtime and Hugging Face access to the gated Llama-3-8B text encoder; doctor names the missing fact. The text encoder runs on the CPU by default (text_encoder_device=gpu needs ~17 GB VRAM; cpu keeps generation under 3 GB).",
+  "description": "Kimodo-SOMA turns a prompt (for example \"a person walks forward, turns and sits down\") into motion files: an NPZ with posed joints, rotations and foot contacts, plus a BVH on the SOMA 77-joint skeleton. The BVH is the game-ready starting point: motion-retarget puts it on your rigged character and exports an animated GLB. Generation needs the motion-setup runtime and Hugging Face access to the gated Llama-3-8B text encoder; doctor names the missing fact. The text encoder runs on the CPU by default (text_encoder_device=gpu needs ~17 GB VRAM; cpu keeps generation under 3 GB).",
   "params": {
     "prompt": {
       "type": "string",

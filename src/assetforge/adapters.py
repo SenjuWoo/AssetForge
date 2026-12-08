@@ -288,6 +288,78 @@ def blender_jiggle(provider: dict, source: Path, out_blend: Path,
     return result
 
 
+def blender_retarget(provider: dict, target: Path, bvh: Path, skills_dir: Path, out_glb: Path,
+                     out_blend: Path | None = None, name: str = "", in_place: bool = False,
+                     bone_map: str = "auto", frames: tuple | None = None, armature: str = "",
+                     bvh_scale: float = 1.0, preview_dir: Path | None = None,
+                     preview_size: int = 360, align_rest: bool = True, timeout: float = 900) -> dict:
+    """Retarget a BVH clip onto a rigged character and export an animated GLB.
+
+    The BVH is imported as its own armature and blender-skills'
+    `blender-animation/scripts/retarget.py` writes the clip onto the target
+    rig (world-space rotation deltas, hips travel scaled by hip height);
+    the source rig is removed before export. The target file is never
+    modified: a .blend is opened read-only and saved as a copy.
+    """
+    script = Path(__file__).resolve().parent / "data" / "blender" / "retarget.py"
+    src = str(Path(__file__).resolve().parent.parent)
+    suffix = target.suffix.lower()
+    command = [provider["path"], "-b"]
+    if suffix == ".blend":
+        command += [str(target)]
+    elif suffix in (".glb", ".gltf", ".vrm", ".fbx"):
+        command += ["--factory-startup"]
+    else:
+        raise AdapterError(f"{suffix or 'this file'} cannot take a retargeted clip; use .blend, .glb, .gltf, .vrm or .fbx")
+    if bvh.suffix.lower() != ".bvh":
+        raise AdapterError(f"the motion must be a .bvh file, got {bvh.name}")
+    command += [
+        "--python", str(script), "--",
+        f"--bvh={bvh}",
+        f"--skills-dir={skills_dir}",
+        f"--out-glb={out_glb}",
+        f"--map={bone_map or 'auto'}",
+        f"--bvh-scale={float(bvh_scale):g}",
+        f"--preview-size={int(preview_size)}",
+    ]
+    if suffix != ".blend":
+        command += [f"--input={target}"]
+    if out_blend is not None:
+        command += [f"--out-blend={out_blend}"]
+    if name:
+        command += [f"--name={name}"]
+    if in_place:
+        command += ["--in-place"]
+    if not align_rest:
+        command += ["--no-align-rest"]
+    if frames:
+        command += [f"--frames={int(frames[0])},{int(frames[1])}"]
+    if armature:
+        command += [f"--armature={armature}"]
+    if preview_dir is not None:
+        command += [f"--preview-dir={preview_dir}"]
+    result = run(command, timeout=timeout, cwd=out_glb.parent, env={"ASSETFORGE_SRC": src})
+    result["command"] = command
+    if result.get("timed_out"):
+        raise AdapterError(f"Blender timed out after {timeout:g}s")
+    payload = None
+    for line in reversed((result.get("stdout") or "").splitlines()):
+        if line.startswith("RETARGET "):
+            try:
+                payload = json.loads(line[len("RETARGET "):])
+            except ValueError:
+                payload = None
+            break
+    result["report"] = payload
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise AdapterError(f"Blender could not retarget {bvh.name} onto {target.name}: {payload.get('error')}")
+    if result["returncode"] != 0:
+        raise AdapterError(f"Blender exited {result['returncode']}: {(result.get('stderr') or result.get('stdout') or '')[-800:]}")
+    if not out_glb.exists() or out_glb.stat().st_size < 1000:
+        raise AdapterError("Blender reported success but no retargeted GLB was written")
+    return result
+
+
 def blender_sprites(provider: dict, source: Path, out_dir: Path, directions: int = 8, pitch: float = 30.0,
                     yaw: float = 0.0, size: int = 128, frames: int = 8, animations: str = "all",
                     engine: str = "workbench", antialias: bool = True, outline: bool = False,

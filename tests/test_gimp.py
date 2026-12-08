@@ -132,6 +132,7 @@ def make_photo(path: Path) -> Path:
 class ProtocolTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         self.source = make_photo(self.dir / "photo.png")
         self.plugin = StubPlugin(self.source).start()
@@ -451,6 +452,7 @@ class HeadlessSessionTests(unittest.TestCase):
 class RecipeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         self.project = Project.init(self.dir / "project", "GIMP Test")
         self.source = make_photo(self.dir / "photo.png")
