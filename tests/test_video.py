@@ -51,7 +51,7 @@ class TimecodeMaths(unittest.TestCase):
     def test_reader_takes_both_strip_layouts(self):
         # 0.10-0.17 stamped four blocks in quarters; 0.18.0 stamps five in fifths. Clips stamped before keep reading.
         n = 3000
-        for i in (0, 1, 777, 1500, 2950):
+        for i in (0, 1, 777, 1500, 2950, 2999):  # 2999: coarse within a code of white
             coarse, fine = video._tc_levels(i / n)
             vals = video.timecode_blocks(*self._strip([video.TC_BLACK, video.TC_WHITE, coarse, fine]))
             self.assertEqual(len(vals), 4, i)

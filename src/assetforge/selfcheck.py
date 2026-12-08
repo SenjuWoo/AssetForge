@@ -369,7 +369,10 @@ def run(quick: bool = False, project=None) -> dict:
             for recipe_id, inputs in (("image-prep", {"image": fixtures.png}), ("texture-pbr", {"image": fixtures.png}),
                                       ("pixel-art", {"image": fixtures.png}), ("image-cutout", {"image": subject}),
                                       ("image-finish", {"image": fixtures.png}), ("image-lattice", {"image": subject})):
-                if pillow:
+                if quick and recipe_id == "image-lattice":
+                    # Its numpy import alone costs ~0.4 s; --quick stays under a second, the full run covers it.
+                    result.skip(f"smoke:{recipe_id}", "--quick")
+                elif pillow:
                     result.timed(f"smoke:{recipe_id}", smoke(recipe_id, inputs, export=True))
                 else:
                     result.skip(f"smoke:{recipe_id}", "Pillow is not installed")

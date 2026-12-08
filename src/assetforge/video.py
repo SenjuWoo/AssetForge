@@ -361,24 +361,24 @@ def timecode_blocks(raw: bytes, w: int, h: int) -> list[float]:
     """Block values of one grey frame's strip, in either layout: five blocks in fifths (0.18.0+) or the four
     blocks in quarters stamped by 0.10-0.17.
 
-    Both layouts start black then white, and the inner halves of 0.0-0.2 and 0.2-0.4 sit inside those references
-    either way. 0.40-0.50 is still white in quarters but the coarse block in fifths; 0.50-0.60 is the coarse block
-    in both. So a strip is four blocks when 0.40-0.50 matches white and 0.50-0.60 does not. A four-block coarse
-    value within 3 codes of white (the last ~1.4% of a clip) reads as five blocks: restamp such clips."""
+    The layouts differ where black turns white: at 0.20 of the width in fifths, at 0.25 in quarters. So 0.215-0.235
+    is white in fifths and black in quarters whatever the clip's position, and each block is then read as the inner
+    half of its own span (away from edge ringing)."""
     y0, y1 = h - TC_ROWS + 6, h - 6
 
-    def level(left: float, right: float) -> float:
-        # Mean over the inner half of [left, right) (fractions of the width), away from block edges and chroma bleed.
-        x0, x1 = int(w * left), int(w * right)
-        xs = range(x0 + (x1 - x0) // 4, x0 + 3 * (x1 - x0) // 4)
+    def mean(x0: int, x1: int) -> float:
+        xs = range(x0, max(x1, x0 + 1))
         return sum(raw[y * w + x] for y in range(y0, y1) for x in xs) / ((y1 - y0) * len(xs))
 
-    black, white = level(0.0, 0.2), level(0.2, 0.4)
-    four = abs(level(0.40, 0.50) - white) <= 3 and abs(level(0.50, 0.60) - white) > 3
-    blocks = 4 if four else TC_BLOCKS
-    vals = [level(k / blocks, (k + 1) / blocks) for k in range(blocks)]
-    vals[0], vals[1] = black, white
-    return vals
+    def level(left: float, right: float) -> float:
+        # Mean over the inner half of [left, right) (fractions of the width).
+        x0, x1 = int(w * left), int(w * right)
+        return mean(x0 + (x1 - x0) // 4, x0 + 3 * (x1 - x0) // 4)
+
+    black, white = level(0.0, 0.2), level(0.25, 0.4)  # inside the references in both layouts
+    probe = mean(int(w * 0.215), int(w * 0.235))
+    blocks = TC_BLOCKS if abs(probe - white) < abs(probe - black) else 4
+    return [level(k / blocks, (k + 1) / blocks) for k in range(blocks)]
 
 
 def frames(ffmpeg: str, src: Path, outdir: Path, count: int, crop: str | None = None, scale: str | None = None,

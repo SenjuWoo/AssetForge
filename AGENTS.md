@@ -17,7 +17,7 @@ Route with `probe` before choosing a recipe: its `recommend` list holds complete
 
 ## Contract
 
-- Every command takes `--json` (except `gimp-mcp`, a stdio server). Success: one JSON document on stdout, stderr empty. A command that cannot do its job: one `{"error": {"message", "code", "kind", "hint"}}` object on stdout and the plain line on stderr. A report command (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`, `blender-skills`) that finds a problem prints its normal report with the FAIL status or `available: false` and exits `5` (or `4`): read the exit code first, then `error` or the report.
+- Every command takes `--json` (except `gimp-mcp`, a stdio server). Success: one JSON document on stdout, stderr empty. A command that cannot do its job: one `{"error": {"message", "code", "kind"}}` object on stdout (plus `hint` when there is a fix to name) and the plain line on stderr. A report command (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`, `blender-skills`) that finds a problem prints its normal report with the FAIL status or `available: false` and exits `5` (or `4`): read the exit code first, then `error` or the report.
 - Exit codes: `0` ok, `2` usage or recipe error, `3` missing project/asset/job, `4` provider unavailable, `5` validation or budget failure, `6` run failure.
 - A run can exit `5` with its job `SUCCEEDED`: the output exists but one of its checks is FAIL (a batch that lost an item). Read the checks before using it.
 - Do not report a `WARNING` or `NOT_TESTED` check as passed. Generated results carry a `*-VISUAL` `NOT_TESTED` check: render a preview and look before shipping.

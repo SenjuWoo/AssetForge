@@ -9,7 +9,7 @@ Owner audit release: motion from words now lands on your own rig (`motion-retarg
 - Recipe `motion-retarget` (new step `blender.retarget`): a BVH clip (from `motion-generate`, mocap or any BVH) onto a rigged `.blend`/GLB/glTF/VRM/FBX character, exported as an animated GLB with the clip named (`name=`), plus a `.blend` copy and the bone map used (`*-bonemap.json`, pass it back as `map=`). blender-skills' retarget writes the keys; AssetForge adds what real clips need first: rest alignment (`align_rest`, default on: the clip's rest is posed to match the character's rest and every frame is keyed back from the recorded armature-space pose, drift measured — Kimodo's SOMA rest lays every chain along +X, T-pose clips on A-pose rigs differ by the arm angle, clips can face another way) and structural limb repair (SOMA names the thigh `LeftLeg`, Mixamo names the shin `LeftLeg`; a limb whose segments are not ancestors of the hand/foot in order is remapped by skeleton structure). Four follow-camera frames and a strip; `RETARGET-001` (bones driven, frames, fps, hips travel, alignment drift, limb repairs; FAIL without skin/animation/mapped bone, WARNING on unmapped key parts) and `RETARGET-VISUAL` `NOT_TESTED` until inspected. Bad `frames`/`bvh_scale` values are usage errors (exit 2) before any job starts.
 - `image-edit`: `protect` mask input (always kept), `mask_falloff`, `mask_center`, `mask_feather`, `mask_edge` (`inside` keeps the feather inside the band), `mask_paste` (default on: pixels outside the mask are pasted back byte-exact). `EDIT-OUTSIDE` and `EDIT-PROTECT` are measured on the final picture, with the model's raw drift in the detail; the raw output is kept as `work/<name>-raw.png`.
 - `probe` routes: BVH clips (joints, frames, fps, SOMA detection) to `motion-retarget`; video files to `video info`/`frames`/`loop`; skinned GLBs and `.blend` scenes to `motion-retarget`, `mesh-jiggle`, `mesh-lattice`; every picture to `image-edit`.
-- `verify` smokes for `image-cutout`, `image-finish` and `image-lattice`.
+- `verify` smokes for `image-cutout`, `image-finish` and `image-lattice` (the lattice smoke runs in the full `verify`; `--quick` skips it to stay under a second).
 - `capabilities` lists every shipped recipe family (image-edit, image-finish, image-lattice, mesh-lattice, mesh-jiggle, gimp-text/cutout, gimp-mcp server, motion-generate, motion-retarget) and marks rig deformation previews implemented.
 
 ### Fixed
@@ -32,7 +32,7 @@ Owner audit release: motion from words now lands on your own rig (`motion-retarg
 
 - **Timecode strip layout:** `video timecode` now stamps five blocks in fifths (black, white, coarse p, frac(16p), frac(256p)) so clips up to 18,000 frames decode exactly (the four-block strip misread frames past about 3,440); longer clips are refused. `video timecode-read` reads both layouts. A shader written for the four-block strip must switch to fifths — see `docs/VIDEO.md`.
 - `motion-generate` points at `motion-retarget` instead of manual Blender retargeting.
-- `video timecode-read` reports the strip `layout` (4 or 5) and still reads clips stamped by 0.10-0.17; the stamp's FFmpeg pair runs in kill-on-close jobs.
+- `video timecode-read` reports the strip `layout` (4 or 5, told apart by where black turns white) and still reads clips stamped by 0.10-0.17, last frame included; the stamp's FFmpeg pair runs in kill-on-close jobs.
 
 ## 0.17.0 — 2026-12-07
 
