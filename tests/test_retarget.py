@@ -62,6 +62,21 @@ class RetargetArgumentTests(unittest.TestCase):
             self.assertIn("blender", plan["providers"])
             self.assertIn("blender-skills", plan["providers"])
 
+    def test_bad_frames_and_scale_are_usage_errors(self):
+        # Checked with the other parameters, before a job exists or Blender starts: exit 2, kind usage.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            (tmp_path / "rig.glb").write_bytes(b"glTF")
+            (tmp_path / "walk.bvh").write_text("HIERARCHY\n", encoding="utf-8")
+            project = Project.init(tmp_path / "project", "Retarget")
+            for setting in ("frames=abc", "frames=10-5", "frames=5", "bvh_scale=x", "bvh_scale=5000"):
+                ran = run_cli(["run", "motion-retarget", "--input", f"target={tmp_path / 'rig.glb'}",
+                               "--input", f"bvh={tmp_path / 'walk.bvh'}", "--set", setting, "--json"],
+                              project.root)
+                self.assertEqual(ran.returncode, 2, setting + ": " + ran.stdout[-600:])
+                self.assertEqual(json.loads(ran.stdout)["error"]["kind"], "usage", setting)
+            self.assertFalse(list((project.root / ".assetforge" / "jobs").glob("*")), "no job may start")
+
     def test_bad_map_and_scale_fail_cleanly(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

@@ -2377,6 +2377,17 @@ def _retarget_frames(value: str) -> tuple[int, int] | None:
     return start, end
 
 
+def _retarget_scale(value) -> float:
+    """BVH unit scale: a number from 0.0001 to 1000 (empty is 1.0)."""
+    try:
+        scale = float(value or 1.0)
+    except (TypeError, ValueError):
+        raise RunFailed(f"bvh_scale must be a number, got {value!r}") from None
+    if not 0.0001 <= scale <= 1000:
+        raise RunFailed(f"bvh_scale must be between 0.0001 and 1000, got {scale:g}")
+    return scale
+
+
 def _blender_retarget(ctx: Context) -> dict:
     skills, provider, skills_dir = _blender_skills(ctx)
     try:
@@ -2393,12 +2404,7 @@ def _blender_retarget(ctx: Context) -> dict:
                         "(motion-generate writes one)")
     bvh = Path(bvh)
     frames = _retarget_frames(ctx.params.get("frames"))
-    try:
-        scale = float(ctx.params.get("bvh_scale") or 1.0)
-    except ValueError:
-        raise RunFailed("bvh_scale must be a number") from None
-    if not 0.0001 <= scale <= 1000:
-        raise RunFailed(f"bvh_scale must be between 0.0001 and 1000, got {scale:g}")
+    scale = _retarget_scale(ctx.params.get("bvh_scale"))
     name = str(ctx.params.get("name") or "").strip() or _base(bvh)
     bone_map = str(ctx.params.get("map") or "auto").strip() or "auto"
     if bone_map != "auto":
@@ -2714,6 +2720,13 @@ def _check_params(recipe: dict, params: dict) -> None:
         try:
             lattice.validate_jiggle_params(params)
         except lattice.LatticeError as exc:
+            raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+    if "blender.retarget" in recipe.get("steps", []):
+        # Usage errors (exit 2) before any job or Blender start, like every other parameter.
+        try:
+            _retarget_frames(params.get("frames"))
+            _retarget_scale(params.get("bvh_scale"))
+        except RunFailed as exc:
             raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
     if "comfykit.edit" in recipe.get("steps", []):
         try:
