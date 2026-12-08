@@ -59,28 +59,114 @@ def _looks_like(path: Path, name: str) -> bool:
     return path.is_dir() and all((path / marker).exists() for marker in MARKERS[name])
 
 
-def _breadth_first(roots: list[Path], name: str, depth: int = 3, limit: int = 400) -> Path | None:
-    """Bounded search for an owner folder. Handles a moved checkout without
-    walking an entire drive."""
-    seen = 0
-    level = list(roots)
-    for _ in range(depth):
-        nxt = []
-        for parent in level:
-            try:
-                children = list(parent.iterdir())
-            except OSError:
-                continue
-            for child in children:
-                if not child.is_dir() or child.name.startswith("."):
+# Folders a tool checkout never lives in; walking them only burns the cap.
+_NOISE_DIRS = frozenset({"node_modules", "__pycache__", "site-packages", "dist-packages", "venv", "env",
+                         "Lib", "Library", "Scripts", "bin", "obj", "build", "dist", "target", "cache"})
+
+
+class _Walk:
+    """Directories under the declared roots, shallowest first across all
+    roots, produced lazily and kept so every owner lookup in one detection
+    sweep shares one walk (each walk is a cold-disk cost on a big drive).
+
+    A folder reached twice (a root nested in another root, as TOOL-ROOTS
+    lists `Tools` and `Tools/Ai tools`) is visited once. The cap is per root,
+    so a busy first root cannot starve the ones after it."""
+
+    def __init__(self, roots: list[Path], depth: int, limit: int):
+        import threading
+
+        self.found: list[Path] = []
+        self._lock = threading.Lock()
+        self._source = self._generate(roots, depth, limit)
+        self._done = False
+
+    @staticmethod
+    def _generate(roots, depth, limit):
+        seen = set()
+        level = []
+        for root in roots:
+            key = os.path.normcase(os.path.abspath(root))
+            if key not in seen:
+                seen.add(key)
+                level.append((root, key))
+        counts = {key: 0 for _, key in level}
+        for _ in range(depth):
+            nxt = []
+            for parent, origin in level:
+                if counts[origin] >= limit:
                     continue
-                seen += 1
-                if seen > limit:
-                    return None
-                if _looks_like(child, name):
-                    return child
-                nxt.append(child)
-        level = nxt
+                try:
+                    children = sorted(parent.iterdir())
+                except OSError:
+                    continue
+                for child in children:
+                    if child.name.startswith(".") or child.name in _NOISE_DIRS:
+                        continue
+                    try:
+                        if not child.is_dir():
+                            continue
+                    except OSError:
+                        continue
+                    key = os.path.normcase(os.path.abspath(child))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    counts[origin] += 1
+                    if counts[origin] > limit:
+                        break
+                    yield child
+                    nxt.append((child, origin))
+            level = nxt
+
+    def __iter__(self):
+        index = 0
+        while True:
+            with self._lock:
+                if index >= len(self.found):
+                    if self._done:
+                        return
+                    try:
+                        self.found.append(next(self._source))
+                    except StopIteration:
+                        self._done = True
+                        return
+                item = self.found[index]
+            index += 1
+            yield item
+
+
+_WALKS: dict | None = None  # active only inside a detection sweep (_owner_walks)
+
+
+@contextmanager
+def _owner_walks():
+    """Share owner-folder walks between the detectors of one sweep. Outside a
+    sweep every lookup walks afresh, so a folder created later is seen."""
+    global _WALKS
+    outer = _WALKS
+    if outer is None:
+        _WALKS = {}
+    try:
+        yield
+    finally:
+        if outer is None:
+            _WALKS = None
+
+
+def _breadth_first(roots: list[Path], name: str, depth: int = 3, limit: int = 1500) -> Path | None:
+    """Bounded search for an owner folder. Handles a moved checkout without
+    walking an entire drive: at most `limit` folders per root, `depth` deep."""
+    walks = _WALKS
+    key = (tuple(os.path.normcase(os.path.abspath(root)) for root in roots), depth, limit)
+    walk = walks.get(key) if walks is not None else None
+    if walk is None:
+        walk = _Walk(roots, depth, limit)
+        if walks is not None:
+            walk = walks.setdefault(key, walk)
+    for child in walk:
+        if _looks_like(child, name):
+            return child
     return None
 
 
@@ -1381,7 +1467,7 @@ def _detect(project=None) -> list[dict]:
     known = dict(entry["parts"]) if entry is not None else {}
     ctx = _Context(project)
     pending = [index for index in range(len(DETECTORS)) if index not in known]
-    with ThreadPoolExecutor(max_workers=max(1, len(pending)), thread_name_prefix="assetforge-detect") as pool:
+    with _owner_walks(),          ThreadPoolExecutor(max_workers=max(1, len(pending)), thread_name_prefix="assetforge-detect") as pool:
         futures = {index: pool.submit(_run_detector, index, ctx) for index in pending}
         results = {index: future.result() for index, future in futures.items()}
     if entry is not None:

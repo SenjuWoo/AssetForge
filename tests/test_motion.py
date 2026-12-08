@@ -43,7 +43,9 @@ record = {"argv": sys.argv, "prompt": args.prompt, "model": args.model,
           "bvh": args.bvh, "TEXT_ENCODER_DEVICE": os.environ.get("TEXT_ENCODER_DEVICE"),
           "TEXT_ENCODER_MODE": os.environ.get("TEXT_ENCODER_MODE"),
           "TEXT_ENCODERS_DIR": os.environ.get("TEXT_ENCODERS_DIR"),
-          "HF_HOME": os.environ.get("HF_HOME")}
+          "HF_HOME": os.environ.get("HF_HOME"), "HF_TOKEN_PATH": os.environ.get("HF_TOKEN_PATH"),
+          "HF_HUB_CACHE": os.environ.get("HF_HUB_CACHE"), "PYTHONPATH": os.environ.get("PYTHONPATH"),
+          "isolated": sys.flags.isolated, "cwd": os.getcwd()}
 stem.with_name(stem.name + ".call.json").write_text(json.dumps(record), encoding="utf-8")
 if args.num_samples == 1:
     targets = [stem.with_suffix(".npz")] + ([stem.with_suffix(".bvh")] if args.bvh else [])

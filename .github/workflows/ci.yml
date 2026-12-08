@@ -121,7 +121,10 @@ jobs:
           foreach ($id in 'pillow', 'gltf-transform', 'gltf-validator') {
             if (-not ($providers.providers | Where-Object { $_.id -eq $id }).available) { throw "$id is not available after the install" }
           }
+          # The images extra must live in .venv itself, not be borrowed from the runner's site packages.
+          Step 'images extra owned by .venv' { & "$root\.venv\Scripts\python.exe" -c "import os, sys, numpy, PIL; own = lambda m: os.path.normcase(m.__file__).startswith(os.path.normcase(sys.prefix)); raise SystemExit(0 if own(numpy) and own(PIL) else 'numpy/Pillow not in .venv: ' + numpy.__file__ + ' ' + PIL.__file__)" }
           Step 'rollback' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" -Rollback }
           Step 'update check on a zip install' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Update.ps1" -Check }
           Step 'uninstall' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" -Uninstall }
           if (Test-Path -LiteralPath "$root\.venv") { throw 'uninstall left .venv' }
+          if (Test-Path -LiteralPath "$root\.tools") { throw 'uninstall left .tools (only Node tools were in it)' }

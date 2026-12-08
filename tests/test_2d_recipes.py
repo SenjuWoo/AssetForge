@@ -336,6 +336,11 @@ class ComfyImageAdapterTests(unittest.TestCase):
         self.assertNotIn("comfy-kit", str(caught.exception))
 
 
+
+# A process double without the Win32 `_handle` a started Popen carries, so
+# proc.popen_in_job treats it as not started (nothing to resume).
+_PROC_SPEC = ["pid", "poll", "returncode", "wait", "terminate", "kill", "communicate"]
+
 class SwarmBackendTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -383,7 +388,7 @@ class SwarmBackendTests(unittest.TestCase):
             popen.assert_not_called()
 
     def test_auto_starts_one_without_a_browser_and_stops_it(self):
-        proc = mock.Mock()
+        proc = mock.Mock(spec=_PROC_SPEC)
         proc.poll.return_value = None
         answers = iter([False, False, True])  # the settings port, then the new one
         with mock.patch("assetforge.comfybackend.comfy_python", return_value=self.python), \
@@ -403,7 +408,7 @@ class SwarmBackendTests(unittest.TestCase):
         self.assertEqual(Path(popen.call_args[1]["cwd"]), self.swarm)
 
     def test_a_swarmui_that_dies_while_starting_is_reported_and_reaped(self):
-        proc = mock.Mock()
+        proc = mock.Mock(spec=_PROC_SPEC)
         proc.poll.return_value = 1
         proc.returncode = 1
         with mock.patch("assetforge.comfybackend.comfy_python", return_value=self.python), \

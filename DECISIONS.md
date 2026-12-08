@@ -72,6 +72,17 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
   `-InitImage` img2img at native size with before/after evidence, instead of pretending a
   Kontext/Qwen-Edit workflow exists in the stack (none installed at release; `model=` is the seam
   once one is). Generative drift is gated by `EDIT-VISUAL` inspection, same as every other visual.
+- **Foreign interpreters start clean (0.18.0).** A child that runs another Python installation
+  (the Kimodo runtime, GIMP's bundled Python, a ComfyUI/SwarmUI install) gets no PYTHONPATH,
+  PYTHONHOME, VIRTUAL_ENV or similar (`util.child_env(isolate_python=True)`), and runtime
+  interpreters start with `-I`. AssetForge's own `sys.executable` children and Blender keep the
+  environment. Long-running children join their kill-on-close job before they run
+  (`proc.popen_in_job`).
+- **A set COMFYUI_URL is a decision (0.18.0).** When it does not answer the job fails naming the
+  variable, as every executable variable does; it no longer falls back to the local ports.
+- **Setup progress under --json goes into the document (0.18.0).** `audio-setup`/`motion-setup
+  --json` collect progress lines into `progress` instead of stderr, so the one-document,
+  empty-stderr contract holds for machines; a person watching a long install runs without --json.
 
 ## Earlier
 

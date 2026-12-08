@@ -161,7 +161,11 @@ def catalog(skills_dir: Path) -> list[dict]:
 def revision(root: Path) -> str | None:
     if not (root / ".git").exists():
         return None
-    result = run(["git", "-C", str(root), "rev-parse", "HEAD"], timeout=15)
+    # GIT_DIR and friends (set inside a git hook) override -C and would
+    # report another repository's HEAD.
+    scrub = {name: None for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                                     "GIT_OBJECT_DIRECTORY", "GIT_CEILING_DIRECTORIES")}
+    result = run(["git", "-C", str(root), "rev-parse", "HEAD"], timeout=15, env=scrub)
     if result["returncode"] == 0:
         return first_line(result["stdout"])
     return None

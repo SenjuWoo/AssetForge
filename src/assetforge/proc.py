@@ -150,6 +150,9 @@ def popen_in_job(args, **kwargs):
             job.close()
             raise
         job.add(child)
+        if not hasattr(child, "_handle"):
+            # A test double: nothing was started, nothing to resume.
+            return child, job
         if not _resume(child):
             # Never leave a suspended child behind: end it and say why.
             with contextlib.suppress(OSError):

@@ -369,6 +369,17 @@ def _gib(value: int) -> str:
     return f"{value / 2**30:.2f} GiB"
 
 
+def _progress_log(as_json: bool):
+    """(collected, log) for a long setup command. With --json the progress
+    lines go into the JSON document (`progress`), so stdout stays one
+    document and stderr stays empty on success, as the contract says;
+    otherwise they print as they happen."""
+    if not as_json:
+        return None, print
+    collected: list[str] = []
+    return collected, collected.append
+
+
 def cmd_audio_setup(args) -> int:
     from . import audio
 
@@ -377,10 +388,13 @@ def cmd_audio_setup(args) -> int:
     if unknown:
         return _fail(f"unknown audio runtime(s) {', '.join(unknown)}; choose from {', '.join(audio.RUNTIMES)}", EXIT_USAGE)
     if args.link:
+        progress, log = _progress_log(args.json)
         before = audio.disk_usage(audio.shared_roots())
-        result = audio.link_duplicates(audio.shared_roots(), log=lambda message: print(message, file=sys.stderr))
+        result = audio.link_duplicates(audio.shared_roots(), log=log)
         after = audio.disk_usage(audio.shared_roots())
         payload = {"schema": 1, "home": str(audio.home()), "before": before, "after": after, **result}
+        if progress is not None:
+            payload["progress"] = progress
         if args.json:
             print(json.dumps(payload, indent=2))
         else:
@@ -400,14 +414,15 @@ def cmd_audio_setup(args) -> int:
             for label, item in usage.items():
                 print(f"  {label:<14} {_gib(item['disk_bytes'])} on disk ({_gib(item['listed_bytes'])} counting each hardlink)")
         return 0
-    log = (lambda message: print(message, file=sys.stderr)) if args.json else print
+    progress, log = _progress_log(args.json)
     try:
         results = audio.setup(names, device=args.device, log=log)
     except audio.AudioError as exc:
         return _fail(str(exc), EXIT_PROVIDER)
     ok = all(item["ok"] for item in results)
     if args.json:
-        print(json.dumps({"schema": 1, "home": str(audio.home()), "results": results, "ok": ok}, indent=2))
+        print(json.dumps({"schema": 1, "home": str(audio.home()), "results": results, "ok": ok,
+                          "progress": progress}, indent=2))
     else:
         for item in results:
             if item["ok"]:
@@ -435,14 +450,15 @@ def cmd_motion_setup(args) -> int:
             print(f"motion home {payload['home']}")
             print(f"  {state['id']:<14} {'ready' if state['available'] else 'missing':<8} {state['details']['licenses']}  {state.get('reason') or ''}")
         return 0
-    log = (lambda message: print(message, file=sys.stderr)) if args.json else print
+    progress, log = _progress_log(args.json)
     try:
         results = motion.setup(device=args.device, log=log)
     except motion.MotionError as exc:
         return _fail(str(exc), EXIT_PROVIDER)
     ok = all(item["ok"] for item in results)
     if args.json:
-        print(json.dumps({"schema": 1, "home": str(motion.home()), "results": results, "ok": ok}, indent=2))
+        print(json.dumps({"schema": 1, "home": str(motion.home()), "results": results, "ok": ok,
+                          "progress": progress}, indent=2))
     else:
         for item in results:
             if item["ok"]:
