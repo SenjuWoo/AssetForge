@@ -44,7 +44,6 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 - `mesh-gameready` drops animations (job warning). Symlink-escape test skips on Windows without the privilege (runs on Linux CI).
 - POSIX process-group kill and the Linux/macOS launcher untested locally (CI runs the suite on Ubuntu).
 - `Update.ps1` zip path replaces folders in place (not atomic; re-running finishes it). The "waiting for the GPU" notice goes to stderr even with `--json`.
-- `video timecode` stamping runs FFmpeg as a piped pair outside the job object.
 - Retarget: GLB-014 WARNING `NODE_SKINNED_MESH_NON_ROOT` on Blender exports (common, engines load it).
 
 ## Dead ends (do not retry)
