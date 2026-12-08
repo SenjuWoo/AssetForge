@@ -2,10 +2,10 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.18.0 (release in progress; last published 0.17.0)
-- **Last known-good:** tag `v0.17.0` (`f09ca4e`)
-- **Active task:** 0.18.0 owner audit, PLAN.md row R1 (release path)
-- **NEXT ACTION:** finish R1 in PLAN.md: full gate on the final tree, verifier, QUALITY.md, push, CI on the exact SHA, alerts, tag, release asset bytes + attestation, zip install + doctor
+- **Version:** 0.18.0 (released 2026-12-08)
+- **Last known-good:** tag `v0.18.0` (`8201b55`); rollback `v0.17.0`
+- **Active task:** none
+- **NEXT ACTION:** pick from PLAN.md "Next candidates" (M6 retarget onto Rigify/VRM/mocap first)
 
 ## Map
 
@@ -28,8 +28,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Install.ps1 -WithImages -Wit
 
 Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
-## Known good (0.18.0 tree, 2026-12-08)
+## Known good (0.18.0, 2026-12-08)
 
+- Release: full suite 648 OK / 2 skipped @ `3bf9ac8` (0 ResourceWarnings), `verify` failures []; CI 15/15 (incl. CodeQL) on `8201b55`; alerts 0/0/0; release run 48168936543 green; `AssetForge-0.18.0.zip` sha256 `313729f8…6993` (3,428,798 B) byte-identical to the local rebuild from `v0.18.0`, `sha256sum -c` 3/3, attestation verify exit 0; downloaded zip `Install.ps1 -WithImages`, `--version` 0.18.0, 40 recipes incl. motion-retarget, doctor exit 0 (zip-layout WARNINGs only).
 - Live: Kimodo walk (120 frames, 30 fps, SOMA-77) retargeted onto an A-pose rig: `RETARGET-001` PASS, 22/22 bones, hips travel 5.83 m, alignment drift 0.004 mm, limbs repaired; `engine-check` Godot 4.7.2 PASS with clip `Walk`; strip inspected (correct walk).
 - Live: `motion-generate` under a PYTHONPATH that shadows Pillow: exit 0, stderr empty.
 - Scratch-zip install with `-WithImages -WithNodeTools`: Pillow 13.0.0 and numpy 2.5.5 owned by `.venv`; doctor and verify exit 0; `-Uninstall` removed `.venv`, `.tools` contents it installed, kept the audio home.
@@ -64,4 +65,4 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 
 ## Handoff
 
-0.18.0 audit: 30 ranked rows in PLAN.md; every fix row is implemented with evidence; R1 (release) is the open row.
+0.18.0 released. One unexplained test flake: `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
