@@ -51,6 +51,11 @@ the clip, so longer clips decoded some frames as their neighbour; the third bloc
 18,000 frames (10 minutes at 30 fps) even with a code value of compression noise, and `timecode` refuses a longer
 clip. Keep the strip out of what you show (crop it, or window your sampling above it).
 
+Versions 0.10-0.17 stamped four blocks in quarters (no finer block). `timecode-read` still reads those clips and
+reports `layout: 4`; a shader written for quarters must move to fifths and add the finer block, or keep reading
+clips stamped by the older version. Restamp a four-block clip whose last frames read wrong: in its final ~1.4% the
+coarse block is within three codes of white, and the reader takes it for the five-block layout.
+
 ## Recipes for common jobs
 
 ```

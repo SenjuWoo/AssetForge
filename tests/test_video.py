@@ -39,6 +39,30 @@ class TimecodeMaths(unittest.TestCase):
                 worst = max(worst, min(err, n - err))  # phase wraps: frame 0 may read as n
             self.assertLess(worst, 0.5, f"noise {noise}: worst error {worst:.3f} frame")
 
+    @staticmethod
+    def _strip(levels, w=400, h=64):
+        # A grey frame whose bottom TC_ROWS rows hold len(levels) equal blocks, as the stamp draws them.
+        raw = bytearray(w * h)
+        for y in range(h - video.TC_ROWS, h):
+            for x in range(w):
+                raw[y * w + x] = int(round(levels[min(x * len(levels) // w, len(levels) - 1)]))
+        return bytes(raw), w, h
+
+    def test_reader_takes_both_strip_layouts(self):
+        # 0.10-0.17 stamped four blocks in quarters; 0.18.0 stamps five in fifths. Clips stamped before keep reading.
+        n = 3000
+        for i in (0, 1, 777, 1500, 2950):
+            coarse, fine = video._tc_levels(i / n)
+            vals = video.timecode_blocks(*self._strip([video.TC_BLACK, video.TC_WHITE, coarse, fine]))
+            self.assertEqual(len(vals), 4, i)
+            p = video.timecode_decode(*vals)
+            self.assertLess(abs(p * n - i), 0.5, f"four blocks, frame {i}: {p * n:.2f}")
+            finer = video._tc_finer(i / n)
+            vals = video.timecode_blocks(*self._strip([video.TC_BLACK, video.TC_WHITE, coarse, fine, finer]))
+            self.assertEqual(len(vals), 5, i)
+            p = video.timecode_decode(*vals)
+            self.assertLess(abs(p * n - i), 0.5, f"five blocks, frame {i}: {p * n:.2f}")
+
     def test_unknown_frame_rate_is_a_video_error(self):
         from unittest import mock
 
