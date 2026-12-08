@@ -5,6 +5,7 @@ message. Each test reproduces a defect found in the audit (PLAN.md 0.18.0)."""
 import contextlib
 import io
 import json
+import math
 import os
 import socket
 import sys
@@ -267,6 +268,143 @@ class GimpSlowReply(unittest.TestCase):
             server.close()
         self.assertIn("did not finish", str(caught.exception))
         self.assertIn("GIMP_MCP_TIMEOUT", str(caught.exception))
+
+
+try:
+    import numpy  # noqa: F401
+    from PIL import Image, ImageDraw
+    IMAGES = True
+except ImportError:  # pragma: no cover - the images extra is optional
+    IMAGES = False
+
+from assetforge import lattice  # noqa: E402
+
+
+def _stripes(width=400, height=520):
+    picture = Image.new("RGB", (width, height), (240, 240, 240))
+    draw = ImageDraw.Draw(picture)
+    for x in range(150, 251, 10):
+        draw.line([(x, 20), (x, height - 20)], fill=(10, 10, 10), width=3)
+    return picture
+
+
+def _count_runs(picture, row):
+    import numpy as np
+
+    line = np.asarray(picture.convert("L"))[row] < 128
+    return int((line[1:] & ~line[:-1]).sum())
+
+
+@unittest.skipUnless(IMAGES, "Pillow and numpy are not installed")
+class CageInverse(unittest.TestCase):
+    """A3: the fixed-point inverse diverged above amount ~50 (65 stripes for 23)."""
+
+    def test_large_amounts_keep_every_stripe_and_converge(self):
+        picture = _stripes()
+        for amount in (50, 120, 150):
+            stats = {}
+            out = lattice.warp_image(picture, lattice.bands_2d("thicc", amount, 0, 1.0), None, 1.0, stats)
+            with self.subTest(amount=amount):
+                self.assertEqual(_count_runs(out, int(0.6 * 520)), 11)
+                self.assertLessEqual(stats["inverse_residual_px"], lattice.INVERSE_TOLERANCE + 1e-6)
+
+    def test_scalar_inverse_round_trips(self):
+        cage = lattice._Cage(400, 520, lattice.bands_2d("thicc", 120, 0, 1.0), 200.0, 1.0)
+        for x, y in ((200.0, 312.0), (130.0, 300.0), (260.0, 420.0)):
+            sx, sy = cage.inverse(x, y)
+            fx, fy = cage.forward(sx, sy)
+            self.assertLess(math.hypot(fx - x, fy - y), 0.06)
+
+    def test_clamped_end_holds_the_edge_value(self):
+        # An undisplaced cage is the identity; just past the left edge it must
+        # hold the edge value, not wrap to the far end of the first cell.
+        flat = [{"cy": 0.5, "sigma_y": 0.1, "x": 0.0, "y": 0.0}]
+        cage = lattice._Cage(1000, 1000, flat, 500.0, 1.0)
+        self.assertAlmostEqual(cage.forward(-0.001, 500.0)[0], 0.0, places=3)
+        self.assertAlmostEqual(cage.forward(999.0, 500.0)[0], 999.0, places=3)
+
+    def test_mesh_fallback_reports_its_residual(self):
+        stats = {}
+        lattice._warp_mesh(_stripes(200, 260), lattice.bands_2d("hips", 60, 0, 1.0), None, 1.0, stats)
+        self.assertLessEqual(stats["inverse_residual_px"], lattice.INVERSE_TOLERANCE + 1e-6)
+
+
+@unittest.skipUnless(IMAGES, "Pillow and numpy are not installed")
+class Lattice2dEvidence(unittest.TestCase):
+    """A5: alpha decides a cut-out's extent; the change must go the asked way."""
+
+    def test_cutout_extent_reads_alpha(self):
+        sprite = Image.new("RGBA", (200, 100), (255, 255, 255, 0))
+        ImageDraw.Draw(sprite).rectangle([60, 10, 130, 90], fill=(255, 255, 255, 255))
+        self.assertEqual(lattice._extent(sprite, 20, 80), 71)
+
+    def test_verdict_needs_the_right_direction_and_convergence(self):
+        widen = {"band_cy_fraction": 0.6, "x_percent": 30.0, "width_before": 100, "width_after": 120}
+        shrink = dict(widen, width_after=90)
+        self.assertEqual(lattice.lattice_2d_verdict({"bands": [widen], "inverse_residual_px": 0.05})[0], "PASS")
+        self.assertEqual(lattice.lattice_2d_verdict({"bands": [shrink], "inverse_residual_px": 0.05})[0], "WARNING")
+        status, detail = lattice.lattice_2d_verdict({"bands": [widen], "inverse_residual_px": 3.0})
+        self.assertEqual(status, "WARNING")
+        self.assertIn("lower amount", detail)
+
+
+class BoneSides(unittest.TestCase):
+    """A4: Breast_L/Breast_R and Daz lPectoral/rPectoral once shared one side."""
+
+    def test_sides_across_rig_conventions(self):
+        table = {
+            "DEF-breast.L": "L", "DEF-breast.R": "R", "Breast_L": "L", "Breast_R": "R", "breast_l": "L",
+            "lPectoral": "L", "rPectoral": "R", "J_Sec_L_Bust1": "L", "J_Sec_R_Bust2": "R",
+            "LeftBreast": "L", "RightBreast": "R", "hair.L.001": "L", "J_Bip_C_Chest": "C", "Root": "C",
+            "lowerarm": "C", "spine": "C", "Breast": "C", "r_breast": "R",
+        }
+        for name, side in table.items():
+            self.assertEqual(lattice.bone_side(name), side, name)
+
+    def test_vrm_bust_is_a_chest_driver_ahead_of_the_torso(self):
+        patterns = lattice.JIGGLE_DRIVER_PATTERNS["chest"]
+        self.assertLess(patterns.index("bust"), patterns.index("chest"))
+
+
+@unittest.skipUnless(IMAGES, "Pillow and numpy are not installed")
+class EditMasks(unittest.TestCase):
+    """A6: mask controls behind image-edit."""
+
+    def test_centre_moves_a_multi_band_region_without_collapsing_it(self):
+        def rows(mask):
+            import numpy as np
+
+            filled = np.nonzero(np.asarray(mask).max(axis=1) > 128)[0]
+            return int(filled.min()), int(filled.max())
+
+        plain = rows(lattice.region_mask(400, 800, "thicc", feather=0))
+        moved = rows(lattice.region_mask(400, 800, "thicc", center=(0.5, 0.55), feather=0))
+        self.assertAlmostEqual(moved[1] - moved[0], plain[1] - plain[0], delta=4)
+
+    def test_inward_feather_is_zero_outside_the_shape(self):
+        hard = lattice.region_mask(300, 400, "hips", feather=0)
+        soft = lattice.inward_feather(hard, 12)
+        import numpy as np
+
+        h, s = np.asarray(hard), np.asarray(soft)
+        self.assertEqual(int(s[h == 0].max()), 0)
+        self.assertGreaterEqual(int(s.max()), 250)
+
+    def test_protect_wins_over_the_mask(self):
+        mask = Image.new("L", (10, 10), 255)
+        keep = Image.new("L", (20, 20), 0)
+        ImageDraw.Draw(keep).rectangle([0, 0, 9, 9], fill=255)
+        effective = lattice.effective_mask(mask, keep)
+        self.assertEqual(effective.getpixel((1, 1)), 0)
+        self.assertEqual(effective.getpixel((8, 8)), 255)
+
+    def test_mask_parameters_are_range_checked(self):
+        for bad in ({"mask_region": "custom"}, {"mask_falloff": "10"}, {"mask_feather": "9999"},
+                    {"mask_edge": "out"}, {"mask_center": "1.5,0.5"}):
+            with self.subTest(bad=bad), self.assertRaises(lattice.LatticeError):
+                lattice.validate_mask_params(bad)
+        clean = lattice.validate_mask_params({"mask_region": "custom", "mask_center": "0.5,0.4", "mask_feather": 0})
+        self.assertEqual((clean["feather"], clean["edge"]), (0.0, "inside"))
 
 
 if __name__ == "__main__":
