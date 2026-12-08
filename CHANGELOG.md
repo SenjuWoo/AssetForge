@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.18.0 — 2026-12-08
+
+Owner audit release: motion from words now lands on your own rig (`motion-retarget`), the 2D lattice inverse is exact at any strength, masked prompt edits are measured on the final picture, and foreign Python environments can no longer break the tools AssetForge starts.
+
+### Added
+
+- Recipe `motion-retarget` (new step `blender.retarget`): a BVH clip (from `motion-generate`, mocap or any BVH) onto a rigged `.blend`/GLB/glTF/VRM/FBX character, exported as an animated GLB with the clip named (`name=`), plus a `.blend` copy and the bone map used (`*-bonemap.json`, pass it back as `map=`). blender-skills' retarget writes the keys; AssetForge adds what real clips need first: rest alignment (`align_rest`, default on: the clip's rest is posed to match the character's rest and every frame is keyed back from the recorded armature-space pose, drift measured — Kimodo's SOMA rest lays every chain along +X, T-pose clips on A-pose rigs differ by the arm angle, clips can face another way) and structural limb repair (SOMA names the thigh `LeftLeg`, Mixamo names the shin `LeftLeg`; a limb whose segments are not ancestors of the hand/foot in order is remapped by skeleton structure). Four follow-camera frames and a strip; `RETARGET-001` (bones driven, frames, fps, hips travel, alignment drift, limb repairs; FAIL without skin/animation/mapped bone, WARNING on unmapped key parts) and `RETARGET-VISUAL` `NOT_TESTED` until inspected.
+- `image-edit`: `protect` mask input (always kept), `mask_falloff`, `mask_center`, `mask_feather`, `mask_edge` (`inside` keeps the feather inside the band), `mask_paste` (default on: pixels outside the mask are pasted back byte-exact). `EDIT-OUTSIDE` and `EDIT-PROTECT` are measured on the final picture, with the model's raw drift in the detail; the raw output is kept as `work/<name>-raw.png`.
+- `probe` routes: BVH clips (joints, frames, fps, SOMA detection) to `motion-retarget`; video files to `video info`/`frames`/`loop`; skinned GLBs and `.blend` scenes to `motion-retarget`, `mesh-jiggle`, `mesh-lattice`; every picture to `image-edit`.
+- `verify` smokes for `image-cutout`, `image-finish` and `image-lattice`.
+- `capabilities` lists every shipped recipe family (image-edit, image-finish, image-lattice, mesh-lattice, mesh-jiggle, gimp-text/cutout, gimp-mcp server, motion-generate, motion-retarget) and marks rig deformation previews implemented.
+
+### Fixed
+
+- Child interpreters start clean: `util.child_env` removes variables (None), `isolate_python` drops PYTHONPATH/PYTHONHOME/VIRTUAL_ENV and friends. Kimodo runs `-I`, isolated, in its output folder; headless GIMP, gimp-mcp, ComfyUI and SwarmUI get a clean environment. A poisoned PYTHONPATH no longer breaks them (proven with a real Kimodo generation under a PYTHONPATH that shadows Pillow).
+- Kimodo sees the Hugging Face token and weights the detector counted (`HF_TOKEN_PATH`, `HF_HUB_CACHE` when the motion hub holds no models); an incomplete text-encoder drop-in is no longer passed on. A failed `motion-setup` re-run removes the old ready marker first.
+- `image-lattice`: the cage inverse is a damped Newton solve to 0.05 px (it was 3.3 px off at amount 50 and over 1,000 px at 150); clamped-end parameter fix; warp time on 1000×1300 went from 3.5–3.8 s to 2.1–3.0 s. `LATTICE-2D` reads alpha for cut-out sprites, passes only when every band moved the way the region asked, and reports the inverse residual.
+- `mesh-jiggle`: one side detector for dedupe and per-side splitting (Daz `lPectoral`/`rPectoral` and `Breast_L`/`Breast_R` no longer lose a side), VRM `J_Sec_*_Bust*` recognised, chest chains limited to breast bones (a torso fallback no longer paints jiggle onto the neck and arms), and only deform vertex groups make room for the secondary (masks keep their values).
+- Blender previews: EEVEE is found under `BLENDER_EEVEE` or `BLENDER_EEVEE_NEXT` (4.2–4.5); `mesh-lattice` and `mesh-jiggle` render on a temporary World, so the saved copy keeps the user's World untouched; a stroke-only (Grease Pencil) `.blend` gets a cage instead of "no mesh targets".
+- GIMP, ComfyUI and SwarmUI join the kill-on-close job before they run (`proc.popen_in_job`); a slow GIMP reply is reported as a timeout naming `GIMP_MCP_TIMEOUT`, not "open GIMP".
+- cmd.exe shim quotes `=`, `,` and `;` (`--port=8080` reached a `.bat` as two arguments).
+- A set but dead `COMFYUI_URL` is an error naming the variable instead of a silent fall-back to local ports; the comfy interpreter lookup is cached per root (it started PowerShell on every image job).
+- Owner-folder search: each root gets its own budget (later roots were never searched), nested roots are walked once, and one shallowest-first walk serves every provider lookup in a sweep.
+- `audio-setup --json` / `motion-setup --json` put progress into the JSON document; stderr stays empty on success.
+- `blenderskills.revision` ignores `GIT_DIR`/`GIT_WORK_TREE` from a hook. GLB repair writes with the Windows retry; GLB-011 knows the ratified 2026 extensions.
+- `Install.ps1 -WithImages` installs Pillow and numpy into `.venv` itself (the venv borrowed system copies); `-Uninstall` removes only what this installer put in `.tools`.
+- Video: `--boomerang` no longer plays frame 0 twice per loop (2N-2 frames); an fps of `0/0` is a clear error instead of a crash; `--crf` must be 1..51. Image conversion handles CMYK/YCbCr/LAB/HSV and resizes palette pictures with real resampling. Audio batch line names that differ only by case are duplicates (NTFS). FFmpeg calls in `assetforge audio`/`video` go through the job-object runner; one ffprobe lookup. `AUDIO-005` works without ffprobe (FFmpeg's duration) and is `NOT_TESTED` with neither. `TEX-NORMAL` fails maps that are not unit outward vectors (flat, greyscale, inverted).
+
+### Changed
+
+- **Timecode strip layout:** `video timecode` now stamps five blocks in fifths (black, white, coarse p, frac(16p), frac(256p)) so clips up to 18,000 frames decode exactly (the four-block strip misread frames past about 3,440); longer clips are refused. `video timecode-read` reads both layouts. A shader written for the four-block strip must switch to fifths — see `docs/VIDEO.md`.
+- `motion-generate` points at `motion-retarget` instead of manual Blender retargeting.
+- `video timecode-read` reports the strip `layout` (4 or 5) and still reads clips stamped by 0.10-0.17; the stamp's FFmpeg pair runs in kill-on-close jobs.
+
 ## 0.17.0 — 2026-12-07
 
 Masked prompt edits: `image-edit` can now confine the edit to a lattice band so the face stays pixel-identical while hips/thighs get repainted harder.
