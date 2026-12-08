@@ -7,7 +7,7 @@ every release or any change that touches what is scored here.
 Version: 0.18.0
 Commit: f789c9d
 Date: 2026-12-08
-Assessor: Claude Code owner session (0.18.0 audit), from this release's command runs and inspected outputs, not from reading the code
+Assessor: owner session (0.18.0 audit), from this release's command runs and inspected outputs, not from reading the code
 Verdict: usable-with-gaps
 Bar: glTF-Transform CLI and the Khronos validator for mesh checks; blender-skills retarget and Godot 4 import for motion; gh/uv for CLI contract, errors and reproducible verified releases
 
