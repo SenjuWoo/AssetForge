@@ -4,21 +4,21 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.17.0
-Commit: 935b836c01a3963760bd659b734b2ced80b68192
-Date: 2026-12-07
-Assessor: tinsel-alpha (Hermes code profile), from this release's command runs (2026-12-07 masked edits + hair jiggle verification), not from reading the code
+Version: 0.18.0
+Commit: f789c9d
+Date: 2026-12-08
+Assessor: Claude Code owner session (0.18.0 audit), from this release's command runs and inspected outputs, not from reading the code
 Verdict: usable-with-gaps
-Bar: glTF-Transform CLI and the Khronos validator for mesh checks; gh/uv for CLI contract, errors and reproducible verified releases
+Bar: glTF-Transform CLI and the Khronos validator for mesh checks; blender-skills retarget and Godot 4 import for motion; gh/uv for CLI contract, errors and reproducible verified releases
 
 | Dimension | Score | Evidence |
 |---|---|---|
-| Works as asked (every requested feature, end to end) | 4 | cmd:.venv python -m unittest discover -s tests @ 935b836 exit=0 (591 OK, 2 skipped); run: masked `image-edit` through temporary SwarmUI (`mask_region=thicc` @ creativity 0.5: face diff 0.0, hips diff 15.2; @0.75 wider-hips prompt diff 40.8 with face still 0.0); run: Juniper hair jiggle end to end (29→42 secondaries across fixes incl. Braid and per-lock HairLongB stages, pigtail tip lag 0.015–0.111 m by stiffness/sway, clips owner-checked). Lattice/chest evidence carried from 0.14.0/0.15.0. |
-| Output quality (look, feel, sound, craft against the bar) | 3 | seen: the owner inspected the masked-edit comparisons and hair-jiggle clips (front/side/back) across several tuning rounds — braid pattern union, per-lock spring stages, mesh-gated strand painting after face wobble, softer hair spring — and approved the result ("now it moves from side to side"). Other generated results still carry *-VISUAL NOT_TESTED checks; no art review beyond those previews. |
-| Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: full suite green incl. the 0.11.0 audit regressions (hostile GLB, .cmd quoting, timeouts, atomic writes); lattice/jiggle parameters range-checked before any job (amount=999 / stiffness=9999 exit 2 in tests); per-object modifier failures isolated and reported; source files never modified (hash-checked in tests); real-rig headless traps (out-of-view-layer armatures, non-UTF-8 bone names, Rigify DEF constraints) handled and regression-tested where automatable. |
-| Code and data health (structure, no dead or copied leftovers) | 4 | cmd:assetforge verify --json @ 935b836 exit=0 (failures []); table-sync tests keep recipes/handlers/schema/providers aligned for comfykit.edit, blender.jiggle and the blender-vrm-addon detector; the measured-and-rejected Pillow mesh sampler is kept only as a documented fallback, with the reason in DECISIONS.md and docs/LATTICE.md. |
-| Install, docs and packaging (a stranger can use it) | 4 | run: local `scripts/build_release.py HEAD --out release` clean (AssetForge-0.17.0.zip built from 935b836 and rebuilt from the tagged tip); docs updated (README, AGENTS, RECIPES, CAPABILITIES, DECISIONS, PROVIDERS, LATTICE/IMAGE-FINISHING guides). Hosted CI on the exact tagged commit, published-zip install and attestation verification follow the push/tag and are recorded in STATE.md. |
-| Evidence (what was really run or seen, not assumed) | 4 | run: full suite and verify @ 935b836 (above); real SwarmUI masked/unmasked edit runs and Juniper hair bakes with measured diffs/lags, owner-approved clips; Blender 5.3 APIs proved live in 0.14.0/0.15.0. NOT_TESTED: true instruction-edit models (Qwen-Image-Edit/FLUX Kontext not installed in the stack; `model=` seam untested against real weights), engine import (Godot/Roblox), Grease Pencil stroke *art* following the cage (modifier presence proven, no painted-stroke fixture), skirt jiggle on a real rig (Juniper has no skirt; synthetic chain test only), VRM addon import itself (detector proven with a fake addon; real addon not installed here), Lab MCP socket 9876 in GUI mode (server not started; DCC-MCP used instead). |
+| Works as asked (every requested feature, end to end) | 4 | cmd:python -m unittest discover -s tests @ fc2e396 exit=0 (647 OK, 2 skipped; f789c9d changes one test file); run: `motion-retarget` of a real Kimodo walk (120 frames, SOMA-77) onto an A-pose rig: RETARGET-001 PASS, 22/22 bones driven, hips travel 5.83 m, alignment drift 0.004 mm, both limbs repaired; cmd:assetforge engine-check on that GLB exit=0 (Godot 4.7.2 imports and loads it, clip `Walk`); run: `motion-generate` under a PYTHONPATH that shadows Pillow exit=0, stderr empty (failed before A1). |
+| Output quality (look, feel, sound, craft against the bar) | 3 | seen: the retarget strip (four follow-cam frames) shows a correct alternating walk with arms down on the A-pose rig and no limb flips; seen: lattice/jiggle previews render on a temporary World. No owner review of a retargeted clip yet: RETARGET-VISUAL stays NOT_TESTED; other generated results still carry *-VISUAL NOT_TESTED checks. |
+| Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: test_audit_0180 reproduces each audit defect (poisoned child env, cmd.exe `=`/`,` quoting, dead COMFYUI_URL, stale motion-setup marker, GIT_DIR leak, owner-walk budget, GLB repair retry) and passes; retarget rejects a bad target suffix, a non-BVH clip, bad frames and bvh_scale before Blender starts (test_retarget); timecode reader takes both strip layouts (test_video); 2D lattice inverse within 0.05 px at amount 150 (was >1,000 px). |
+| Code and data health (structure, no dead or copied leftovers) | 4 | cmd:assetforge verify --json @ fc2e396 exit=0 (failures []); table-sync tests keep recipes/handlers/schema/providers aligned for `blender.retarget`; FFmpeg calls in audio/video go through the job-object runner (the timecode pipe pair in kill-on-close jobs); full-suite ResourceWarnings down to 0 TemporaryDirectory leaks, last 3 sockets fixed in f789c9d. |
+| Install, docs and packaging (a stranger can use it) | 4 | run: scratch-zip `Install.ps1 -WithImages -WithNodeTools` @ 97ae6be exit=0 (Pillow 13.0.0 and numpy 2.5.5 owned by .venv, doctor and verify exit 0, `-Uninstall` left no .venv/.tools); docs updated (README 40 recipes, AGENTS, RECIPES motion-retarget + image-edit mask table, CAPABILITIES, VIDEO layout note). Hosted CI on the tagged commit, published-zip install and attestation are recorded in STATE.md after the release. |
+| Evidence (what was really run or seen, not assumed) | 4 | run: full suite and verify (above), live Kimodo env run, live retarget + Godot import, scratch-zip install. NOT_TESTED: retarget onto VRM/FBX/Rigify targets (Mixamo-named and plain A-pose rigs only), mocap BVH from other sources (Kimodo and synthetic SOMA-named clips only), timecode stamping of a clip longer than 3,440 frames end to end (maths tested to 9,000 frames, FFmpeg run on short clips), live GPU image/audio/3D generation this release, Roblox/Unity import. |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small
 gaps, 5 matches the bar. A 4 or 5 needs evidence from running, seeing or
@@ -26,15 +26,13 @@ comparing the result, not from reading the code. The verdict can be no better
 than the lowest score allows.
 
 ## Weakest points
-- Lattice bands are standing-figure height fractions: seated/bent poses and close crops need `custom`, and the cage will fold before it warns at extreme amounts — the before/after renders are the guard.
-- Image edits at creativity ≥~0.3 drift identity unless masked (face restyled on the test art at 0.35 unmasked); masking confines repainting geographically — inside the feather, suit/details can still be restyled by the model. True instruction-edit models would narrow this but are not in the stack yet.
-- Grease Pencil support is proven at the modifier level only; no painted-stroke art has been through `mesh-lattice` yet.
-- Skirt jiggle insertion is proven on synthetic rigs only; no real skirt rig has been baked yet (hair is real-rig verified).
-- Lattice-bigger bodies can still intersect rigid armor at rest (owner-noted on the thicc/chest Juniper); jiggle painting no longer adds relative shear between layers, but rest-pose clearance is the artist's `amount=` call.
-- Generated pictures, audio and 3D (outside lattice) are not judged by the tool: a user must open each result, and `comfy-3d` has no live end-to-end proof.
+- Retarget is proven on two rig families; a Rigify or VRM target with extra twist bones may map differently (the bone map is written so a person can correct it and pass it back with `map=`).
+- Retarget preserves the clip's world motion scaled by hip height; foot sliding and ground contact are not corrected (no IK pass).
+- Generated pictures, audio, motion and 3D are not judged by the tool: a person must open each result, and `comfy-3d` has no live end-to-end proof.
+- Image edits drift inside the mask at high creativity; paste-back only guarantees the outside.
 
 ## Not checked
-- Live image/audio/3D generation, Roblox/Godot editor import, rendered rig deformation after export, POSIX process-group kill: no idle GPU or target engine in this session; CI covers Linux only through the suite.
+- Live image/audio/3D generation this release (mocked tests + earlier live proofs), Roblox/Unity import, POSIX process-group kill (CI covers Linux only through the suite).
 
 ## Next to raise the score
-- Run a painted Grease Pencil character through `mesh-lattice` and add it as a fixture; build the re-import + pose-a-bone export gate into `validate` for rigged meshes; run `comfy-3d` live on an idle GPU.
+- Retarget a Rigify and a VRM character and an external mocap BVH; add foot-lock IK as an option; run `comfy-3d` live on an idle GPU.
