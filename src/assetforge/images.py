@@ -151,6 +151,25 @@ def inspect_image(path: Path) -> dict:
     }
 
 
+# Modes every `convert_image` writer takes (or converts itself) and LANCZOS can resample. Anything else
+# (CMYK, YCbCr, LAB, HSV, PA, La, RGBa, RGBX) failed at save: "cannot write mode CMYK as PNG".
+_WRITABLE_MODES = ("1", "L", "LA", "I", "P", "RGB", "RGBA")
+
+
+def _convertible(image, resize: bool):
+    """`image` in a mode the writers accept. A palette or 1-bit picture that is about to be resized becomes
+    RGB(A)/L first: Pillow resamples those modes with NEAREST whatever filter is asked for, so a 4-colour checker
+    shrank to one colour. A palette picture that is only re-encoded keeps its palette."""
+    mode = image.mode
+    if mode in ("P", "PA") and (resize or mode == "PA"):
+        return image.convert("RGBA" if mode == "PA" or "transparency" in image.info else "RGB")
+    if mode == "1" and resize:
+        return image.convert("L")
+    if mode not in _WRITABLE_MODES:
+        return image.convert("RGBA" if mode.endswith(("A", "a")) else "RGB")  # "LAB" has no alpha
+    return image
+
+
 def convert_image(
     source: Path,
     target: Path,
@@ -172,6 +191,7 @@ def convert_image(
         raise ImageError("quality must be between 1 and 100")
     image = open_image(source)
     warnings = []
+    image = _convertible(image, resize=bool(width or height))
     if width or height:
         from PIL import Image
 

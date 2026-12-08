@@ -10,14 +10,15 @@ Scope: this is *asset* video — loops, retimes, timecode and frames whose outpu
 | Command | Does |
 |---|---|
 | `video info SRC [--count-frames]` | Size, fps, duration, codec, pixel format, audio, `media_foundation_safe`; exact frame count with `--count-frames` |
-| `video edit SRC OUT [--start S] [--end S] [--crop W:H:X:Y] [--scale WxH] [--fps N] [--speed X] [--reverse] [--boomerang] [--mute] [--crf N]` | Cut, crop, scale (`-2` keeps the aspect), speed, reverse, forward-then-back boomerang (loops seamlessly), frame rate. Speed, reverse and boomerang drop audio |
+| `video edit SRC OUT [--start S] [--end S] [--crop W:H:X:Y] [--scale WxH] [--fps N] [--speed X] [--reverse] [--boomerang] [--mute] [--crf N]` | Cut, crop, scale (`-2` keeps the aspect), speed, reverse, forward-then-back boomerang (2N-2 frames: neither end plays twice, so it loops seamlessly), frame rate. Speed, reverse and boomerang drop audio. `--crf` is 1-51 |
 | `video loop SRC OUT [--fade S] [--start S] [--end S]` | Seamless loop: the tail crossfades into the head. Length = (end - start) - fade |
 | `video retime SRC OUT --duration S [--fps N] [--no-smooth] [--not-looped]` | Exactly `duration` seconds as an exact frame count, motion-interpolated by default |
 | `video timecode SRC OUT` | Stamps a timecode strip into the bottom 24 rows |
 | `video timecode-read SRC [--frame N]` | Decodes the strip of one frame |
 | `video frames SRC OUTDIR [--count N] [--crop ...] [--scale WxH] [--gray]` | N evenly spaced frames as `frame_000.png`... for a texture atlas |
 
-Exit codes: 0 ok, 3 input missing, 4 FFmpeg missing, 6 FFmpeg failed (its message is printed).
+Exit codes: 0 ok, 2 bad option value, 3 input missing, 4 FFmpeg missing, 6 FFmpeg failed or the input cannot be
+used (its message is printed).
 
 ## Loops that stay seamless
 
@@ -34,17 +35,21 @@ Without that, FFmpeg's `minterpolate` drops the last interval: stretching a 7.6 
 A video plays on its own clock in many hosts (a shader, a game engine texture, a browser `<video>` drawn to a
 canvas), so you cannot assume it started when your code did. `timecode` stamps each frame with its own position:
 
-| Block (equal quarters of the width, bottom 24 rows) | Gray value |
+| Block (equal fifths of the width, bottom 24 rows) | Gray value |
 |---|---|
 | 1 black reference | 20 |
 | 2 white reference | 235 |
 | 3 coarse phase `p` (`frame / frames`) | `20 + 215 p` |
 | 4 fine phase `frac(16 p)` | `20 + 215 frac(16 p)` |
+| 5 finer phase `frac(256 p)` | `20 + 215 frac(256 p)` |
 
-Read it by sampling the middle of each block, normalising blocks 3 and 4 by the two references (this cancels
-limited/full range differences), then `p = frac((floor(16 c - f + 0.5) + f) / 16)`. In a shader that is a handful
-of texture reads; `timecode-read` does the same from a file. On a real 300-frame stamp every frame read back
-within 0.02 frame. Keep the strip out of what you show (crop it, or window your sampling above it).
+Read it by sampling the middle of each block and normalising blocks 3-5 by the two references (this cancels
+limited/full range differences) to `c`, `f`, `g`. Then refine the fine phase with the finer one,
+`f' = (floor(16 f - g + 0.5) + g) / 16`, and `p = frac((floor(16 c - f' + 0.5) + f') / 16)`. In a shader that is a
+handful of texture reads; `timecode-read` does the same from a file. Two code blocks alone resolve only 1/3440 of
+the clip, so longer clips decoded some frames as their neighbour; the third block keeps every frame exact up to
+18,000 frames (10 minutes at 30 fps) even with a code value of compression noise, and `timecode` refuses a longer
+clip. Keep the strip out of what you show (crop it, or window your sampling above it).
 
 ## Recipes for common jobs
 

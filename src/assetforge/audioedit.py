@@ -9,11 +9,13 @@ finishing writes), .opus (Opus), .wav (16-bit PCM), .flac, .mp3, .m4a (AAC).
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import sys
+import tempfile
 from array import array
 from pathlib import Path
+
+from . import audio as _audio
+from .util import run as _util_run
 
 ANALYSIS_RATE = 48000
 # Samples per slice when scanning a clip: big enough that the C-level max()/min() dominate, small enough that a
@@ -44,24 +46,25 @@ class AudioEditError(RuntimeError):
 
 
 def ffprobe_for(ffmpeg: str) -> str:
-    sibling = Path(ffmpeg).with_name("ffprobe.exe" if ffmpeg.lower().endswith(".exe") else "ffprobe")
-    found = str(sibling) if sibling.is_file() else shutil.which("ffprobe")
+    """The ffprobe beside `ffmpeg` (or on PATH), or an AudioEditError. The lookup itself is audio.ffprobe_for."""
+    found = _audio.ffprobe_for(ffmpeg)
     if not found:
         raise AudioEditError("ffprobe not found next to ffmpeg or on PATH")
     return found
 
 
-def _run(cmd: list[str], timeout: float = 1800, binary: bool = False):
-    try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise AudioEditError(f"{Path(cmd[0]).name} did not finish within {timeout:g} s") from None
-    except OSError as exc:
-        raise AudioEditError(f"cannot run {cmd[0]}: {exc}") from None
-    if proc.returncode != 0:
-        tail = proc.stderr.decode("utf-8", "replace").strip()[-400:] or f"exit code {proc.returncode}, no message"
+def _run(cmd: list[str], timeout: float = 1800) -> str:
+    """stdout of a finished command, or an AudioEditError. Goes through util.run: the child and everything it
+    starts sit in a kill-on-close job (Windows) or their own process group, so a timeout leaves nothing behind."""
+    result = _util_run(cmd, timeout=timeout)
+    if result.get("timed_out"):
+        raise AudioEditError(f"{Path(cmd[0]).name} did not finish within {timeout:g} s")
+    if result.get("returncode") is None:
+        raise AudioEditError(f"cannot run {cmd[0]}: {result.get('error') or 'the program did not start'}")
+    if result["returncode"] != 0:
+        tail = (result.get("stderr") or "").strip()[-400:] or f"exit code {result['returncode']}, no message"
         raise AudioEditError(f"{Path(cmd[0]).name} failed: {tail}")
-    return proc.stdout if binary else proc.stdout.decode("utf-8", "replace")
+    return result.get("stdout") or ""
 
 
 def _codec(out: Path) -> list[str]:
@@ -94,8 +97,12 @@ def _duration(ffmpeg: str, src: Path) -> float:
 def _samples(ffmpeg: str, src: Path):
     """The clip as mono 16-bit samples at ANALYSIS_RATE: a sequence of ints backed by FFmpeg's output buffer (two
     bytes a sample), not a Python list (a 10-minute clip was 29 M int objects, over 1 GB)."""
-    raw = _run([ffmpeg, "-v", "error", "-i", str(src), "-ac", "1", "-ar", str(ANALYSIS_RATE), "-f", "s16le", "-"],
-               binary=True)
+    # Samples go to a temp file, not stdout: util.run hands back text, and PCM is bytes.
+    with tempfile.TemporaryDirectory(prefix="assetforge-pcm-") as tmp:
+        pcm = Path(tmp) / "mono.s16le"
+        _run([ffmpeg, "-v", "error", "-y", "-i", str(src), "-ac", "1", "-ar", str(ANALYSIS_RATE), "-f", "s16le",
+              str(pcm)])
+        raw = pcm.read_bytes() if pcm.is_file() else b""
     even = len(raw) - len(raw) % 2
     if sys.byteorder == "little":
         return memoryview(raw)[:even].cast("h")  # s16le is already the native layout: no copy

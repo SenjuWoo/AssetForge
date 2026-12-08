@@ -194,8 +194,25 @@ class PbrSetTests(unittest.TestCase):
                 texture.make_pbr_set(self.source, self.dir / "bad", **bad)
 
     def test_a_leaning_normal_map_is_flagged(self):
-        harsh = Image.new("RGB", (8, 8), (20, 128, 90))
-        self.assertEqual(texture.normal_check(harsh)["status"], "WARNING")
+        # A valid unit vector (0.6, 0, 0.8) everywhere: points out of the surface but leans hard.
+        leaning = Image.new("RGB", (8, 8), (204, 128, 230))
+        self.assertEqual(texture.normal_check(leaning)["status"], "WARNING")
+
+    def test_a_broken_normal_map_fails(self):
+        # The old check (lowest blue >= 128) could never fail. Each of these is not a tangent-space normal map.
+        harsh = Image.new("RGB", (8, 8), (20, 128, 90))                       # dips below the surface
+        flat_grey = Image.new("RGB", (8, 8), (128, 128, 128))                 # zero-length vectors
+        gradient = Image.linear_gradient("L").resize((64, 64))
+        greyscale = Image.merge("RGB", (gradient, gradient, gradient))       # a height map saved as the normal
+        valid = texture.normal_from_height(gradient, strength=4.0)
+        inverted = Image.eval(valid, lambda v: 255 - v)                      # every vector points inward
+        for name, image in (("harsh", harsh), ("flat grey", flat_grey), ("greyscale", greyscale),
+                            ("inverted", inverted)):
+            self.assertEqual(texture.normal_check(image)["status"], "FAIL", name)
+        self.assertEqual(texture.normal_check(valid)["status"], "PASS")
+        self.assertEqual(texture.normal_check(Image.new("RGB", (8, 8), (128, 128, 255)))["status"], "PASS")
+        steep = texture.normal_from_height(gradient.point(lambda v: 255 if v > 128 else 0), strength=20.0)
+        self.assertNotEqual(texture.normal_check(steep)["status"], "FAIL")
 
 
 if __name__ == "__main__":

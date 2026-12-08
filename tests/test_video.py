@@ -25,6 +25,39 @@ class TimecodeMaths(unittest.TestCase):
         p = video.timecode_decode(s(video.TC_BLACK), s(video.TC_WHITE), s(coarse), s(fine))
         self.assertAlmostEqual(p, 0.3, delta=0.001)
 
+    def test_long_clip_decodes_exactly_with_the_finer_block(self):
+        # Two blocks resolve p to 1/3440: at 3,600 frames 160 decoded >0.5 frame off. Three blocks are exact
+        # at 9,000 frames, clean and with +-1 code value of noise on every code block.
+        n = 9000
+        for noise in (0, 1, -1):
+            worst = 0.0
+            for i in range(n):
+                coarse, fine = video._tc_levels(i / n)
+                finer = video._tc_finer(i / n)
+                p = video.timecode_decode(video.TC_BLACK, video.TC_WHITE, coarse + noise, fine - noise, finer + noise)
+                err = abs(p * n - i)
+                worst = max(worst, min(err, n - err))  # phase wraps: frame 0 may read as n
+            self.assertLess(worst, 0.5, f"noise {noise}: worst error {worst:.3f} frame")
+
+    def test_unknown_frame_rate_is_a_video_error(self):
+        from unittest import mock
+
+        probe = json.dumps({"streams": [{"codec_type": "video", "width": 64, "height": 64, "r_frame_rate": "0/0"}],
+                            "format": {"duration": "1.0"}})
+        with mock.patch.object(video, "ffprobe_for", return_value="ffprobe"), \
+                mock.patch.object(video, "_run", return_value=probe):
+            with self.assertRaisesRegex(video.VideoError, "unknown frame rate"):
+                video.info("ffmpeg", Path("still.mp4"))
+
+    def test_crf_outside_1_to_51_is_a_usage_error(self):
+        from helpers import run_cli
+
+        with tempfile.TemporaryDirectory() as d:
+            for crf in ("0", "52"):
+                result = run_cli(["video", "edit", "missing.mp4", "out.mp4", "--crf", crf, "--json"], Path(d))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("between 1 and 51", json.loads(result.stdout)["error"]["message"])
+
     def test_parser_has_every_op(self):
         p = build_parser()
         for op in ("info", "edit", "loop", "retime", "timecode", "timecode-read", "frames"):
@@ -54,3 +87,25 @@ class RealRun(unittest.TestCase):
             self.assertEqual(fr["count"], 6)
             ed = video.edit(ff, src, d / "ed.mp4", start=0.5, end=2.5, scale="80x-2", boomerang=True)
             self.assertEqual((ed["width"], ed["height"]), (80, 120))
+
+    def test_boomerang_plays_neither_end_twice(self):
+        # 10 frames -> 0..9 then 8..1: 18 frames. The old graph ended on a second frame 0 (19 frames), so the loop
+        # stalled on frame 0 at every wrap.
+        ff = shutil.which("ffmpeg")
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            src = d / "ten.mp4"
+            subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=10:duration=1",
+                            "-pix_fmt", "yuv420p", str(src)], check=True)
+            self.assertEqual(video.info(ff, src, count_frames=True)["frames"], 10)
+            ed = video.edit(ff, src, d / "boom.mp4", boomerang=True)
+            self.assertEqual(ed["frames"], 18)
+
+            def gray(index: int) -> bytes:
+                return subprocess.run([ff, "-v", "error", "-i", str(d / "boom.mp4"), "-vf", f"select=eq(n\\,{index})",
+                                       "-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo",
+                                       "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+
+            first, second, last = gray(0), gray(1), gray(17)
+            diff = lambda a, b: sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+            self.assertGreater(diff(first, last), 0.5 * diff(first, second), "last frame repeats frame 0")

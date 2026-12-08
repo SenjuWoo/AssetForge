@@ -525,8 +525,11 @@ def _video_usage(args) -> str | None:
         value = getattr(args, name, None)
         if value is not None and name in ("duration", "fps", "speed") and value <= 0:
             return f"--{name} must be greater than 0 (got {value:g})"
-        if value is not None and name in ("fade", "crf") and value < 0:
+        if value is not None and name == "fade" and value < 0:
             return f"--{name} cannot be negative (got {value:g})"
+        # libx264 takes 0..51, but 0 is lossless, which the High profile every encode asks for refuses.
+        if value is not None and name == "crf" and not 1 <= value <= 51:
+            return f"--crf must be between 1 and 51 (got {value:g})"
     crop = getattr(args, "crop", None)
     if crop and not _re.fullmatch(r"\d+:\d+:\d+:\d+", crop):
         return f"--crop expects W:H:X:Y in pixels, e.g. --crop 640:360:0:0 (got {crop!r})"

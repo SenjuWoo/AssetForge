@@ -33,6 +33,49 @@ class ImageTests(unittest.TestCase):
             result = images.thumbnail(target, thumb, size=32)
             self.assertLessEqual(max(result["width"], result["height"]), 32)
 
+    def test_convert_cmyk_to_png(self):
+        # PNG has no CMYK mode: this raised "cannot write mode CMYK as PNG".
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "print.tif"
+            Image.new("CMYK", (16, 16), (0, 255, 255, 0)).save(source)
+            for width in (0, 8):
+                result = images.convert_image(source, Path(tmp) / f"web{width}.png", width=width)
+                self.assertEqual(result["mode"], "RGB")
+                with Image.open(Path(tmp) / f"web{width}.png") as out:
+                    self.assertEqual(out.getpixel((2, 2)), (255, 0, 0))
+
+    def test_resizing_a_palette_picture_resamples_it(self):
+        # Pillow resamples "P" with NEAREST whatever filter is asked: a 1-pixel 4-colour checker shrank to one of
+        # its colours. Resampled as RGB it averages to the mix of all four.
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            colours = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)]
+            rgb = Image.new("RGB", (64, 64))
+            rgb.putdata([colours[(x % 2) + 2 * (y % 2)] for y in range(64) for x in range(64)])
+            source = Path(tmp) / "checker.png"
+            rgb.quantize(colors=4).save(source)
+            with Image.open(source) as check:
+                self.assertEqual(check.mode, "P")
+            result = images.convert_image(source, Path(tmp) / "small.png", width=16)
+            self.assertEqual(result["mode"], "RGB")
+            with Image.open(Path(tmp) / "small.png") as out:
+                pixel = out.getpixel((8, 8))
+            self.assertNotIn(pixel, colours)
+            for channel, mean in zip(pixel, (127.5, 127.5, 127.5)):
+                self.assertAlmostEqual(channel, mean, delta=30)
+            # A palette picture with a transparent index keeps its transparency.
+            clear = Image.new("P", (32, 32), 0)
+            clear.putpalette([0, 0, 0, 255, 0, 0] + [0] * 762)
+            clear.paste(1, (0, 0, 16, 32))
+            clear.info["transparency"] = 0
+            clear.save(Path(tmp) / "clear.png", transparency=0)
+            result = images.convert_image(Path(tmp) / "clear.png", Path(tmp) / "clear-small.png", width=8)
+            self.assertEqual(result["mode"], "RGBA")
+            self.assertTrue(result["has_alpha"])
+
     def test_pack_orm_and_atlas(self):
         from PIL import Image
 
