@@ -735,6 +735,7 @@ class _StubComfy:
 
     def __exit__(self, *exc):
         self.server.shutdown()
+        self.server.server_close()
 
 
 @unittest.skipUnless(FFMPEG, "ffmpeg is not available")
