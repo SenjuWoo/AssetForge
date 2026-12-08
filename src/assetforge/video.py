@@ -17,6 +17,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from . import audio as _audio
+from .proc import popen_in_job
 from .util import run as _util_run
 
 ENCODE = ["-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
@@ -256,20 +257,26 @@ def timecode_stamp(ffmpeg: str, src: Path, out: Path, crf: int = 17) -> dict:
     size, row = w * h * 3, w * 3
     n = 0
     # stderr goes to temp files: an undrained stderr pipe can block either process just like stdout.
+    # Each FFmpeg runs in a kill-on-close job, so a killed AssetForge cannot leave either one running.
+    jobs = []
     with tempfile.TemporaryFile() as dec_err, tempfile.TemporaryFile() as enc_err:
         try:
-            dec = subprocess.Popen([ffmpeg, "-v", "error", "-i", str(src), "-vf", EVEN, "-f", "rawvideo",
+            dec, job = popen_in_job([ffmpeg, "-v", "error", "-i", str(src), "-vf", EVEN, "-f", "rawvideo",
                                     "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE, stderr=dec_err)
+            jobs.append(job)
         except OSError as exc:
             raise VideoError(f"cannot run {ffmpeg}: {exc}") from None
         try:
-            enc = subprocess.Popen([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+            enc, job = popen_in_job([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
                                     "-r", meta["fps_exact"], "-i", "-", "-g", "30"] + _encode_args(crf, True) + [str(out)],
                                    stdin=subprocess.PIPE, stderr=enc_err)
+            jobs.append(job)
         except OSError as exc:
             dec.kill()
             dec.wait()
             dec.stdout.close()
+            for job in jobs:
+                job.close()
             raise VideoError(f"cannot run {ffmpeg}: {exc}") from None
         finished = broken = False
         try:
@@ -304,6 +311,8 @@ def timecode_stamp(ffmpeg: str, src: Path, out: Path, crf: int = 17) -> dict:
                 pass
             enc_rc = _wait(enc, 3600)
             dec_rc = _wait(dec, 60)
+            for job in jobs:
+                job.close()
         if enc_rc != 0:
             raise VideoError("encode failed: " + _tail(enc_err, enc_rc))
         if broken:
