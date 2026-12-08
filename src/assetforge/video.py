@@ -10,11 +10,14 @@ width and height, so every encode ends by cropping at most one column and one ro
 from __future__ import annotations
 
 import json
-import shutil
+import math
 import subprocess
 import tempfile
 from fractions import Fraction
 from pathlib import Path
+
+from . import audio as _audio
+from .util import run as _util_run
 
 ENCODE = ["-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
 # libx264 refuses to open yuv420p at an odd size. A crop anchored at 0:0 drops the last column/row and resamples
@@ -22,6 +25,11 @@ ENCODE = ["-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-movf
 EVEN = "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0"
 TC_ROWS = 24          # timecode strip height in pixels (even, for 4:2:0 chroma)
 TC_BLACK, TC_WHITE = 20, 235
+TC_BLOCKS = 5         # black ref, white ref, coarse p, fine frac(16 p), finer frac(256 p): equal fifths of the width
+# Three 216-level code blocks resolve p to 1/(256 * 215). Pure maths stays exact (< 0.5 frame) to about 55,000
+# frames; with +-1 code value of codec noise to about 18,300. The limit keeps that margin, so a stamped clip never
+# decodes to a wrong frame; a longer clip is refused instead of stamped.
+TC_MAX_FRAMES = 18000
 
 
 class VideoError(RuntimeError):
@@ -29,24 +37,25 @@ class VideoError(RuntimeError):
 
 
 def ffprobe_for(ffmpeg: str) -> str:
-    sibling = Path(ffmpeg).with_name("ffprobe.exe" if ffmpeg.lower().endswith(".exe") else "ffprobe")
-    found = str(sibling) if sibling.is_file() else shutil.which("ffprobe")
+    """The ffprobe beside `ffmpeg` (or on PATH), or a VideoError. The lookup itself is audio.ffprobe_for."""
+    found = _audio.ffprobe_for(ffmpeg)
     if not found:
         raise VideoError("ffprobe not found next to ffmpeg or on PATH")
     return found
 
 
 def _run(cmd: list[str], timeout: float = 3600) -> str:
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise VideoError(f"{Path(cmd[0]).name} did not finish within {timeout:g} s") from None
-    except OSError as exc:
-        raise VideoError(f"cannot run {cmd[0]}: {exc}") from None
-    if proc.returncode != 0:
-        tail = (proc.stderr or "").strip()[-400:] or f"exit code {proc.returncode}, no message"
+    """stdout of a finished command, or a VideoError. Goes through util.run: the child and everything it starts sit
+    in a kill-on-close job (Windows) or their own process group, so a timeout or Ctrl+C leaves nothing behind."""
+    result = _util_run(cmd, timeout=timeout)
+    if result.get("timed_out"):
+        raise VideoError(f"{Path(cmd[0]).name} did not finish within {timeout:g} s")
+    if result.get("returncode") is None:
+        raise VideoError(f"cannot run {cmd[0]}: {result.get('error') or 'the program did not start'}")
+    if result["returncode"] != 0:
+        tail = (result.get("stderr") or "").strip()[-400:] or f"exit code {result['returncode']}, no message"
         raise VideoError(f"{Path(cmd[0]).name} failed: {tail}")
-    return proc.stdout
+    return result.get("stdout") or ""
 
 
 def _duration(meta: dict) -> float:
@@ -75,7 +84,13 @@ def info(ffmpeg: str, src: Path, count_frames: bool = False) -> dict:
     v = next((s for s in streams if s.get("codec_type") == "video"), None)
     if not v:
         raise VideoError(f"no video stream in {src}")
-    fps = Fraction(v.get("r_frame_rate") or "0/1")
+    rate = v.get("r_frame_rate") or "0/1"
+    try:
+        fps = Fraction(rate)
+    except (ValueError, ZeroDivisionError):
+        # ffprobe prints "0/0" when it cannot name the stream's frame rate (a still, some raw streams).
+        raise VideoError(f"{src}: unknown frame rate (ffprobe reports {rate!r}); re-encode it at a fixed rate "
+                         "first, e.g. ffmpeg -i in -r 30 out.mp4") from None
     frames = v.get("nb_read_frames") if count_frames else v.get("nb_frames")
     return {
         "path": str(src), "width": int(v["width"]), "height": int(v["height"]),
@@ -125,9 +140,12 @@ def edit(ffmpeg: str, src: Path, out: Path, start: float | None = None, end: flo
     cmd += ["-i", str(src)]
     chain = ",".join(vf) or "null"
     if boomerang:
-        # the reversed half skips its first frame (the forward half's last), so the turn does not stall
-        cmd += ["-filter_complex", f"[0:v]{chain},split[f][b];[b]reverse,trim=start_frame=1,setpts=PTS-STARTPTS[r];"
-                                   f"[f][r]concat=n=2:v=1:a=0[v]", "-map", "[v]"]
+        # Forward 0..N-1, then back N-2..1: 2N-2 frames. The reversed half drops both ends: the forward half's
+        # last frame (so the turn does not stall) and frame 0 (the next pass's forward half plays it), so the wrap
+        # from the last frame to the first is one step like every other.
+        cmd += ["-filter_complex", f"[0:v]{chain},split[f][b];"
+                                   f"[b]trim=start_frame=1,setpts=PTS-STARTPTS,reverse,trim=start_frame=1,"
+                                   f"setpts=PTS-STARTPTS[r];[f][r]concat=n=2:v=1:a=0[v]", "-map", "[v]"]
     elif reverse:
         cmd += ["-vf", chain + ",reverse"]
     elif vf:
@@ -178,8 +196,19 @@ def retime(ffmpeg: str, src: Path, out: Path, duration: float, fps: float = 30.0
     return r
 
 
+def _tc_level(x: float) -> int:
+    return round(TC_BLACK + (TC_WHITE - TC_BLACK) * x)
+
+
 def _tc_levels(p: float) -> tuple[int, int]:
-    return round(TC_BLACK + (TC_WHITE - TC_BLACK) * p), round(TC_BLACK + (TC_WHITE - TC_BLACK) * ((p * 16.0) % 1.0))
+    """Coarse p and fine frac(16 p): the first two code blocks."""
+    return _tc_level(p), _tc_level((p * 16.0) % 1.0)
+
+
+def _tc_finer(p: float) -> int:
+    """The third code block, frac(256 p). Two blocks alone resolve p to 1/3440, so past about 3,440 frames some
+    frames decoded as their neighbour; this one makes long clips exact."""
+    return _tc_level((p * 256.0) % 1.0)
 
 
 def _kill(proc: subprocess.Popen) -> None:
@@ -209,17 +238,20 @@ def _tail(handle, code: int | None) -> str:
 
 
 def timecode_stamp(ffmpeg: str, src: Path, out: Path, crf: int = 17) -> dict:
-    """Paint a timecode strip over the bottom TC_ROWS rows of every frame. Four equal flat blocks: black ref (20),
-    white ref (235), coarse phase p, fine phase frac(16 p), where p = frame / frames. A shader or script reads the
-    strip, normalises by the two refs (so the decoder's colour range does not matter) and gets the exact frame
-    the player is showing: see `timecode_decode`."""
+    """Paint a timecode strip over the bottom TC_ROWS rows of every frame. Five equal flat blocks: black ref (20),
+    white ref (235), coarse phase p, fine phase frac(16 p), finer phase frac(256 p), where p = frame / frames. A
+    shader or script reads the strip, normalises by the two refs (so the decoder's colour range does not matter)
+    and gets the exact frame the player is showing: see `timecode_decode`."""
     meta = info(ffmpeg, src, count_frames=True)
     # The decoder crops to an even size (see EVEN), so the strip is painted on the frame that is encoded.
     w, h, n_total = meta["width"] - meta["width"] % 2, meta["height"] - meta["height"] % 2, meta["frames"]
-    if not n_total or h < TC_ROWS * 4 or w < 16:
+    if not n_total or h < TC_ROWS * 4 or w < 4 * TC_BLOCKS:
         raise VideoError("video too small or frame count unknown")
-    q = w // 4
-    blocks = [(0, q), (q, 2 * q), (2 * q, 3 * q), (3 * q, w)]
+    if n_total > TC_MAX_FRAMES:
+        raise VideoError(f"{n_total} frames is above the {TC_MAX_FRAMES}-frame timecode limit (beyond it a frame "
+                         "can decode as its neighbour); cut the clip into parts first")
+    q = w // TC_BLOCKS
+    blocks = [(k * q, (k + 1) * q) for k in range(TC_BLOCKS - 1)] + [((TC_BLOCKS - 1) * q, w)]
     out.parent.mkdir(parents=True, exist_ok=True)
     size, row = w * h * 3, w * 3
     n = 0
@@ -248,7 +280,7 @@ def timecode_stamp(ffmpeg: str, src: Path, out: Path, crf: int = 17) -> dict:
                     break
                 f = bytearray(buf)
                 coarse, fine = _tc_levels(n / n_total)
-                for (x0, x1), v in zip(blocks, (TC_BLACK, TC_WHITE, coarse, fine)):
+                for (x0, x1), v in zip(blocks, (TC_BLACK, TC_WHITE, coarse, fine, _tc_finer(n / n_total))):
                     fill = bytes([v]) * ((x1 - x0) * 3)
                     for y in range(h - TC_ROWS, h):
                         f[y * row + x0 * 3:y * row + x1 * 3] = fill
@@ -279,15 +311,21 @@ def timecode_stamp(ffmpeg: str, src: Path, out: Path, crf: int = 17) -> dict:
         if dec_rc != 0:
             raise VideoError(f"decode of {src} failed: " + _tail(dec_err, dec_rc))
     return _finish(ffmpeg, out, {"op": "timecode", "stamped_frames": n, "strip_rows": TC_ROWS,
-                                 "blocks": ["black ref", "white ref", "coarse p", "fine frac(16p)"]})
+                                 "blocks": ["black ref", "white ref", "coarse p", "fine frac(16p)",
+                                            "finer frac(256p)"]})
 
 
-def timecode_decode(black: float, white: float, coarse: float, fine: float) -> float:
-    """Phase 0..1 from the four block values (any common scale). Same maths as the shader side."""
+def timecode_decode(black: float, white: float, coarse: float, fine: float, finer: float | None = None) -> float:
+    """Phase 0..1 from the block values (any common scale). Same maths as the shader side. Each finer block refines
+    the one above it: the coarser value picks which of 16 steps the finer one sits in, so the finer block's noise
+    never reaches the coarse digits. Without `finer` this is the two-block decode (exact to about 3,440 frames)."""
     span = max(white - black, 1e-6)
     c = min(max((coarse - black) / span, 0.0), 1.0)
     f = min(max((fine - black) / span, 0.0), 1.0)
-    import math
+    if finer is not None:
+        g = min(max((finer - black) / span, 0.0), 1.0)
+        # f may land one step outside 0..1 here (f near 1, g near 0); the coarse step below absorbs that shift.
+        f = (math.floor(f * 16.0 - g + 0.5) + g) / 16.0
     return ((math.floor(c * 16.0 - f + 0.5) + f) / 16.0) % 1.0
 
 
@@ -295,24 +333,19 @@ def timecode_read(ffmpeg: str, src: Path, frame: int) -> dict:
     """Decode the strip of one frame of a stamped video."""
     meta = info(ffmpeg, src, count_frames=True)
     w, h = meta["width"], meta["height"]
-    cmd = [ffmpeg, "-v", "error", "-i", str(src), "-vf", f"select=eq(n\\,{int(frame)})",
-           "-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
-    try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=600)
-    except subprocess.TimeoutExpired:
-        raise VideoError(f"reading frame {frame} of {src} did not finish within 600 s") from None
-    except OSError as exc:
-        raise VideoError(f"cannot run {ffmpeg}: {exc}") from None
-    if proc.returncode != 0:
-        tail = proc.stderr.decode("utf-8", "replace").strip()[-400:] or f"exit code {proc.returncode}, no message"
-        raise VideoError(f"ffmpeg failed: {tail}")
-    raw = proc.stdout
+    # The frame goes to a temp file, not stdout: util.run hands back text, and raw pixels are bytes.
+    with tempfile.TemporaryDirectory(prefix="assetforge-tc-") as tmp:
+        raw_path = Path(tmp) / "frame.gray"
+        _run([ffmpeg, "-v", "error", "-y", "-i", str(src), "-vf", f"select=eq(n\\,{int(frame)})",
+              "-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", str(raw_path)],
+             timeout=600)
+        raw = raw_path.read_bytes() if raw_path.is_file() else b""
     if len(raw) < w * h:
         raise VideoError(f"frame {frame} not found")
-    q = w // 4
+    q = w // TC_BLOCKS
     y0, y1 = h - TC_ROWS + 6, h - 6
     vals = []
-    for k in range(4):
+    for k in range(TC_BLOCKS):
         xs = range(k * q + q // 4, k * q + 3 * q // 4)
         tot = sum(raw[y * w + x] for y in range(y0, y1) for x in xs)
         vals.append(tot / ((y1 - y0) * len(xs)))

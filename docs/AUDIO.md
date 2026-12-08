@@ -118,7 +118,7 @@ Exit codes: 0 ok, 3 input missing, 4 FFmpeg missing, 6 FFmpeg failed or the requ
 | AUDIO-002 | It is not silent |
 | AUDIO-003 | True peak is under the ceiling; FAIL above -0.1 dBTP (clipping) |
 | AUDIO-004 | Integrated loudness is within 1.5 LU of the target; NOT_TESTED for clips too short to measure |
-| AUDIO-005 | Edge silence: WARNING above 0.25 s before or 0.6 s after |
+| AUDIO-005 | Edge silence: WARNING above 0.25 s before or 0.6 s after; NOT_TESTED when the clip length is unknown (no ffprobe and no duration from FFmpeg) |
 | AUDIO-006 | Sample rate and channels are as requested |
 | AUDIO-ASR | Whisper's transcript against the line: PASS from 85% word match, WARNING from 60%, otherwise FAIL. NOT_TESTED for a line with no words. A phrase heard over and over is named as a take with no speech. When every line of a voice batch fails, the job fails |
 | AUDIO-CLAP | CLAP similarity between prompt and sound: PASS from 0.30, WARNING from 0.20, otherwise FAIL. In calibration on 2026-11-13, six MOSS takes scored 0.29 to 0.49 against their own prompts and at most 0.26 (mostly under 0.18) against unrelated ones |

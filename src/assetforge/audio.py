@@ -658,9 +658,11 @@ def load_lines(path: Path | None, text: str = "", name: str = "") -> list[dict]:
     seen = set()
     for item in items:
         item["name"] = _item_name(item["name"])
-        if item["name"] in seen:
+        # Names become file names, and NTFS/APFS treat "Hit" and "hit" as one file: compare without case.
+        key = item["name"].casefold()
+        if key in seen:
             raise AudioError(f"duplicate line name {item['name']!r}")
-        seen.add(item["name"])
+        seen.add(key)
         if len(item["text"]) > 600:
             raise AudioError(f"line {item['name']!r} is longer than 600 characters; split it")
     return items
@@ -668,6 +670,8 @@ def load_lines(path: Path | None, text: str = "", name: str = "") -> list[dict]:
 
 # --------------------------------------------------------------------- ffmpeg
 def ffprobe_for(ffmpeg: str) -> str | None:
+    """The ffprobe beside `ffmpeg`, else the one on PATH, else None. The one lookup in AssetForge: audioedit and
+    video wrap it in their own error when they cannot work without it."""
     sibling = Path(ffmpeg).with_name("ffprobe.exe" if ffmpeg.lower().endswith(".exe") else "ffprobe")
     if sibling.is_file():
         return str(sibling)
@@ -733,6 +737,11 @@ def measure(ffmpeg: str, path: Path, silence_db: float = -50.0) -> dict:
     starts = [float(x) for x in re.findall(r"silence_start:\s*(-?[\d.]+)", err)]
     ends = [float(x) for x in re.findall(r"silence_end:\s*(-?[\d.]+)", err)]
     result["silence"] = list(zip(starts, ends + [None] * (len(starts) - len(ends))))
+    # The input header FFmpeg prints anyway ("Duration: 00:00:02.50"): the clip length without ffprobe, so the
+    # edge-silence check still knows where the clip ends. "Duration: N/A" (a raw stream) leaves it None.
+    length = re.search(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)", err)
+    result["container_seconds"] = (round(int(length.group(1)) * 3600 + int(length.group(2)) * 60
+                                         + float(length.group(3)), 3) if length else None)
     return result
 
 
@@ -879,7 +888,9 @@ def checks(ffmpeg: str, path: Path, loudness=None, true_peak: float = -1.0, samp
     out.append({"artifact": name, "id": "AUDIO-001", "status": "PASS",
                 "detail": f"{info.get('codec')} {info.get('sample_rate')} Hz {info.get('channels')} ch {info.get('seconds')} s" if ffprobe else "decodes (ffprobe not found)"})
     level = measure(ffmpeg, path)
-    seconds = info.get("seconds") or 0.0
+    # Without ffprobe the length comes from FFmpeg's own decode header; with neither, trailing silence cannot be
+    # measured and AUDIO-005 says so instead of passing on a clamped 0 s.
+    seconds = info.get("seconds") or level.get("container_seconds") or 0.0
     if level.get("max_db") is None or level["max_db"] <= -40:
         out.append({"artifact": name, "id": "AUDIO-002", "status": "FAIL", "detail": f"silent: max {level.get('max_db')} dB"})
     else:
@@ -904,9 +915,13 @@ def checks(ffmpeg: str, path: Path, loudness=None, true_peak: float = -1.0, samp
         status = "PASS" if abs(delta) <= 1.5 else "WARNING"
         why = "" if status == "PASS" else ("; quieter because the true-peak ceiling limited the gain" if delta < 0 else "")
         out.append({"artifact": name, "id": "AUDIO-004", "status": status, "detail": f"{lufs} LUFS (target {float(loudness):g}){why}"})
-    lead, trail = edge_silence(level["silence"], seconds)
-    out.append({"artifact": name, "id": "AUDIO-005", "status": "WARNING" if lead > 0.25 or trail > 0.6 else "PASS",
-                "detail": f"{lead} s silence before, {trail} s after"})
+    if seconds > 0:
+        lead, trail = edge_silence(level["silence"], seconds)
+        out.append({"artifact": name, "id": "AUDIO-005", "status": "WARNING" if lead > 0.25 or trail > 0.6 else "PASS",
+                    "detail": f"{lead} s silence before, {trail} s after"})
+    else:
+        out.append({"artifact": name, "id": "AUDIO-005", "status": "NOT_TESTED",
+                    "detail": "clip length unknown (no ffprobe, and FFmpeg reported no duration): edge silence not measured"})
     wrong = []
     if sample_rate and info.get("sample_rate") and info["sample_rate"] != sample_rate:
         wrong.append(f"{info['sample_rate']} Hz (wanted {sample_rate})")

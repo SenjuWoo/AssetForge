@@ -46,7 +46,7 @@ Set `convention=directx` for Unreal, Skyrim or Fallout: their normal maps have g
 | Check | Meaning |
 | --- | --- |
 | `TEX-SEAM` | How much the wrap-around edge differs from one pixel to the next, against the busiest ordinary lines of the same picture. `PASS` up to 1.3, `WARNING` up to 2.0, `FAIL` above. |
-| `TEX-NORMAL` | The normal map points out of the surface and does not lean. |
+| `TEX-NORMAL` | The normal map holds unit vectors pointing out of the surface (FAIL for a flat grey, greyscale or inverted map) and does not lean (WARNING). |
 | `TEX-DERIVED` | Always `NOT_TESTED`. Height is the picture's brightness; normal, roughness and occlusion follow from it. That is an estimate. A dark stain reads as a hollow. |
 | `TEX-VISUAL`, `GEN-VISUAL` | Always `NOT_TESTED`. Nobody looked. Open the `-tiled.png` preview: a model that drew perspective or a light direction gives a texture whose repeat shows, whatever the seam measures. |
 

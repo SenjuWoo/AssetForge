@@ -150,6 +150,17 @@ class Lines(unittest.TestCase):
             with self.assertRaisesRegex(audio.AudioError, "600"):
                 audio.load_lines(None, "x" * 601)
 
+    def test_names_that_differ_only_by_case_are_duplicates(self):
+        # Hit.ogg and hit.ogg are one file on NTFS: the second line would overwrite the first.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "case.txt").write_text("Hit: one\nhit: two\n", encoding="utf-8")
+            with self.assertRaisesRegex(audio.AudioError, "duplicate line name 'hit'"):
+                audio.load_lines(tmp / "case.txt")
+            (tmp / "map.json").write_text(json.dumps({"Door": "open", "DOOR": "shut"}), encoding="utf-8")
+            with self.assertRaisesRegex(audio.AudioError, "duplicate"):
+                audio.load_lines(tmp / "map.json")
+
 
 class WorkerHelpers(unittest.TestCase):
     """The worker's scoring is plain Python; it imports no model at module level."""
@@ -379,6 +390,18 @@ class Finishing(unittest.TestCase):
             self.assertNotEqual(by_id["AUDIO-003"]["status"], "FAIL")
             self.assertLess(info["seconds"], 1.3)  # 0.8 s of edge silence trimmed
             self.assertIn(applied["mode"], ("loudness", "loudness (peak-limited)"))
+
+    def test_trailing_silence_still_warns_without_ffprobe(self):
+        # Without ffprobe the clip length used to be None, trailing silence clamped to 0 s and AUDIO-005 passed.
+        with tempfile.TemporaryDirectory() as tmp:
+            from unittest import mock
+
+            source = write_tone(Path(tmp) / "tail.wav", seconds=1.0, lead=0.0, tail=1.5)
+            with mock.patch.object(audio, "ffprobe_for", return_value=None):
+                checks, _ = audio.checks(FFMPEG, source)
+            by_id = {c["id"]: c for c in checks}
+            self.assertEqual(by_id["AUDIO-005"]["status"], "WARNING", by_id["AUDIO-005"]["detail"])
+            self.assertIn("1.5 s after", by_id["AUDIO-005"]["detail"])
 
     def test_peak_mode_reaches_the_ceiling(self):
         with tempfile.TemporaryDirectory() as tmp:

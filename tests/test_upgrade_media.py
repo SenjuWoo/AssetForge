@@ -134,6 +134,30 @@ class ProcessFailures(unittest.TestCase):
         with self.assertRaisesRegex(audioedit.AudioEditError, "did not finish"):
             audioedit._run(slow, timeout=0.5)
 
+    def test_media_commands_go_through_util_run_and_one_ffprobe_lookup(self):
+        # util.run owns the job object and kill-tree; a private subprocess.run left a timed-out child's tree alive.
+        calls = []
+
+        def fake(cmd, timeout=120, **_):
+            calls.append((cmd, timeout))
+            return {"cmd": cmd, "returncode": 1, "stdout": "", "stderr": "boom", "timed_out": False}
+
+        with mock.patch.object(video, "_util_run", side_effect=fake), \
+                mock.patch.object(audioedit, "_util_run", side_effect=fake):
+            with self.assertRaisesRegex(video.VideoError, "failed: boom"):
+                video._run(["ffmpeg", "-version"], timeout=7)
+            with self.assertRaisesRegex(audioedit.AudioEditError, "failed: boom"):
+                audioedit._run(["ffmpeg", "-version"], timeout=9)
+        self.assertEqual([t for _, t in calls], [7, 9])
+        with mock.patch.object(audio, "ffprobe_for", return_value=None):
+            with self.assertRaisesRegex(video.VideoError, "ffprobe not found"):
+                video.ffprobe_for("ffmpeg")
+            with self.assertRaisesRegex(audioedit.AudioEditError, "ffprobe not found"):
+                audioedit.ffprobe_for("ffmpeg")
+        with mock.patch.object(audio, "ffprobe_for", return_value="probe-sentinel"):
+            self.assertEqual(video.ffprobe_for("ffmpeg"), "probe-sentinel")
+            self.assertEqual(audioedit.ffprobe_for("ffmpeg"), "probe-sentinel")
+
 
 # --------------------------------------------------------------- audio edits
 class AudioEditCodecs(unittest.TestCase):

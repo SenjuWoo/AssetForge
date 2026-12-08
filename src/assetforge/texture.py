@@ -404,16 +404,38 @@ def make_pbr_set(source: Path, out_dir: Path, name: str = "", strength: float = 
             "normal_check": normal_check(maps["normal"])}
 
 
+# A pixel of a tangent-space normal map decodes to a unit vector with z >= 0. These bounds leave room for 8-bit
+# rounding and light compression, and still catch a flat grey (length 0), a greyscale picture (r = g = b gives
+# length sqrt(3)*|v-128|/127.5, unit only for a narrow band of v) or an inverted map (z < 0).
+NORMAL_LENGTH = (0.85, 1.15)
+NORMAL_MIN_BLUE = 127          # z = 0 encodes as 128; one code value of slack
+NORMAL_BAD_SHARE = 0.02        # share of broken pixels that fails the map
+
+
 def normal_check(image) -> dict:
-    """A tangent-space normal map points out of the surface: blue well above
-    the middle, and the average close to straight up."""
+    """A tangent-space normal map holds unit vectors that point out of the surface (FAIL when more than
+    NORMAL_BAD_SHARE of its pixels do not), and its average is close to straight up (WARNING when it leans).
+    The old test, lowest blue >= 128, could never fail: every normalised vector with z >= 0 meets it."""
     from PIL import ImageStat
 
-    stat = ImageStat.Stat(image.convert("RGB"))
+    rgb = image.convert("RGB")
+    stat = ImageStat.Stat(rgb)
     red, green, blue = stat.mean
-    low_blue = image.convert("RGB").split()[2].getextrema()[0]
+    low_blue = rgb.split()[2].getextrema()[0]
+    lo, hi = NORMAL_LENGTH[0] ** 2, NORMAL_LENGTH[1] ** 2
+
+    def broken(a):
+        x, y, z = ((a["float"](a[c]) - 128.0) / 127.5 for c in ("r", "g", "b"))
+        length2 = x * x + y * y + z * z
+        return a["convert"]((length2 < lo) + (length2 > hi) + (a["float"](a["b"]) < float(NORMAL_MIN_BLUE)), "L")
+
+    r, g, b = rgb.split()
+    histogram = _math().lambda_eval(broken, r=r, g=g, b=b).histogram()
+    share = 1.0 - histogram[0] / max(rgb.width * rgb.height, 1)
+    detail = f"mean RGB {red:.0f},{green:.0f},{blue:.0f}; lowest blue {low_blue}; {share:.1%} pixels not unit/outward"
+    if share > NORMAL_BAD_SHARE:
+        return {"status": "FAIL", "detail": detail + "; not a tangent-space normal map (flat, greyscale or inverted)"}
     tilt = max(abs(red - 127.5), abs(green - 127.5))
-    ok = low_blue >= 128 and tilt <= 40
-    return {"status": "PASS" if ok else "WARNING",
-            "detail": f"mean RGB {red:.0f},{green:.0f},{blue:.0f}; lowest blue {low_blue}"
-                      + ("" if ok else "; the map leans or dips below the surface, lower the strength")}
+    if tilt > 40:
+        return {"status": "WARNING", "detail": detail + "; the map leans, lower the strength"}
+    return {"status": "PASS", "detail": detail}
