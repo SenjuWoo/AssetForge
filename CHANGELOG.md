@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.1 — 2026-12-09
+
+Housekeeping release: the agent runbook, README and the shipped skill descriptions were re-checked end to end and needed no wording changes. There are no functional changes; the full test suite, self-checks and release build were re-run for this version.
+
 ## 0.18.0 — 2026-12-08
 
 Owner audit release: motion from words now lands on your own rig (`motion-retarget`), the 2D lattice inverse is exact at any strength, masked prompt edits are measured on the final picture, and foreign Python environments can no longer break the tools AssetForge starts.
