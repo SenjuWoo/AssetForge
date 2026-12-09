@@ -2,7 +2,7 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.18.0 (released 2026-12-08)
+- **Version:** 0.18.1
 - **Last known-good:** tag `v0.18.0` (`8201b55`); rollback `v0.17.0`
 - **Active task:** none
 - **NEXT ACTION:** pick from PLAN.md "Next candidates" (M6 retarget onto Rigify/VRM/mocap first)
