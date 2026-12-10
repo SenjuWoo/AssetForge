@@ -2,10 +2,10 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.19.0 (in release)
-- **Last known-good:** tag `v0.18.0` (`8201b55`); rollback `v0.17.0`
-- **Active task:** 0.19.0 release (PLAN.md R1): code, docs and lessons done; gate, verifier, push, CI, tag, install remain
-- **NEXT ACTION:** finish R1 in PLAN.md, then pick from "Next candidates"
+- **Version:** 0.19.0
+- **Last known-good:** tag `v0.19.0` (`31a8a0a`); rollback `v0.18.0`
+- **Active task:** none
+- **NEXT ACTION:** pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, or M6 retarget onto Rigify/VRM)
 
 ## Map
 
@@ -29,12 +29,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Install.ps1 -WithImages -Wit
 
 Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
-## Known good (0.18.0, 2026-12-08)
+## Known good (0.19.0, 2026-12-10)
 
-- Release: full suite 648 OK / 2 skipped @ `3bf9ac8` (0 ResourceWarnings), `verify` failures []; CI 15/15 (incl. CodeQL) on `8201b55`; alerts 0/0/0; release run 48168936543 green; `AssetForge-0.18.0.zip` sha256 `313729f8…6993` (3,428,798 B) byte-identical to the local rebuild from `v0.18.0`, `sha256sum -c` 3/3, attestation verify exit 0; downloaded zip `Install.ps1 -WithImages`, `--version` 0.18.0, 40 recipes incl. motion-retarget, doctor exit 0 (zip-layout WARNINGs only).
-- Live: Kimodo walk (120 frames, 30 fps, SOMA-77) retargeted onto an A-pose rig: `RETARGET-001` PASS, 22/22 bones, hips travel 5.83 m, alignment drift 0.004 mm, limbs repaired; `engine-check` Godot 4.7.2 PASS with clip `Walk`; strip inspected (correct walk).
-- Live: `motion-generate` under a PYTHONPATH that shadows Pillow: exit 0, stderr empty.
-- Scratch-zip install with `-WithImages -WithNodeTools`: Pillow 13.0.0 and numpy 2.5.5 owned by `.venv`; doctor and verify exit 0; `-Uninstall` removed `.venv`, `.tools` contents it installed, kept the audio home.
+- Release: full suite 670 OK / 2 skipped on the release tree (742 s, Blender tests ran, 0 ResourceWarnings), `verify` failures [] stderr empty; verifier pass (one defect, `.gltf` in loose validate, fixed and tested before the gate); CI 16/16 (incl. CodeQL) on `31a8a0a`; alerts 0/0/0; release run 48509501366 green; `AssetForge-0.19.0.zip` sha256 `22192b8e…c176de` (3,484,548 B) byte-identical to the local rebuild from `v0.19.0`, `sha256sum -c` 3/3, attestation verify exit 0; published zip `Install.ps1 -WithImages` exit 0, `--version` 0.19.0, 44 recipes, doctor exit 0 (no-project and VRM add-on WARNINGs only), verify --quick failures []; PATH `assetforge` (source checkout) 0.19.0, doctor exit 0.
+- Live: `sdf-sculpt` open hollow bust, every PRINT-* PASS, official glTF validator 0 errors; sealed twin exit 5 PRINT-VOIDS; `print-qa` on `.blend` (rim read back) and STL; `blender-flatten` Mix-node colours; `blender-clay-sheet` on OptiX; GPU-TENANTS named a running ComfyUI and llama-server; Whisper transcribed a 35 s take in the speech runtime.
 - Earlier live proofs stand (see CHANGELOG): every audio engine, music, image generation via SwarmUI, masked `image-edit`, lattice and jiggle on a real 225 MB character, `engine-check`, mesh-gameready, GIMP headless.
 
 ## Open limits (evidence gaps, not known defects)
@@ -46,6 +44,7 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 - `mesh-gameready` drops animations (job warning). Symlink-escape test skips on Windows without the privilege (runs on Linux CI).
 - POSIX process-group kill and the Linux/macOS launcher untested locally (CI runs the suite on Ubuntu).
 - `sdf-sculpt`: surface detail (strand grooves, skin micro-detail) is beyond a field; quality bar and gaps in `docs/SCULPT.md`. Audio watchdog and VRAM floor proven by unit tests and a forced stall, not a real shared-GPU MOSS stall.
+- Installer venv uses `--system-site-packages`: pip prints a resolver notice when a system package (numba) pins an older numpy; AssetForge does not import it.
 - `Update.ps1` zip path replaces folders in place (not atomic; re-running finishes it). The "waiting for the GPU" notice goes to stderr even with `--json`.
 - Retarget: GLB-014 WARNING `NODE_SKINNED_MESH_NON_ROOT` on Blender exports (common, engines load it).
 
@@ -71,4 +70,4 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 
 ## Handoff
 
-0.18.0 released. One unexplained test flake: `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
+0.19.0 released 2026-12-10. One unexplained test flake (0.18.0, not seen since): `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
