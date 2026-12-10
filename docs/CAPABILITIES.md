@@ -26,7 +26,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Embedded texture budgets | VERIFIED | Sizes read from PNG, JPEG, WebP and KTX2 headers inside the GLB |
 | Mesh conversion | VERIFIED | Blender 5.3: rigged animated FBX and OBJ to GLB; other formats depend on the installed Blender build |
 | Lattice character reshaping | VERIFIED deformation, gated visual | `mesh-lattice` cage-before-Armature proven on a synthetic rigged capsule (band widening measured, modifier order checked) and on a real rigged character through the CLI; `image-lattice` cage warp measured per band. Both stay `LATTICE-VISUAL` `NOT_TESTED` until a person approves the comparison preview (`docs/LATTICE.md`) |
-| Baked jiggle bones | VERIFIED bake, gated visual | `mesh-jiggle` spring bake proven on an animated synthetic rig (secondary lag measured in evaluated vertices); real-character runs recorded per job. `JIGGLE-VISUAL` stays `NOT_TESTED` until the motion strip is inspected |
+| Baked secondary motion (jiggle bones) | VERIFIED bake, gated visual | `mesh-jiggle` spring bake proven on an animated synthetic rig (secondary lag measured in evaluated vertices); real-character runs recorded per job. `JIGGLE-VISUAL` stays `NOT_TESTED` until the motion strip is inspected |
 | Motion retarget | VERIFIED transfer and engine import, gated visual | `motion-retarget` proven on a synthetic SOMA-named T-pose clip onto an A-pose Mixamo rig (knee bend lands on the right bone, arms follow the clip, source rig removed) and on a real Kimodo walk onto a Blender rig, imported by Godot 4 with the clip named. `RETARGET-VISUAL` stays `NOT_TESTED` until the strip is inspected |
 | Prompt picture editing | VERIFIED wiring, gated visual | `image-edit` drives comfy-forge img2img (`-InitImage`, source size, creativity) with before/after compare; stubbed-backend recipe test green. True instruction-edit models (Qwen-Image-Edit/FLUX Kontext) are not installed in the stack at release — pass one via `model=` once present. `EDIT-VISUAL` gated on inspection |
 | Khronos glTF validation | VERIFIED when installed | Optional Node package in `.tools`; otherwise `NOT_TESTED` |
@@ -34,6 +34,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Game-ready mesh collapse | VERIFIED | `mesh-gameready` decimates a GLB in Blender and fails above the budget cap (default 20,000 triangles). Real Blender 5.3 runs: a 699,878-triangle GLB to 17,000 (official validator 0 errors) and the 21,856-triangle showcase sword to 16,951 (glTF checks PASS=14, FAIL=0). Engine import remains `NOT_TESTED` |
 | Blender background export | VERIFIED | Real Blender 5.3.0 (earlier 5.2.3); `blender-sample` and upstream export pipeline executed |
 | blender-skills catalog and routing | VERIFIED | 28 skills detected at upstream v1.3.1 (`b1b21df`); CLI list/route tested |
+| SDF sculpt and print checks | VERIFIED geometry, gated visual | `sdf-sculpt` on an open hollow bust passes every `PRINT-*` check and the official glTF validator; its sealed twin fails `PRINT-VOIDS`; `print-qa` reads the stored rim from the `.blend` (Blender 5.3.1) |
 | Blender asset QA gate | VERIFIED | Upstream `blender-asset-qa`: 108 tris, 0 errors, 0 warnings; review sheets generated and explicitly approved after inspection |
 | Blender optimization and retopo/UV | VERIFIED | `blender-optimize` and `blender-retopo-uv` execute whitelisted `blender-game-optimization` and `blender-retopology-uv` scripts on real Blender; mutating operations create new `.blend` artifacts |
 | comfy-forge image generation | VERIFIED | `comfy-generate` and `texture-generate` through comfy-forge's running SwarmUI; starting SwarmUI for a job is covered by tests, not by a live run |
@@ -130,11 +131,15 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `mesh-gameready` | Collapse a generated GLB under a hard triangle cap. Default `game` fails above 20,000 triangles. |
 | `mesh-lattice` | Reshape a rigged `.blend`/GLB character (and Grease Pencil strokes) with a live Blender lattice cage, modifier before the Armature; optional baked GLB. |
 | `image-lattice` | Reshape a flat picture through a 2D B-spline lattice cage with the same region names. |
-| `mesh-jiggle` | Add baked jiggle secondary bones (chest/hair/skirt) with painted weights and spring keys from the existing animation. |
+| `mesh-jiggle` | Add baked secondary-motion bones (chest/hair/skirt) with painted weights and spring keys from the existing animation. |
 | `image-edit` | Rework a picture by prompt through comfy-forge img2img at native size, with before/after comparison. |
 | `blender-sample` | Headless Blender bevelled-cube export. Requires Blender. |
 | `blender-pipeline` | Procedural crate → PBR material → upstream QA gate → GLB export → optimize → validate. |
-| `blender-qa` | Run upstream `blender-asset-qa` and review sheets on an existing `.blend`. |
+| `blender-qa` | Run upstream `blender-asset-qa` and review sheets on an existing `.blend`; `profile=print` adds the print checks. |
+| `sdf-sculpt` | Build a model from a JSON signed-distance tree (hollow shells, crease cutters, mirror); `.blend`, STL, GLB and clay previews. |
+| `print-qa` | 3D-print checks on any mesh with no triangle cap: watertight, sealed voids, inverted parts, islands, wall holes. |
+| `blender-clay-sheet` | Clay renders from several views beside a reference picture, for form review. |
+| `blender-flatten` | Export a `.blend` with procedural materials as a GLB with flat material values. |
 | `blender-optimize` | Run whitelisted `blender-game-optimization` operations (`mesh-stats`, `make-lods`). |
 | `blender-retopo-uv` | Run whitelisted `blender-retopology-uv` operations (`auto-retopo`, `uv-pack`, `texel-density`). |
 | `comfy-generate` | One render through comfy-forge (SwarmUI started for the job when it is down); image to image with `--input init=`. |

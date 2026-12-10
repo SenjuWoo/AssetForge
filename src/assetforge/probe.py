@@ -7,6 +7,7 @@ recipes that fit. It writes nothing and needs no project.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -44,7 +45,47 @@ def classify(path: Path) -> str:
         return "video"
     if suffix in MOTION_SUFFIXES:
         return "motion"
+    if suffix == ".json" and _sculpt_document(path) is not None:
+        return "sculpt"
     return "unknown"
+
+
+def _sculpt_document(path: Path) -> dict | None:
+    """An sdf-sculpt document: a JSON object with a `root` node (read only when small)."""
+    try:
+        if path.stat().st_size > 2_000_000:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("root"), dict) else None
+
+
+def _count_nodes(node) -> int:
+    if isinstance(node, dict):
+        return sum(1 + _count_nodes(value) for value in node.values() if isinstance(value, (dict, list)))
+    if isinstance(node, list):
+        return sum(_count_nodes(item) for item in node)
+    return 0
+
+
+def _probe_sculpt(path: Path) -> dict:
+    data = _sculpt_document(path) or {}
+    hollow = data.get("hollow") if isinstance(data.get("hollow"), dict) else None
+    facts = {"bytes": path.stat().st_size, "format": ".json", "name": data.get("name"),
+             "voxel": data.get("voxel", 0.002), "nodes": _count_nodes(data.get("root")),
+             "hollow": hollow}
+    findings = []
+    if hollow is not None and "open_below" not in hollow:
+        findings.append({"status": "WARNING", "detail": "hollow with no open_below: the cavity is sealed, which a "
+                                                        "printer cannot drain (PRINT-VOIDS will fail)"})
+    recommend = [
+        _step("sdf-sculpt", "an SDF sculpt document: preview it at 4 mm voxels first (seconds)",
+              f"assetforge run sdf-sculpt --input {_quote(path)} --set voxel=0.004"),
+        _step("sdf-sculpt", "then the final mesh at the document's voxel, with STL, GLB and clay previews",
+              f"assetforge run sdf-sculpt --input {_quote(path)}"),
+    ]
+    return {"facts": facts, "findings": findings, "recommend": recommend}
 
 
 def _channel(name: str) -> str | None:
@@ -123,13 +164,15 @@ def _probe_glb(path: Path) -> dict:
     if stats["skins"]:
         recommend.append(_step("motion-retarget", "a rigged character: put a BVH clip on it (motion-generate makes one from words)",
                                f"assetforge run motion-retarget --input target={_quote(path)} --input bvh=<clip.bvh>"))
-        recommend.append(_step("mesh-jiggle", "a rigged character: baked jiggle bones for chest, hair or skirt",
+        recommend.append(_step("mesh-jiggle", "a rigged character: baked secondary motion (jiggle bones) for chest, hair or skirt",
                                f"assetforge run mesh-jiggle --input {_quote(path)} --set regions=chest"))
         recommend.append(_step("mesh-lattice", "a rigged character: reshape a body region with a lattice cage",
-                               f"assetforge run mesh-lattice --input {_quote(path)} --set region=thicc"))
+                               f"assetforge run mesh-lattice --input {_quote(path)} --set region=hourglass"))
     moving = f", {stats['animations']} animation(s) included" if stats["animations"] else ""
     recommend.append(_step("sprite-render", f"for a 2D game: render it as sprites in 8 facings at the game's camera angle{moving}",
                            f"assetforge run sprite-render --input {_quote(path)}"))
+    recommend.append(_step("blender-clay-sheet", "judge the form: clay renders from several views on one sheet (add --input reference=<picture>)",
+                           f"assetforge run blender-clay-sheet --input {_quote(path)}"))
     return {"facts": facts, "findings": findings, "recommend": recommend}
 
 
@@ -146,12 +189,19 @@ def _probe_mesh(path: Path) -> dict:
         reason += f" (caveat: {caveat})"
         findings.append({"status": "WARNING", "detail": caveat})
     recommend = [_step("mesh-convert", reason, f"assetforge run mesh-convert --input {_quote(path)}")]
+    if path.suffix.lower() in (".stl", ".obj", ".ply", ".blend"):
+        recommend.append(_step("print-qa", "for 3D printing: watertight, sealed voids, inverted parts, islands and wall holes, no triangle cap",
+                               f"assetforge run print-qa --input {_quote(path)}"))
     if path.suffix.lower() == ".blend":
+        recommend.append(_step("blender-flatten", "procedural materials export as white: give them flat values for a GLB (the .blend is not saved)",
+                               f"assetforge run blender-flatten --input {_quote(path)}"))
+        recommend.append(_step("blender-clay-sheet", "judge the form: clay renders from several views on one sheet",
+                               f"assetforge run blender-clay-sheet --input {_quote(path)}"))
         recommend.append(_step("mesh-lattice",
-                               "a Blender scene: reshape a rigged character with a lattice cage (region=hips|thighs|chest|waist|belly|butt|thicc), cage stays live in the saved copy",
-                               f"assetforge run mesh-lattice --input {_quote(path)} --set region=thicc"))
+                               "a Blender scene: reshape a rigged character with a lattice cage (region=hips|thighs|chest|waist|belly|glutes|hourglass), cage stays live in the saved copy",
+                               f"assetforge run mesh-lattice --input {_quote(path)} --set region=hourglass"))
         recommend.append(_step("mesh-jiggle",
-                               "a Blender scene: add baked jiggle bones (secondary bones + spring keys from the existing animation, no addon at runtime)",
+                               "a Blender scene: add baked secondary motion (secondary bones + spring keys from the existing animation, no addon at runtime)",
                                f"assetforge run mesh-jiggle --input {_quote(path)} --set regions=chest"))
         recommend.append(_step("motion-retarget",
                                "a rigged Blender character: put a BVH clip on it and export an animated GLB",
@@ -362,11 +412,12 @@ def probe(path: Path) -> dict:
         raise FileNotFoundError(str(path))
     kind = classify(path)
     handler = {"glb": _probe_glb, "mesh": _probe_mesh, "image": _probe_image, "audio": _probe_audio,
-               "video": _probe_video, "motion": _probe_motion, "directory": _probe_directory}.get(kind)
+               "video": _probe_video, "motion": _probe_motion, "sculpt": _probe_sculpt,
+               "directory": _probe_directory}.get(kind)
     if handler is None:
         body = {
             "facts": {"bytes": path.stat().st_size},
-            "findings": [{"status": "WARNING", "detail": f"{path.suffix or 'this file'} is not an image, mesh, audio, video or BVH format AssetForge reads"}],
+            "findings": [{"status": "WARNING", "detail": f"{path.suffix or 'this file'} is not an image, mesh, audio, video, BVH or sculpt-document format AssetForge reads"}],
             "recommend": [],
         }
     else:

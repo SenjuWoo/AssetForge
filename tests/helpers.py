@@ -9,6 +9,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# The GPU tenant reading (gpuwatch) asks nvidia-smi about the real card, which
+# changes from run to run; tests of it set the variable themselves.
+os.environ.setdefault("ASSETFORGE_GPU_PREFLIGHT", "0")
+
 
 def _pad(data: bytes, filler: bytes) -> bytes:
     while len(data) % 4:

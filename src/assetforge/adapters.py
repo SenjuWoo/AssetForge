@@ -159,7 +159,7 @@ def blender_convert(provider: dict, source: Path, out_path: Path, animations: bo
 
 
 def blender_lattice(provider: dict, source: Path, out_blend: Path, out_glb: Path | None = None,
-                    region: str = "thicc", amount: float = 0.0, depth: float = 0.0,
+                    region: str = "hourglass", amount: float = 0.0, depth: float = 0.0,
                     falloff: float = 1.0, center: tuple | None = None, front: str = "-y",
                     anchor: str = "fractions",
                     objects: str = "", preview_dir: Path | None = None,
@@ -223,6 +223,55 @@ def blender_lattice(provider: dict, source: Path, out_blend: Path, out_glb: Path
         raise AdapterError("Blender reported success but no reshaped .blend was written")
     if out_glb is not None and not out_glb.exists():
         raise AdapterError("Blender reported success but no GLB was written")
+    return result
+
+
+BLEND_IMPORTS = (".glb", ".gltf", ".stl", ".obj", ".ply", ".fbx")
+
+
+def blender_script(provider: dict, script: str, prefix: str, args: list[str], *, blend: Path | None = None,
+                   source: Path | None = None, cwd: Path, timeout: float = 900, what: str = "run") -> dict:
+    """Run one of AssetForge's own Blender scripts (data/blender/<script>) and return its report.
+
+    `blend` opens a .blend as Blender's main file; `source` hands a mesh file to the
+    script as --input (a .blend source is opened instead). The script prints
+    `<prefix>{json}` as its last report line; `ok: false` there, a non-zero exit or a
+    missing report raise AdapterError with the script's own message."""
+    path = Path(__file__).resolve().parent / "data" / "blender" / script
+    command = [provider["path"], "-b"]
+    extra: list[str] = []
+    if source is not None and source.suffix.lower() == ".blend":
+        blend, source = source, None
+    if blend is not None:
+        command += [str(blend)]
+    else:
+        command += ["--factory-startup"]
+    if source is not None:
+        if source.suffix.lower() not in BLEND_IMPORTS:
+            raise AdapterError(f"{source.suffix or 'this file'} is not a model Blender can open here; "
+                               f"use .blend or {', '.join(BLEND_IMPORTS)}")
+        extra = [f"--input={source}"]
+    command += ["--python", str(path), "--", *args, *extra]
+    result = run(command, timeout=timeout, cwd=cwd)
+    result["command"] = command
+    if result.get("timed_out"):
+        raise AdapterError(f"Blender timed out after {timeout:g}s ({script})")
+    payload = None
+    for line in reversed((result.get("stdout") or "").splitlines()):
+        if line.startswith(prefix):
+            try:
+                payload = json.loads(line[len(prefix):])
+            except ValueError:
+                payload = None
+            break
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise AdapterError(f"Blender could not {what}: {payload.get('error')}")
+    if payload is None:
+        tail = (result.get("stderr") or result.get("stdout") or result.get("error") or "")[-800:]
+        raise AdapterError(f"Blender wrote no {prefix.strip()} report (exit {result.get('returncode')}): {tail}")
+    if result.get("returncode") not in (0, None):
+        raise AdapterError(f"Blender exited {result['returncode']} after {script}")
+    result["report"] = payload
     return result
 
 

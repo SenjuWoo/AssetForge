@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "mesh-jiggle",
   "title": "Add baked jiggle physics bones to a character",
-  "description": "Insert secondary jiggle bones under a rigged character's driver bones and bake a spring simulation to rotation keys, so chest, hair or skirt bounce follows the existing animation with no addon at runtime. Chest drivers (breast/pectoral/chest bones, VRM and Rigify names recognised) get painted proximity weights split left/right; hair and skirt roots get an inserted link bone their strands hang from. Drivers are found by name patterns (regions=chest|hair|skirt|all) or named exactly with bones=. stiffness and damping tune the spring (damping as a fraction of critical, 0.25 = lively bounce), amplitude scales how much of each vertex follows the secondary bone, gravity adds sag. Frames default to the armature action's range. Writes a copy .blend (source untouched), motion-strip previews at frames across the range, and a report; JIGGLE-VISUAL stays NOT_TESTED until the strip is inspected and the run repeated with approval.",
+  "description": "Insert secondary (jiggle) bones under a rigged character's driver bones and bake a spring simulation to rotation keys, so chest, hair or skirt secondary motion follows the existing animation with no addon at runtime. Chest drivers (breast/pectoral/chest bones, VRM and Rigify names recognised) get painted proximity weights split left/right; hair and skirt roots get an inserted link bone their strands hang from. Drivers are found by name patterns (regions=chest|hair|skirt|all) or named exactly with bones=. stiffness and damping tune the spring (damping as a fraction of critical, 0.25 = lively overshoot), amplitude scales how much of each vertex follows the secondary bone, gravity adds sag. Frames default to the armature action's range. Writes a copy .blend (source untouched), motion-strip previews at frames across the range, and a report; JIGGLE-VISUAL stays NOT_TESTED until the strip is inspected and the run repeated with approval.",
   "input": {
     "name": "source",
     "kind": "file",
@@ -51,7 +51,10 @@
     "visual_review": {
       "type": "string",
       "default": "pending",
-      "choices": ["pending", "approved"]
+      "choices": [
+        "pending",
+        "approved"
+      ]
     },
     "approval_note": {
       "type": "string",

@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "id": "print-qa",
+  "title": "3D-print checks for a mesh",
+  "description": "Checks a .blend, STL, OBJ, PLY or GLB for 3D printing at any triangle count: boundary and non-manifold edges, sealed internal voids (a closed cavity, reported as a void rather than as flipped normals), islands with inward normals, separate parts and specks under 1% of the main volume, handles (genus) per closed island, zero-area triangles, and for shells carrying an inner_wall point attribute, edges where the cavity wall meets the outer skin away from the open rim (holes through the wall). Each check names where the problem is in 30 mm cells.",
+  "input": {
+    "name": "mesh",
+    "kind": "file",
+    "required": true
+  },
+  "params": {
+    "objects": {
+      "type": "string",
+      "default": "",
+      "description": "comma list of object names; empty = every visible mesh"
+    },
+    "rim_below": {
+      "type": "string",
+      "default": "",
+      "description": "height (m) of an intended open rim; wall-hole edges below it are the opening"
+    },
+    "rim_margin": {
+      "type": "string",
+      "default": "",
+      "description": "tolerance (m) above rim_below; default three voxels"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 600
+    }
+  },
+  "steps": [
+    "blender.print_qa",
+    "asset.record"
+  ]
+}

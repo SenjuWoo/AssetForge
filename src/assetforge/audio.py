@@ -263,6 +263,11 @@ def gpu_lock(wait: float | None = None):
         with _GPU_GUARD:
             _GPU_HELD[key] = [me, 1]
         try:
+            # The lock orders AssetForge's own jobs only; record who else is on the card.
+            with contextlib.suppress(Exception):
+                from . import gpuwatch
+
+                gpuwatch.note()
             yield path
         finally:
             with _GPU_GUARD:

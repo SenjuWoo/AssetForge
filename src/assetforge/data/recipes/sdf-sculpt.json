@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "id": "sdf-sculpt",
+  "title": "Sculpt a printable model from a signed-distance description",
+  "description": "Builds a model from a JSON tree of signed-distance primitives (sphere, ellipsoid, capsule, round cone, box, torus, V-wedge crease cutter, chain) and operations (smooth union, smooth subtract, intersect with bounds, offset, shell, mirror, panel-line grooves). Each node carries a bound, so only the primitives that reach each 48^3 block are evaluated: 1.5-2 mm voxels over a whole figure stay fast. A cliff scan fails a field that jumps across the surface (it would mesh as cracks). OpenVDB meshes the zero level inside Blender; islands under 2% of the main volume are removed, Taubin smoothing keeps the volume, and hollow={wall} makes an even shell in the field itself (an open seat with open_below) tagged inner_wall for the wall-hole test. Writes a full-resolution .blend and STL, a decimated GLB, clay previews and optional field slices, and runs the 3D-print checks (watertight, sealed voids, normals, islands, genus, wall holes). See docs/SCULPT.md.",
+  "input": {
+    "name": "spec",
+    "kind": "file",
+    "required": true
+  },
+  "params": {
+    "voxel": {
+      "type": "string",
+      "default": "0",
+      "description": "voxel size in metres; 0 = the document's voxel or 0.002 (0.004 for a quick preview)"
+    },
+    "scale": {
+      "type": "string",
+      "default": "1",
+      "description": "scale applied to the finished mesh"
+    },
+    "smooth_iters": {
+      "type": "integer",
+      "default": 4,
+      "description": "Taubin smoothing iterations (0 keeps the raw voxel surface)"
+    },
+    "keep_largest": {
+      "type": "boolean",
+      "default": true,
+      "description": "remove islands under 2% of the main volume (micro-voids, specks)"
+    },
+    "decimate_glb": {
+      "type": "string",
+      "default": "0.25",
+      "description": "GLB face ratio (1 = full resolution); the .blend and STL stay full"
+    },
+    "export_stl": {
+      "type": "boolean",
+      "default": true
+    },
+    "previews": {
+      "type": "boolean",
+      "default": true,
+      "description": "clay renders (Cycles on the GPU)"
+    },
+    "views": {
+      "type": "string",
+      "default": "front,q34,side,back",
+      "description": "comma list of front, q34, side, back, q34back, top"
+    },
+    "preview_size": {
+      "type": "integer",
+      "default": 600
+    },
+    "samples": {
+      "type": "integer",
+      "default": 32
+    },
+    "slices": {
+      "type": "integer",
+      "default": 0,
+      "description": "horizontal field cross-sections to write as pictures"
+    },
+    "front": {
+      "type": "string",
+      "default": "-y",
+      "choices": [
+        "-y",
+        "+y"
+      ]
+    },
+    "visual_review": {
+      "type": "string",
+      "default": "pending",
+      "choices": [
+        "pending",
+        "approved"
+      ]
+    },
+    "approval_note": {
+      "type": "string",
+      "default": ""
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 1800
+    }
+  },
+  "steps": [
+    "blender.sdf_sculpt",
+    "glb.validate",
+    "asset.record"
+  ]
+}

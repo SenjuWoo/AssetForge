@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "id": "blender-flatten",
+  "title": "GLB with flat engine-safe materials from a .blend",
+  "description": "Exports a .blend whose materials are procedural shader graphs as a GLB with flat values that survive glTF (the plain exporter writes white for most graphs). Per material, values come from custom properties first (gl_color, gl_rough, gl_metal, gl_emit, gl_emit_strength, gl_vcol for a colour attribute exported as COLOR_0), then from constants in the graph (an unlinked Principled input, an RGB node, a Mix of two constant colours), then from the viewport colour, reported as a WARNING. Emission strength is capped (emission_cap, default 5) so engine bloom does not blow out; meshes over decimate_over vertices are decimated for the GLB only. Materials keep their names; the .blend is not modified.",
+  "input": {
+    "name": "blend",
+    "kind": "file",
+    "required": true
+  },
+  "params": {
+    "decimate": {
+      "type": "string",
+      "default": "0.3",
+      "description": "face ratio for heavy meshes (0 or 1 = no decimation)"
+    },
+    "decimate_over": {
+      "type": "integer",
+      "default": 40000,
+      "description": "vertex count above which a mesh is decimated"
+    },
+    "emission_cap": {
+      "type": "string",
+      "default": "5"
+    },
+    "objects": {
+      "type": "string",
+      "default": "",
+      "description": "comma list of object names; empty = every visible mesh"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 900
+    }
+  },
+  "steps": [
+    "blender.flatten",
+    "glb.validate",
+    "asset.record"
+  ]
+}

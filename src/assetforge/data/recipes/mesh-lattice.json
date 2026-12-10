@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "mesh-lattice",
   "title": "Reshape a character with a Blender lattice",
-  "description": "Put a real Blender lattice cage over a rigged .blend character (or a GLB) and widen, cinch or deepen a body region (hips, thighs, chest, waist, belly, butt, thicc = hips+thighs with a waist cinch, or a custom centre) with a smooth gaussian falloff, then save a copy .blend with the cage live and editable. The Lattice modifier sits before each target's Armature modifier, so the rig still poses the reshaped body; Grease Pencil stroke objects take a GREASE_PENCIL_LATTICE modifier. The source is never modified. Targets default to visible armature-deformed meshes (clothing included; rig widgets, hidden and unrigged objects are skipped and reported); name objects with objects= to override. Front and three-quarter before/after renders and a comparison picture are written and gated on visual_review.",
+  "description": "Put a real Blender lattice cage over a rigged .blend character (or a GLB) and widen, cinch or deepen a body region (hips, thighs, chest, waist, belly, glutes, hourglass = hips+thighs with a waist cinch, or a custom centre) with a smooth gaussian falloff, then save a copy .blend with the cage live and editable. The Lattice modifier sits before each target's Armature modifier, so the rig still poses the reshaped body; Grease Pencil stroke objects take a GREASE_PENCIL_LATTICE modifier. The source is never modified. Targets default to visible armature-deformed meshes (clothing included; rig widgets, hidden and unrigged objects are skipped and reported); name objects with objects= to override. Front and three-quarter before/after renders and a comparison picture are written and gated on visual_review.",
   "input": {
     "name": "source",
     "kind": "file",
@@ -11,8 +11,21 @@
   "params": {
     "region": {
       "type": "string",
-      "default": "thicc",
-      "choices": ["hips", "thighs", "chest", "waist", "belly", "butt", "thicc", "custom"]
+      "default": "hourglass",
+      "choices": [
+        "hips",
+        "thighs",
+        "chest",
+        "waist",
+        "belly",
+        "glutes",
+        "hourglass",
+        "custom"
+      ],
+      "aliases": {
+        "thicc": "hourglass",
+        "butt": "glutes"
+      }
     },
     "amount": {
       "type": "integer",
@@ -37,13 +50,20 @@
     "front": {
       "type": "string",
       "default": "auto",
-      "choices": ["auto", "-y", "+y"],
+      "choices": [
+        "auto",
+        "-y",
+        "+y"
+      ],
       "description": "which way the character faces; depth pushes mostly toward the front"
     },
     "anchor": {
       "type": "string",
       "default": "fractions",
-      "choices": ["fractions", "bones"],
+      "choices": [
+        "fractions",
+        "bones"
+      ],
       "description": "where band centres come from: bounds fractions, or the skeleton's own bones (VRM/Daz/Rigify names recognised)"
     },
     "objects": {
@@ -63,7 +83,10 @@
     "visual_review": {
       "type": "string",
       "default": "pending",
-      "choices": ["pending", "approved"]
+      "choices": [
+        "pending",
+        "approved"
+      ]
     },
     "approval_note": {
       "type": "string",

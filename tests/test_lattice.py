@@ -20,13 +20,25 @@ from assetforge.store import Project  # noqa: E402
 class ParamTests(unittest.TestCase):
     def test_defaults_are_the_preset_not_zero(self):
         clean = validate_params({}, three_dimensional=True)
-        self.assertEqual(clean["region"], "thicc")
+        self.assertEqual(clean["region"], "hourglass")
         self.assertEqual(clean["front"], "-y")
         bands = bands_3d(clean["region"], clean["amount"], clean["depth"], clean["falloff"])
         self.assertEqual([band["x"] for band in bands], [30.0, 24.0, -8.0])
 
+    def test_old_region_names_are_aliases(self):
+        self.assertEqual(validate_params({"region": "hourglass"}, three_dimensional=True)["region"], "hourglass")
+        self.assertEqual(validate_params({"region": "Butt"}, three_dimensional=False)["region"], "glutes")
+        self.assertEqual(bands_3d("thicc", 0, 0, 1.0), bands_3d("hourglass", 0, 0, 1.0))
+        self.assertEqual(lattice.validate_mask_params({"mask_region": "butt"})["region"], "glutes")
+        from assetforge import recipes
+
+        for rid in ("mesh-lattice", "image-lattice"):
+            recipe = recipes.get(rid)
+            self.assertEqual(recipes.resolve_params(recipe, {"region": "hourglass"})["region"], "hourglass")
+            self.assertNotIn("thicc", recipe["params"]["region"]["choices"])
+
     def test_explicit_amount_keeps_band_shares(self):
-        bands = bands_3d("thicc", 40, 0, 1.0)
+        bands = bands_3d("hourglass", 40, 0, 1.0)
         self.assertEqual([band["x"] for band in bands], [40.0, 32.0, -12.0])
         chest = bands_3d("chest", 0, 0, 1.0)[0]
         self.assertGreater(chest["x"], 14)  # front-readable, not wide-for-its-height
@@ -176,7 +188,7 @@ class ImageWarpTests(unittest.TestCase):
             ImageDraw.Draw(image).ellipse((55, 95, 145, 225), fill=(220, 180, 160, 255))
             image.save(source)
             target = Path(tmp) / "out.png"
-            lattice.reshaped_picture(source, target, {"region": "thicc"})
+            lattice.reshaped_picture(source, target, {"region": "hourglass"})
             out = Image.open(target)
             self.assertEqual(out.getpixel((2, 2))[3], 0)
             self.assertEqual(out.getpixel((100, 160))[3], 255)

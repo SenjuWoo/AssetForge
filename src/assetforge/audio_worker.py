@@ -24,6 +24,7 @@ import math
 import os
 import re
 import sys
+import threading
 import time
 import traceback
 from difflib import SequenceMatcher
@@ -64,6 +65,102 @@ def device() -> str:
     import torch
 
     return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+class Watchdog:
+    """Ends a worker that stops making progress. A model that spills out of
+    VRAM (another program holds the card) does not crash: it crawls through
+    shared memory, and a 30 minute run made no take at all. The watchdog
+    writes the reason into result.json and exits, so the job fails with a
+    cause instead of sitting until its overall timeout."""
+
+    def __init__(self, result: dict, result_path: Path | None):
+        self.result, self.result_path = result, result_path
+        self.stage, self.limit, self.last = "start", 0.0, time.monotonic()
+        self.lock = threading.Lock()
+        thread = threading.Thread(target=self._watch, name="assetforge-watchdog", daemon=True)
+        thread.start()
+
+    def beat(self, stage: str, limit: float) -> None:
+        with self.lock:
+            self.stage, self.limit, self.last = stage, float(limit), time.monotonic()
+
+    def _watch(self) -> None:
+        while True:
+            time.sleep(5.0)
+            with self.lock:
+                stage, limit, idle = self.stage, self.limit, time.monotonic() - self.last
+            if limit > 0 and idle > limit:
+                self.result["ok"] = False
+                self.result["stalled"] = {"stage": stage, "seconds": round(idle, 1)}
+                self.result["error"] = (f"no progress for {idle:.0f} s while {stage} ({vram_note()}). Another program "
+                                        "probably holds the GPU and the model spilled into shared memory; close it "
+                                        "and run again (ASSETFORGE_AUDIO_STALL_SECONDS changes the limit)")
+                log(self.result["error"])
+                if self.result_path is not None:
+                    try:
+                        self.result_path.write_text(json.dumps(self.result, indent=1, default=str), encoding="utf-8")
+                    except OSError:
+                        pass
+                os._exit(3)
+
+
+WATCH: Watchdog | None = None
+
+
+def stall_limit(default: float) -> float:
+    """Seconds without progress before the watchdog ends the job: ASSETFORGE_AUDIO_STALL_SECONDS, 0 disables."""
+    value = os.environ.get("ASSETFORGE_AUDIO_STALL_SECONDS", "").strip()
+    try:
+        return max(0.0, float(value)) if value else default
+    except ValueError:
+        return default
+
+
+def beat(stage: str, limit: float) -> None:
+    if WATCH is not None:
+        WATCH.beat(stage, limit)
+
+
+def vram_free_mib() -> tuple[int, int] | None:
+    """(free, total) MiB of the CUDA device as the driver sees it, other programs included; None without CUDA."""
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return None
+        free_bytes, total_bytes = torch.cuda.mem_get_info()
+        return int(free_bytes // 2**20), int(total_bytes // 2**20)
+    except Exception:
+        return None
+
+
+def vram_note() -> str:
+    info = vram_free_mib()
+    return "GPU memory unknown" if info is None else f"{info[0]} of {info[1]} MiB GPU memory free"
+
+
+def check_vram(result: dict, model: str, need_mib: int) -> None:
+    """Before a big model loads: warn when the card lacks room for it, and stop at once when far too little
+    is free (ASSETFORGE_AUDIO_MIN_FREE_MIB, default 6000; 0 turns the stop off) instead of crawling."""
+    info = vram_free_mib()
+    if info is None:
+        return
+    free_mib, total_mib = info
+    if free_mib >= need_mib:
+        return
+    value = os.environ.get("ASSETFORGE_AUDIO_MIN_FREE_MIB", "").strip()
+    try:
+        floor = max(0, int(float(value))) if value else 6000
+    except ValueError:
+        floor = 6000
+    note = (f"{model} needs about {need_mib} MiB of GPU memory and {free_mib} of {total_mib} MiB are free: "
+            "another program holds the rest")
+    result.setdefault("warnings", []).append(note)
+    log("warning: " + note)
+    if floor and free_mib < floor:
+        raise RuntimeError(note + f"; stopping instead of spilling into shared memory (less than {floor} MiB free; "
+                           "ASSETFORGE_AUDIO_MIN_FREE_MIB=0 runs anyway)")
 
 
 def free() -> None:
@@ -348,6 +445,8 @@ class MossSFX:
         log(f"loading {MODELS['moss-sfx']}")
         self.torch = torch
         dev = device()
+        if dev == "cuda":
+            check_vram(request.setdefault("_result", {}), "MOSS-SoundEffect", 10500)
         self.pipe = MossSoundEffectPipeline.from_pretrained(MODELS["moss-sfx"], torch_dtype=torch.bfloat16 if dev == "cuda" else torch.float32, device=dev)
         if dev == "cuda":
             # The DiT loads in float32 and runs under bf16 autocast, which
@@ -390,8 +489,26 @@ class Whisper:
 
             audio = torchaudio.functional.resample(torch.from_numpy(audio), sr, 16000).numpy()
             sr = 16000
-        result = self.pipe({"raw": audio, "sampling_rate": sr}, generate_kwargs={"language": language.lower(), "task": "transcribe"})
+        options = {"generate_kwargs": {"language": language.lower(), "task": "transcribe"}}
+        if len(audio) > 30 * sr:
+            # Whisper's window is 30 s; longer input (a TTS take that ran away)
+            # needs long-form generation, which transformers only allows with
+            # timestamps. Without them it raises and the whole set stopped.
+            options["return_timestamps"] = True
+        result = self.pipe({"raw": audio, "sampling_rate": sr}, **options)
         return (result.get("text") or "").strip()
+
+
+def listen(asr, record: dict, audio, sr: int, language: str, text: str) -> None:
+    """Transcript check on one take. A failure is recorded on that take (scored as unheard),
+    never raised: one bad take must not stop the lines after it."""
+    try:
+        record["asr_text"] = asr.hear(audio, sr, language)
+    except Exception as exc:  # noqa: BLE001 - any recogniser failure is this take's, not the job's
+        record["asr_text"] = ""
+        record["asr_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
+        log(f"transcript check failed on a {len(audio) / max(sr, 1):.1f} s take: {record['asr_error']}")
+    record["asr_similarity"] = transcript_similarity(text, record["asr_text"])
 
 
 class Clap:
@@ -459,7 +576,10 @@ def speech_job(request: dict, result: dict) -> None:
     out_dir = Path(request["out_dir"])
     takes_dir = out_dir / "takes"
     language = request.get("language") or "English"
+    load_limit = stall_limit(900.0 if os.environ.get("HF_HUB_OFFLINE") == "1" else 3600.0)
+    take_limit = stall_limit(600.0)
 
+    beat(f"loading {engine}", load_limit)
     if engine == "qwen3-tts":
         generator = QwenTTS(request)
         if not ref_audio and not request.get("voice"):
@@ -473,6 +593,7 @@ def speech_job(request: dict, result: dict) -> None:
 
     asr = None
     if request.get("asr"):
+        beat("loading Whisper", load_limit)
         try:
             asr = Whisper()
         except Exception as exc:  # the check is optional; its absence is reported
@@ -486,14 +607,14 @@ def speech_job(request: dict, result: dict) -> None:
         auditions = []
         for k in range(max(2, min(takes + 1, 6))):
             seed = base_seed + 1000 + k
+            beat(f"designing reference voice {k + 1}", take_limit)
             audio, sr = generator.design(ref_text, seed)
             stats = signal_stats(audio, sr)
             path = takes_dir / f"reference-{seed}.wav"
             write_wav(str(path), audio, sr)
             audition = {"seed": seed, "path": str(path), "stats": stats, "text": ref_text}
             if asr:
-                audition["asr_text"] = asr.hear(audio, sr, language)
-                audition["asr_similarity"] = transcript_similarity(ref_text, audition["asr_text"])
+                listen(asr, audition, audio, sr, language, ref_text)
             audition["score"] = speech_score(audition, stats, 0.0)
             audition["usable"] = usable(audition)
             auditions.append((audition, audio, sr))
@@ -517,6 +638,7 @@ def speech_job(request: dict, result: dict) -> None:
         candidates = []
         for k in range(takes):
             seed = seeds[index][k]
+            beat(f"making {item['name']} take {k + 1}", take_limit)
             t0 = time.time()
             if engine == "qwen3-tts":
                 audio, sr = generator.clone(item["text"], seed, ref_audio, ref_text)
@@ -527,8 +649,7 @@ def speech_job(request: dict, result: dict) -> None:
             stats = signal_stats(audio, sr)
             take = {"seed": seed, "stats": stats, "seconds_to_make": round(time.time() - t0, 2), "text": item["text"]}
             if asr:
-                take["asr_text"] = asr.hear(audio, sr, language)
-                take["asr_similarity"] = transcript_similarity(item["text"], take["asr_text"])
+                listen(asr, take, audio, sr, language, item["text"])
             take["score"] = speech_score(take, stats, ref_f0)
             take["usable"] = usable(take)
             path = takes_dir / f"{item['name']}-take{k + 1}.wav"
@@ -554,11 +675,17 @@ def sfx_job(request: dict, result: dict) -> None:
     cfg = float(request.get("cfg") or 4.0)
     takes_dir = Path(request["out_dir"]) / "takes"
     made = []
+    request["_result"] = result
+    # A cached model loads in under two minutes; a first run downloads about 11 GB.
+    beat("loading MOSS-SoundEffect", stall_limit(900.0 if os.environ.get("HF_HUB_OFFLINE") == "1" else 3600.0))
     engine = MossSFX(request)
     seeds = take_seeds(base_seed, items, takes)
+    # About 0.2 s per step on a free 16 GB card: 100 steps make a take in ~20 s.
+    take_limit = stall_limit(max(300.0, steps * 3.0))
     for index, item in enumerate(items):
         for k in range(takes):
             seed = seeds[index][k]
+            beat(f"making {item['name']} take {k + 1}", take_limit)
             t0 = time.time()
             audio, sr = engine.generate(item["text"], seed, seconds, steps, cfg)
             path = takes_dir / f"{item['name']}-take{k + 1}.wav"
@@ -570,6 +697,7 @@ def sfx_job(request: dict, result: dict) -> None:
     # actually release it (passing `engine` to free() left this name holding the model on the GPU).
     del engine
     free()
+    beat("scoring takes", stall_limit(900.0))
     clap = None
     if request.get("clap"):
         try:
@@ -618,8 +746,9 @@ def transcribe_job(request: dict, result: dict) -> None:
     for item in request["items"]:
         data, sr = sf.read(item["path"], dtype="float32")
         data, sr = to_mono(data, sr)
-        heard = asr.hear(data, sr, language)
-        result["items"].append({"name": item["name"], "text": item["text"], "asr_text": heard, "asr_similarity": transcript_similarity(item["text"], heard)})
+        entry = {"name": item["name"], "text": item["text"]}
+        listen(asr, entry, data, sr, language, item["text"])
+        result["items"].append(entry)
 
 
 def smoke(request: dict, result: dict) -> None:
@@ -648,9 +777,12 @@ def main() -> int:
     os.environ.setdefault("TORCHDYNAMO_DISABLE", "1")  # MOSS wraps its DiT in torch.compile; Triton is absent on Windows
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     started = time.time()
+    global WATCH
     try:
         prime_hf_cache()
         kind = request.get("job")
+        if kind in ("sfx", "speech"):
+            WATCH = Watchdog(result, result_path)
         if kind == "smoke":
             smoke(request, result)
         elif kind == "speech":
@@ -664,7 +796,11 @@ def main() -> int:
         else:
             raise RuntimeError(f"unknown job {kind!r}")
         result["ok"] = True
+        if WATCH is not None:
+            WATCH.beat("finishing", 0.0)
     except Exception as exc:
+        if WATCH is not None:
+            WATCH.beat("failed", 0.0)
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = traceback.format_exc()[-4000:]
     result["models"] = {k: v for k, v in MODELS.items()}

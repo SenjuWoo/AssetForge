@@ -20,6 +20,18 @@ NAMES_8 = ("south", "south-east", "east", "north-east", "north", "north-west", "
 MAX_RENDERS = 1024
 
 
+def _still(scene, path):
+    """Render one frame to an absolute path and confirm the file exists. A relative
+    path resolves against the saved .blend, not the working folder, and Blender
+    reports success either way."""
+    path = os.path.abspath(path)
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    if not os.path.isfile(path):
+        raise RuntimeError(f"the render reported success but wrote no file: {path}")
+    return path
+
+
 def _args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     import argparse
@@ -287,8 +299,7 @@ def main() -> int:
             for index, moment in enumerate(moments):
                 _set_frame(scene, moment)
                 file_name = f"{name}__{facing['name']}__{index:02d}.png"
-                render.filepath = os.path.join(args.out, file_name)
-                bpy.ops.render.render(write_still=True)
+                _still(scene, os.path.join(args.out, file_name))
                 files.append({"file": file_name, "animation": name, "direction": facing["name"], "index": index, "frame": round(moment, 3)})
     fps = scene.render.fps / (scene.render.fps_base or 1.0)
     animations = []
