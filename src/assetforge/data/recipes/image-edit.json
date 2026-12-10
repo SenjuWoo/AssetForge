@@ -23,7 +23,7 @@
       "type": "string",
       "default": "",
       "required": true,
-      "description": "the edit instruction, e.g. widen her hips and thighs, keep face, hair and outfit unchanged"
+      "description": "the edit instruction, e.g. make the jacket red leather, keep face, hair and pose unchanged"
     },
     "creativity": {
       "type": "string",
@@ -33,7 +33,7 @@
     "mask_region": {
       "type": "string",
       "default": "",
-      "description": "lattice region (hips, thighs, chest, waist, belly, butt, thicc, custom) to auto-build an inpaint mask for; a mask= input wins over this"
+      "description": "lattice region (hips, thighs, chest, waist, belly, glutes, hourglass, custom) to auto-build an inpaint mask for; a mask= input wins over this"
     },
     "mask_falloff": {
       "type": "string",

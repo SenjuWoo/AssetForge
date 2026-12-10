@@ -17,17 +17,19 @@ one region vocabulary (`assetforge/lattice.py`):
 | --- | --- | --- |
 | `hips` | width at hip height (and a little depth) | +30% mesh / +14% picture |
 | `thighs` | width through the thighs | +24% / +16% |
-| `chest` | width and front-back depth at bust height, pushed mostly forward | +17% x, ~+21% depth / +12% |
+| `chest` | width and front-back depth at chest height, pushed mostly forward | +17% x, ~+21% depth / +12% |
 | `waist` | a cinch: *narrower* at the waist | −12% / −8% |
 | `belly` | width and depth at stomach height | +14% / +10% |
-| `butt` | depth at hip height | +8% x, +32% depth / +12% |
-| `thicc` | hips + thighs + a slight waist cinch | the three above composed |
+| `glutes` | depth at hip height | +8% x, +32% depth / +12% |
+| `hourglass` | hips + thighs + a slight waist cinch | the three above composed |
 | `custom` | one band at your `center=` | +20% / +14% |
+
+Names used before 0.19 (`thicc`, `butt`) are still accepted as aliases.
 
 Fractions are of the subject (bounds height for models, picture height for
 images), so a preset drawn for one character lands in the same place on
 another. `amount=` overrides the horizontal percent (each band keeps its
-share: in `thicc`, thighs take 0.8× and the waist cinch −0.3×), `depth=`
+share: in `hourglass`, thighs take 0.8× and the waist cinch −0.3×), `depth=`
 overrides the front-to-back percent, and `falloff=` scales every band's
 height (30–300%).
 
@@ -44,7 +46,7 @@ fails naming what it tried; use `anchor=fractions` or an explicit
 ## `mesh-lattice` (3D and Grease Pencil)
 
 ```bash
-assetforge run mesh-lattice --input character.blend --set region=thicc
+assetforge run mesh-lattice --input character.blend --set region=hourglass
 assetforge run mesh-lattice --input character.blend --set region=chest --set amount=35
 assetforge run mesh-lattice --input character.blend --set region=hips --set export_glb=true
 ```
@@ -66,8 +68,8 @@ assetforge run mesh-lattice --input character.blend --set region=hips --set expo
   (targets, skipped objects with reasons, measured band width before/after).
   `export_glb=true` also writes a GLB with the cage baked in.
 - **Facing.** Depth bands push mostly toward the front of the body (front
-  carries ~1.55×, back ~0.35×, blended across the spine) so `chest` grows a
-  bust instead of a back hump. `front=auto` assumes Blender's usual `-y`;
+  carries ~1.55×, back ~0.35×, blended across the spine) so `chest` grows
+  forward instead of into a back hump. `front=auto` assumes Blender's usual `-y`;
   set `front=+y` for a character facing the other way.
 - **Chain runs** to compose: feed a `mesh-lattice` output blend back in
   with the next region (`--input <previous>-lattice.blend`).
@@ -86,7 +88,7 @@ assetforge run mesh-lattice --input character.blend --set region=hips --set expo
 ## `image-lattice` (flat pictures)
 
 ```bash
-assetforge run image-lattice --input character.png --set region=thicc
+assetforge run image-lattice --input character.png --set region=hourglass
 assetforge run image-lattice --input character.png --set region=custom --set center=0.47,0.62 --set amount=25
 ```
 
@@ -118,12 +120,12 @@ the same rule as every other visual recipe here.
 - Clothing that is hidden in the viewport (alternate outfits) is skipped by
   the auto target rule; name it in `objects=` if it should follow.
 
-## Jiggle bones (`mesh-jiggle`)
+## Secondary motion (`mesh-jiggle`)
 
 Reshaping changes the rest pose; jiggle animates it. `mesh-jiggle` adds a
 secondary bone under each driver bone and **bakes** a spring simulation to
 rotation keys, driven by the character's existing animation — chest, hair
-strands and skirts bounce and lag behind the body, with no addon needed at
+strands and skirts follow through and lag behind the body, with no addon needed at
 runtime (the keys travel with the file and export with the GLB).
 
 ```bash
@@ -134,8 +136,8 @@ assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
 
 - **Drivers** are found by name (`breast`/`pectoral`/`chest` for chest;
   hair/skirt chain roots, with `braid` counted as hair — back-hair meshes
-  are commonly weighted to `Braid.*` chains, verified on Juniper's
-  `HairTails`), or named exactly with `bones=`. Hair/skirt also keep
+  are commonly weighted to `Braid.*` chains, verified on a real
+  character's `HairTails`), or named exactly with `bones=`. Hair/skirt also keep
   matched bones whose name stem differs from their parent's (e.g.
   `HairLongB.*` under `HairLongRoot`): those are distinct visible locks
   and get their own spring stage, instead of swinging rigidly with the
@@ -146,7 +148,7 @@ assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
   to compensate). Every clothing layer over the same skin therefore takes
   the identical secondary share and moves as one piece — point-proximity
   painting instead gave each layer a different share and sheared them into
-  each other at bounce peaks (found on the owner's Juniper test). Proximity
+  each other at swing peaks (found on a real character test). Proximity
   is only the fallback when a mesh has no vertex group naming the driver
   chain. One driver system per side is used (Rigify carries both DEF-breast
   and the original Breast bones; painting both splits weights by processing
@@ -174,6 +176,6 @@ assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
   frames across the range, and a report (drivers, secondaries, keys baked,
   largest applied angle). `JIGGLE-VISUAL` stays `NOT_TESTED` until the
   strip is inspected and the run repeated with approval — a still strip
-  can prove keys exist, not that the bounce feels right.
+  can prove keys exist, not that the motion feels right.
 - A character with no animation bakes rest keys (the spring has nothing to
   chase); animate first, jiggle second.

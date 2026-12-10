@@ -55,7 +55,7 @@ Policy choices that outlive one release. Newest first. Task-level decisions stay
   owning chat's own wiring. Detection proves files, never a live connection (0.12.4).
 - **Release notes are the changelog entry.** There is no separate hand-kept release-notes file.
 - **Lattice reshaping is one vocabulary in every medium (0.14.0).** Region presets (`hips`,
-  `thighs`, `chest`, `waist`, `belly`, `butt`, `thicc`, `custom`) live in `assetforge/lattice.py`
+  `thighs`, `chest`, `waist`, `belly`, `glutes`, `hourglass`, `custom`; renamed in 0.19.0, old names kept as aliases) live in `assetforge/lattice.py`
   and drive both the Blender cage (`mesh-lattice`, modifier before the Armature, Grease Pencil
   included) and the flat-picture cage (`image-lattice` prefers the numpy bicubic sampler from
   the optional `images` extra and falls back to a supersampled Pillow mesh warp; core hard

@@ -26,7 +26,7 @@ Route with `probe` before choosing a recipe: its `recommend` list holds complete
 
 1. `assetforge init <folder>` once. All writes go under that project; a source file is never modified.
 2. `assetforge run <recipe> --input <path> [--input name=path] [--set key=value] --json`. `--dry-run` shows the steps and missing providers first.
-3. `assetforge validate <asset> --json`, then `assetforge export <asset> --target roblox|godot|generic|minecraft --dry-run --json`.
+3. `assetforge validate <asset> --json` (or `validate path/to/file.glb` for a loose file, no project), then `assetforge export <asset> --target roblox|godot|generic|minecraft --dry-run --json`.
 4. On a failure read `assetforge status --last --json`: the failed step carries the tool's own message.
 
 ## What you cannot draw, AssetForge makes
@@ -42,10 +42,14 @@ Route with `probe` before choosing a recipe: its `recommend` list holds complete
 | sprites of a 3D model at the game's camera | `sprite-render` (8 facings, every animation, anchors) |
 | any mesh as one GLB, under a triangle budget | `mesh-convert`, `mesh-gameready` |
 | a character thicker/thinner in one region | `mesh-lattice` (`.blend`/GLB, Blender cage before the Armature, Grease Pencil included), `image-lattice` (same regions on a flat picture) — see `docs/LATTICE.md` |
-| bounce on chest/hair/skirt | `mesh-jiggle` (secondary bones + baked spring keys; `regions=chest\|hair\|skirt` or `bones=`) |
+| secondary motion on chest/hair/skirt | `mesh-jiggle` (secondary bones + baked spring keys; `regions=chest\|hair\|skirt` or `bones=`) |
 | a walk, wave or any motion on a rigged character | `motion-generate --set "prompt=..."` (BVH), then `motion-retarget --input target=RIG --input bvh=CLIP` (animated GLB) |
 | rework a picture by prompt | `image-edit` (comfy-forge img2img at native size, prompt + `creativity=`; before/after compare) |
 | a 3D model from a picture | `comfy-3d` |
+| a model from shapes described in JSON (printable, hollow or solid) | `sdf-sculpt` (signed-distance tree; see `docs/SCULPT.md`) |
+| 3D-print checks on any mesh, no triangle cap | `print-qa`, or `blender-qa --set profile=print` |
+| a form-review sheet in clay beside the reference | `blender-clay-sheet --input reference=PIC` |
+| a GLB from a `.blend` with procedural materials | `blender-flatten` |
 | voice, sound effects, music | `audio-voice`, `audio-sfx`, `audio-music` |
 
 No project needed: `assetforge audio info|trim|loop|muffle|fade`, `assetforge video info|edit|loop|retime|timecode|frames`, `assetforge engine-check FILE.glb` (Godot 4 imports and loads it), `assetforge gimp-mcp` (register it as the GIMP MCP server).
@@ -56,9 +60,9 @@ No project needed: `assetforge audio info|trim|loop|muffle|fade`, `assetforge vi
 
 - Audio runtimes: run `assetforge audio-setup` yourself (needs uv, about 35 GB). `audio-setup --list` shows what is there.
 - Node tools: `Install.ps1 -WithNodeTools` installs the pinned glTF-Transform and validator.
-- GPU work (audio models, comfy-forge images, music, 3D) queues on one lock across every AssetForge process; a second job waits instead of starting a second backend.
+- GPU work (audio models, comfy-forge images, music, 3D) queues on one lock across every AssetForge process; a second job waits instead of starting a second backend. Other programs on the GPU (ComfyUI, llama-server, games) do not take that lock: a GPU job records a `GPU-TENANTS` check naming them (WARNING when the card is busy or short on memory; `ASSETFORGE_GPU_PREFLIGHT=0` turns the reading off).
 
-Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES-SPRITES.md`, `docs/GAME-READY.md`, `docs/AUDIO.md`, `docs/VIDEO.md`, `docs/IMAGE-FINISHING.md`, `docs/LATTICE.md`.
+Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES-SPRITES.md`, `docs/GAME-READY.md`, `docs/AUDIO.md`, `docs/VIDEO.md`, `docs/IMAGE-FINISHING.md`, `docs/LATTICE.md`, `docs/SCULPT.md`.
 
 ## Boundaries
 

@@ -152,8 +152,10 @@ Run `blender-asset-qa` and review shots against an existing `.blend`. Use this a
 
 | Parameter | Type | Default |
 | --- | --- | --- |
+| `profile` | `game`, `render`, `print`, `roblox` | `game` |
 | `object` | string, space-separated | empty (every mesh in the file) |
 | `warning_note` | string | empty (warnings fail the gate) |
+| `rim_below`, `rim_margin` | metres | empty (print profile: the open rim of a hollow shell) |
 | `visual_review` | `pending`, `approved` | `pending` |
 | `approval_note` | string | empty (required when approved) |
 | `timeout` | integer | `300` |
@@ -164,6 +166,8 @@ assetforge run blender-qa --input blend=asset.blend --set visual_review=approved
 ```
 
 Any QA error fails the job. Warnings require `warning_note`. Review sheets are written even when QA fails, so the failure is inspectable. This recipe records reports and previews only; it does not export a mesh.
+
+`profile=print` runs upstream's print profile with no triangle cap and then AssetForge's own print checks (`print-qa`), even when upstream already failed, so a sealed cavity that upstream calls "normals pointing inward" is named as a sealed void before the job fails. See [SCULPT.md](SCULPT.md).
 
 ## `blender-optimize`
 
@@ -582,11 +586,11 @@ Needs comfy-forge 0.11.0 or later with its 3D weights, and Blender.
 
 ## `mesh-lattice` and `image-lattice`
 
-Reshape a character's proportions — thicker hips/thighs/chest, a cinched waist — with a lattice cage. The full explanation, region table and limits are in [LATTICE.md](LATTICE.md). Both recipes share parameters; picture bands are fractions from the top, model bands fractions from the floor.
+Reshape a character's proportions — wider or narrower hips, thighs, chest or waist — with a lattice cage. The full explanation, region table and limits are in [LATTICE.md](LATTICE.md). Both recipes share parameters; picture bands are fractions from the top, model bands fractions from the floor.
 
 | Parameter | Type | Default |
 | --- | --- | --- |
-| `region` | `hips`, `thighs`, `chest`, `waist`, `belly`, `butt`, `thicc`, `custom` | `thicc` |
+| `region` | `hips`, `thighs`, `chest`, `waist`, `belly`, `glutes`, `hourglass`, `custom` (older `thicc`, `butt` are aliases) | `hourglass` |
 | `amount` | integer percent | `0` (region preset) |
 | `depth` | integer percent | `0` (region preset ratio) |
 | `falloff` | integer percent | `100` |
@@ -599,7 +603,7 @@ Reshape a character's proportions — thicker hips/thighs/chest, a cinched waist
 | `timeout` | integer | `900` (mesh only) |
 
 ```bash
-assetforge run mesh-lattice --input character.blend --set region=thicc
+assetforge run mesh-lattice --input character.blend --set region=hourglass
 assetforge run mesh-lattice --input character.blend --set region=chest --set amount=35 --set export_glb=true
 assetforge run image-lattice --input character.png --set region=hips --set amount=20
 assetforge run image-lattice --input character.png --set region=custom --set center=0.47,0.62
@@ -611,7 +615,7 @@ assetforge run image-lattice --input character.png --set region=custom --set cen
 
 ## `mesh-jiggle`
 
-Add baked jiggle physics to a rigged `.blend`/GLB. Secondary bones are inserted under the driver bones and a spring simulation (driven by the existing animation) is baked to rotation keys — no addon needed at runtime. See the jiggle section of [LATTICE.md](LATTICE.md) for how the bones, weights and spring work.
+Add baked secondary motion (jiggle bones) to a rigged `.blend`/GLB. Secondary bones are inserted under the driver bones and a spring simulation (driven by the existing animation) is baked to rotation keys — no addon needed at runtime. See the jiggle section of [LATTICE.md](LATTICE.md) for how the bones, weights and spring work.
 
 | Parameter | Type | Default |
 | --- | --- | --- |
@@ -657,11 +661,31 @@ Rework an existing picture with a text prompt through comfy-forge's SwarmUI (img
 | `timeout` | integer | `900` |
 
 ```bash
-assetforge run image-edit --input char.png --set "prompt=widen her hips and thighs, keep face, hair and outfit unchanged" --set creativity=0.4
+assetforge run image-edit --input char.png --set "prompt=make the jacket red leather, keep face, hair and pose unchanged" --set creativity=0.4
 assetforge run image-edit --input char.png --set "prompt=redraw shading naturally" --set model=qwen_image_edit_2511.safetensors
 ```
 
-Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `NOT_TESTED` until the comparison is inspected and approved; img2img at high creativity can drift identity, hands and line work — compare before keeping. Passing `mask_region=thicc` (or a `mask=` picture: white = edit here) confines the edit to that band: everything outside the feathered mask, face included, is left alone, so creativity can run higher where it is masked. The generated mask is recorded as an artifact and named in the report. An optional `protect=` picture (white = never change) is multiplied in, so protected pixels win over any mask. With `mask_paste` on, the final picture is the source outside the mask and the backend's result inside it; `EDIT-OUTSIDE` and `EDIT-PROTECT` measure that on the final pixels (the model's own drift outside the mask is in the detail, and its raw output is kept as `work/<name>-raw.png`).
+Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `NOT_TESTED` until the comparison is inspected and approved; img2img at high creativity can drift identity, hands and line work — compare before keeping. Passing `mask_region=hourglass` (or a `mask=` picture: white = edit here) confines the edit to that band: everything outside the feathered mask, face included, is left alone, so creativity can run higher where it is masked. The generated mask is recorded as an artifact and named in the report. An optional `protect=` picture (white = never change) is multiplied in, so protected pixels win over any mask. With `mask_paste` on, the final picture is the source outside the mask and the backend's result inside it; `EDIT-OUTSIDE` and `EDIT-PROTECT` measure that on the final pixels (the model's own drift outside the mask is in the detail, and its raw output is kept as `work/<name>-raw.png`).
+
+## `sdf-sculpt`, `print-qa`, `blender-clay-sheet`, `blender-flatten`
+
+Models built from code, checked for printing, judged in clay and exported with their colours. The full guide (document format, hollow shells, placement rules, quality bar) is [SCULPT.md](SCULPT.md).
+
+| Recipe | Input | Main parameters |
+| --- | --- | --- |
+| `sdf-sculpt` | a JSON sculpt document | `voxel` (`0` = the document's, default 2 mm), `scale`, `smooth_iters` 4, `keep_largest` true, `decimate_glb` 0.25, `export_stl` true, `previews` true, `views` `front,q34,side,back`, `samples` 32, `slices` 0, `front` |
+| `print-qa` | `.blend`, STL, OBJ, PLY, GLB | `objects`, `rim_below`, `rim_margin` (read from the object when it came from `sdf-sculpt`) |
+| `blender-clay-sheet` | a model; optional `reference=` picture | `views` `front,q34,side,back,closeup`, `samples` 48, `width` 600, `height` 800, `closeup` 0.82, `keep_materials` false, `front` |
+| `blender-flatten` | a `.blend` | `decimate` 0.3, `decimate_over` 40000, `emission_cap` 5, `objects` |
+
+```bash
+assetforge run sdf-sculpt --input figure.json --set voxel=0.004
+assetforge run print-qa --input figure.stl
+assetforge run blender-clay-sheet --input figure.blend --input reference=concept.png
+assetforge run blender-flatten --input figure.blend
+```
+
+All four need Blender. `sdf-sculpt` writes a `.blend`, a GLB, an STL and clay previews, and fails on a broken field (`SDF-CLIFF`) or any print check FAIL (`PRINT-*`). `print-qa` has no triangle cap. `blender-clay-sheet` and `sdf-sculpt` previews carry `*-VISUAL` `NOT_TESTED` until the sheet has been looked at.
 
 ## Custom recipes
 

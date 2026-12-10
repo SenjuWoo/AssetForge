@@ -36,6 +36,18 @@ from assetforge.lattice import BREAST_WORDS, JIGGLE_DRIVER_PATTERNS, bone_side  
 SECONDARY_PREFIX = "AF_Jig_"
 
 
+def _still(scene, path):
+    """Render one frame to an absolute path and confirm the file exists. A relative
+    path resolves against the saved .blend, not the working folder, and Blender
+    reports success either way."""
+    path = os.path.abspath(path)
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    if not os.path.isfile(path):
+        raise RuntimeError(f"the render reported success but wrote no file: {path}")
+    return path
+
+
 def _use_eevee(scene):
     """EEVEE under its id for this Blender: BLENDER_EEVEE (4.2 renamed the
     legacy engine away; 5.x uses BLENDER_EEVEE again), BLENDER_EEVEE_NEXT
@@ -378,8 +390,7 @@ def _render_previews(preview_dir, armature, secondary_names, frame_range, size):
         for frame in picks:
             scene.frame_set(frame)
             name = f"jiggle-frame-{frame:04d}.png"
-            scene.render.filepath = os.path.join(preview_dir, name)
-            bpy.ops.render.render(write_still=True)
+            _still(scene, os.path.join(preview_dir, name))
             written.append(name)
     finally:
         scene.camera, scene.render.engine, scene.world = previous[0], previous[1], previous[2]

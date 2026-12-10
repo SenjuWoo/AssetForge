@@ -14,8 +14,9 @@ character in every medium AssetForge handles:
 
 Bands are defined in fractions of the subject, never pixels or metres, so one
 preset reads the same on a 1.8 m character and a 2000 px illustration:
-`hips`, `thighs`, `chest`, `waist`, `belly`, `butt`, `thicc` (hips + thighs
-with a slight waist cinch) and `custom` (the caller's centre and amount).
+`hips`, `thighs`, `chest`, `waist`, `belly`, `glutes`, `hourglass` (hips +
+thighs with a slight waist cinch) and `custom` (the caller's centre and amount).
+Older names are accepted as aliases (REGION_ALIASES).
 
 `amount=0` keeps each band's default percent; any other amount replaces the
 horizontal scale and each band keeps its share of it (thighs 0.8x hips, the
@@ -32,7 +33,16 @@ from pathlib import Path
 
 from . import images
 
-REGIONS = ("hips", "thighs", "chest", "waist", "belly", "butt", "thicc", "custom")
+REGIONS = ("hips", "thighs", "chest", "waist", "belly", "glutes", "hourglass", "custom")
+# Names from 0.14-0.18, still accepted everywhere a region is read.
+REGION_ALIASES = {"thicc": "hourglass", "butt": "glutes"}
+DEFAULT_REGION = "hourglass"
+
+
+def canonical(region) -> str:
+    """A region name lower-cased with its alias resolved; empty stays empty."""
+    word = str(region or "").strip().lower()
+    return REGION_ALIASES.get(word, word)
 
 # 3D bands: (centre height fraction from the bbox floor, sigma fraction,
 # share of an explicit amount, depth as a fraction of the effective x
@@ -43,8 +53,8 @@ _BANDS_3D: dict[str, tuple] = {
     "chest": ((0.72, 0.105, 1.0, 1.25, 17.0),),
     "waist": ((0.60, 0.07, 1.0, 0.50, -12.0),),
     "belly": ((0.56, 0.09, 1.0, 1.30, 14.0),),
-    "butt": ((0.52, 0.09, 1.0, 4.00, 8.0),),
-    "thicc": (
+    "glutes": ((0.52, 0.09, 1.0, 4.00, 8.0),),
+    "hourglass": (
         (0.53, 0.10, 1.0, 0.50, 30.0),
         (0.34, 0.12, 0.80, 0.40, 24.0),
         (0.60, 0.07, -0.30, 0.50, -8.0),
@@ -60,8 +70,8 @@ _BANDS_2D: dict[str, tuple] = {
     "chest": ((0.38, 0.10, 1.0, 12.0),),
     "waist": ((0.51, 0.07, 1.0, -8.0),),
     "belly": ((0.55, 0.09, 1.0, 10.0),),
-    "butt": ((0.62, 0.11, 1.0, 12.0),),
-    "thicc": (
+    "glutes": ((0.62, 0.11, 1.0, 12.0),),
+    "hourglass": (
         (0.60, 0.10, 1.0, 14.0),
         (0.80, 0.13, 0.85, 16.0),
         (0.51, 0.07, -0.35, -6.0),
@@ -97,7 +107,7 @@ def _centre(raw, parts: int, name: str = "center") -> tuple[float, ...] | None:
 
 def validate_params(params: dict, *, three_dimensional: bool) -> dict:
     """Clean and range-check lattice parameters before any job is created."""
-    region = str(params.get("region") or "thicc").strip().lower()
+    region = canonical(params.get("region") or DEFAULT_REGION)
     if region not in REGIONS:
         raise LatticeError(f"region must be one of {', '.join(REGIONS)}, got {region!r}")
     amount = _percent("amount", params.get("amount") or 0, -60, 150)
@@ -137,8 +147,8 @@ BONE_ANCHORS: dict[str, tuple[str, ...]] = {
     "chest": ("chest", "pectoral", "breast", "spine2", "spine.004", "spine.003"),
     "waist": ("spine", "waist", "abdomen", "spine.002"),
     "belly": ("spine", "abdomen"),
-    "butt": ("hips", "pelvis", "hip", "spine.001"),
-    "thicc": ("hips", "pelvis", "hip", "spine.001"),
+    "glutes": ("hips", "pelvis", "hip", "spine.001"),
+    "hourglass": ("hips", "pelvis", "hip", "spine.001"),
     "custom": (),
 }
 
@@ -146,7 +156,7 @@ BONE_ANCHORS: dict[str, tuple[str, ...]] = {
 def bands_3d(region: str, amount: float, depth: float, falloff: float) -> list[dict]:
     """Resolved 3D bands: height fraction, sigma fraction, x/y percents."""
     bands = []
-    for centre, sigma, share, ratio, default in _BANDS_3D[region]:
+    for centre, sigma, share, ratio, default in _BANDS_3D[canonical(region)]:
         x = default if amount == 0 else amount * share
         y = x * ratio if depth == 0 else depth * share
         bands.append({"z": centre, "sigma_z": sigma * falloff, "x": x, "y": y})
@@ -156,7 +166,7 @@ def bands_3d(region: str, amount: float, depth: float, falloff: float) -> list[d
 def bands_2d(region: str, amount: float, depth: float, falloff: float) -> list[dict]:
     """Resolved 2D bands: centre/sigma as height fractions, x/y percents."""
     bands = []
-    for centre, sigma, share, default in _BANDS_2D[region]:
+    for centre, sigma, share, default in _BANDS_2D[canonical(region)]:
         x = default if amount == 0 else amount * share
         y = 0.0 if depth == 0 else depth * share
         bands.append({"cy": centre, "sigma_y": sigma * falloff, "x": x, "y": y})
@@ -704,7 +714,7 @@ def region_mask(width: int, height: int, region: str, falloff: float = 1.0, cent
     bands = bands_2d(region, 0, 0, falloff)
     if center is not None:
         # Move the bands as a group so their mean height lands on the centre;
-        # setting every band's cy collapsed a multi-band region (thicc) onto
+        # setting every band's cy collapsed a multi-band region (hourglass) onto
         # one row.
         shift = center[1] - sum(band["cy"] for band in bands) / len(bands)
         bands = [dict(band, cy=band["cy"] + shift) for band in bands]
@@ -748,7 +758,7 @@ def inward_feather(hard, radius: float):
 
 def validate_mask_params(params: dict) -> dict:
     """Range-check image-edit's mask parameters before any job exists."""
-    region = str(params.get("mask_region") or "").strip().lower()
+    region = canonical(params.get("mask_region"))
     centre = _centre(params.get("mask_center"), 2, "mask_center")
     if region:
         if region not in REGIONS:
@@ -915,7 +925,7 @@ JIGGLE_DRIVER_PATTERNS: dict[str, tuple[str, ...]] = {
     # it is the torso fallback for rigs with no breast bones at all.
     "chest": ("breast", "pectoral", "bust", "chest"),
     # Braids are hair by every measure except name: back-hair meshes are
-    # commonly weighted to Braid.* chains (verified on Juniper's HairTails).
+    # commonly weighted to Braid.* chains (verified on a real character's HairTails).
     "hair": ("hair", "braid"),
     "skirt": ("skirt",),
 }

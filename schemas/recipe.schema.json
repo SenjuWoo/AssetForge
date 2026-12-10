@@ -36,7 +36,8 @@
           "type": {"enum": ["string", "integer", "boolean"]},
           "default": {},
           "required": {"type": "boolean"},
-          "choices": {"type": "array"}
+          "choices": {"type": "array"},
+          "aliases": {"type": "object", "additionalProperties": {"type": "string"}}
         }
       }
     },
@@ -70,6 +71,10 @@
           "image.lattice",
           "blender.jiggle",
           "blender.retarget",
+          "blender.sdf_sculpt",
+          "blender.print_qa",
+          "blender.clay_sheet",
+          "blender.flatten",
           "blender.skills.build",
           "blender.skills.material",
           "blender.skills.qa",

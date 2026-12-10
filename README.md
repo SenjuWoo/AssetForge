@@ -20,9 +20,10 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Video editing.** `assetforge video` cuts, crops, scales, speeds up, reverses and boomerangs clips, makes seamless loops, stretches a loop to an exact length and frame count with motion interpolation, stamps a machine-readable timecode strip (so a shader or script can tell which frame a player shows), and pulls evenly spaced frames for texture atlases. Output is H.264 yuv420p, which every player and Media Foundation decode. No project needed; details in [docs/VIDEO.md](docs/VIDEO.md).
 - **Ask before you act.** `probe` reads any file or folder with no project and no writes: triangles, textures, rig, animations, which export budgets it fits, and the exact recipe command to run next.
 - **Game-ready meshes, enforced.** `mesh-gameready` collapses a sculpt-density GLB in Blender under a hard triangle cap (20,000 by default) and shrinks textures, then validates the result. Over the cap is a failure, not a warning.
-- **Thicker characters, by lattice.** `mesh-lattice` puts a real Blender lattice cage over a rigged `.blend` (body and clothing together, modifier before the Armature so the rig still poses it; Grease Pencil strokes included) and widens a named region — hips, thighs, chest, waist, belly, butt, `thicc` — with front/back-aware depth, saving a copy with the cage live. `image-lattice` does the same to a flat picture through a 2D B-spline cage. Both write front and three-quarter before/after comparisons. Details in [docs/LATTICE.md](docs/LATTICE.md).
-- **Baked jiggle bones.** `mesh-jiggle` adds secondary bones under chest/hair/skirt drivers, paints their weights, and bakes a spring simulation to rotation keys driven by the existing animation — bounce with no addon at runtime. Band centres can follow the skeleton itself (`anchor=bones` on `mesh-lattice`, VRM/Daz/Rigify names recognised), which is what makes the presets survive VRoid proportions; the VRM Add-on (`blender-vrm-addon` provider) is detected read-only.
+- **Proportion edits, by lattice.** `mesh-lattice` puts a real Blender lattice cage over a rigged `.blend` (body and clothing together, modifier before the Armature so the rig still poses it; Grease Pencil strokes included) and widens a named region — hips, thighs, chest, waist, belly, glutes, `hourglass` — with front/back-aware depth, saving a copy with the cage live. `image-lattice` does the same to a flat picture through a 2D B-spline cage. Both write front and three-quarter before/after comparisons. Details in [docs/LATTICE.md](docs/LATTICE.md).
+- **Baked secondary motion.** `mesh-jiggle` adds secondary bones under chest/hair/skirt drivers, paints their weights, and bakes a spring simulation to rotation keys driven by the existing animation — follow-through motion with no addon at runtime. Band centres can follow the skeleton itself (`anchor=bones` on `mesh-lattice`, VRM/Daz/Rigify names recognised), which is what makes the presets survive VRoid proportions; the VRM Add-on (`blender-vrm-addon` provider) is detected read-only.
 - **Motion from words, on your own rig.** `motion-generate` turns a prompt into a BVH clip (Kimodo-SOMA, local); `motion-retarget` puts any BVH on your rigged character and exports an animated GLB. The clip's rest pose is aligned to the character's first (Kimodo's SOMA rest, T-pose clips on A-pose rigs, clips facing another way), limbs are matched by skeleton structure where names mislead, and the motion is keyed back with its drift measured.
+- **Sculpts from code, checked for printing.** `sdf-sculpt` builds a model from a JSON tree of signed-distance shapes (smooth unions, crease cutters, hollow shells with an open rim), rejects a broken field before meshing, and writes a `.blend`, an STL, a GLB and clay previews. `print-qa` checks any mesh for printing with no triangle cap: watertight, sealed voids, inverted parts, islands, holes through a hollow wall. `blender-clay-sheet` renders clay views beside the reference; `blender-flatten` exports procedural materials as flat glTF values. Details in [docs/SCULPT.md](docs/SCULPT.md).
 - **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle in 1 to 16 facings, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all.
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
@@ -80,7 +81,7 @@ assetforge run mesh-gameready --input mesh=model.glb
 assetforge run sprite-render --input model.glb --set directions=8 --set pitch=30
 assetforge run texture-generate --set "prompt=worn oak floor planks" --set name=oak-planks
 assetforge run audio-sfx --set "prompt=a steel sword swinging through the air" --set name=swing
-assetforge validate ASSET --json
+assetforge validate ASSET --json                    # or a loose .glb path, no project needed
 assetforge export ASSET --target godot --dry-run --json
 assetforge engine-check model-gameready.glb          # Godot 4 imports and loads it
 ```
@@ -104,9 +105,13 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | Any mesh to one validated GLB | `mesh-convert` (FBX, OBJ, STL, PLY, glTF, USD, Alembic, `.blend`; rigs and animations kept) |
 | Inspect, validate, optimize a GLB | `glb-inspect`, `glb-optimize` |
 | Under a triangle budget | `mesh-gameready` (`budget=game` 20,000, `hero` 30,000, `accessory` 4,000) |
-| Reshape a character's proportions | `mesh-lattice` (3D/Grease Pencil cage in Blender), `image-lattice` (2D cage on a picture): `region=hips\|thighs\|chest\|waist\|belly\|butt\|thicc` |
-| Bounce for chest, hair, skirts | `mesh-jiggle` (secondary bones + baked spring keys, no addon at runtime) |
+| Reshape a character's proportions | `mesh-lattice` (3D/Grease Pencil cage in Blender), `image-lattice` (2D cage on a picture): `region=hips\|thighs\|chest\|waist\|belly\|glutes\|hourglass` |
+| Secondary motion for chest, hair, skirts | `mesh-jiggle` (secondary bones + baked spring keys, no addon at runtime) |
 | Motion on your character | `motion-generate` (text to BVH, Kimodo), then `motion-retarget` (BVH onto your rig, animated GLB) |
+| A printable model from shapes in JSON | `sdf-sculpt` (signed-distance tree, hollow shells with an open rim; [docs/SCULPT.md](docs/SCULPT.md)) |
+| 3D-print checks, any triangle count | `print-qa`, `blender-qa --set profile=print` |
+| Clay form review beside the reference | `blender-clay-sheet` |
+| A `.blend` with procedural materials to GLB | `blender-flatten` |
 | Edit a picture by prompt | `image-edit` (comfy-forge/SwarmUI img2img at native size; chain after `image-lattice` to repaint stretched shading) |
 | A 3D model from a picture | `comfy-3d` |
 | Sprites of a 3D model | `sprite-render` |

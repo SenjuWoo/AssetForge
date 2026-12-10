@@ -1,8 +1,38 @@
 # Changelog
 
-## 0.18.1 — 2026-12-09
+## 0.19.0 — 2026-12-10
 
-Housekeeping release: the agent runbook, README and the shipped skill descriptions were re-checked end to end and needed no wording changes. There are no functional changes; the full test suite, self-checks and release build were re-run for this version.
+Sculpts from code, checked for printing: a signed-distance sculpt recipe with hollow shells and an open rim, 3D-print checks with no triangle cap, clay review sheets and flat-material GLB export. GPU jobs now name the other programs on the card, a stalled audio model stops with a reason instead of hanging, and `validate` takes a loose GLB.
+
+### Added
+
+- Recipe `sdf-sculpt` (step `blender.sdf_sculpt`): a JSON tree of signed-distance primitives (sphere, ellipsoid, capsule, round cone, box, torus, V-wedge crease cutter, chain, bounded plane) and operations (smooth union, subtract, intersect, offset, shell, mirror, grooves), evaluated block-wise with per-primitive bounds and meshed with OpenVDB. Hollow shells are built in the field (`hollow: {wall, open_below}`; with no `inner`, a cropped body is hollowed from its uncropped shape so the cavity breaks through the cut with an even wall). Writes a `.blend`, STL, decimated GLB, clay previews, a contact sheet and optional field cross-sections. A bad document fails naming the node (`root.union[1].sphere.r`); an unbounded cutter is refused.
+- `SDF-CLIFF`: a field that jumps by more than three voxels between neighbours (which meshes as cracks) fails before export, naming 30 mm cells.
+- Recipe `print-qa` (step `blender.print_qa`) for `.blend`, STL, OBJ, PLY and GLB at any triangle count: `PRINT-WATERTIGHT`, `PRINT-VOIDS` (sealed cavities, by island volume and containment), `PRINT-NORMALS`, `PRINT-ISLANDS`, `PRINT-GENUS`, `PRINT-WALL-HOLES` (holes through a hollow wall, from the `inner_wall` attribute; the open rim is read from the object) and `PRINT-DEGENERATE`.
+- `blender-qa --set profile=game|render|print|roblox`. The print profile drops the triangle cap and runs the print checks even when upstream already failed, so a sealed void reported upstream as inward normals is named as a void.
+- Recipe `blender-clay-sheet` (step `blender.clay_sheet`): matte clay renders with Cycles on the GPU (OptiX, then CUDA, HIP, oneAPI, Metal, else CPU), denoised, lit to the model's size, from up to seven views including a closeup framed on the geometry above a height fraction; an optional `reference=` picture leads the sheet.
+- Recipe `blender-flatten` (step `blender.flatten`): procedural materials become flat glTF values for the export only (custom `gl_*` properties, then graph constants including a Mix of two colours, then the viewport colour; emission capped; `gl_vcol` exports a colour attribute). Material names are kept and the `.blend` is never saved.
+- `validate path/to/file.glb` checks a loose GLB with no project (`mode: "file"`); a text `.gltf` is pointed to `mesh-convert`, any other file type to `probe`.
+- `GPU-TENANTS`: GPU jobs read the card once (`nvidia-smi`) and name other heavy programs on it (ComfyUI, llama-server and their scripts or models); WARNING when it is busy or short on memory. `ASSETFORGE_GPU_PREFLIGHT=0` turns it off.
+- Audio worker watchdog: each stage (model load, each take, scoring) has a time limit; a stage with no progress ends the worker with exit 3 and `stalled` plus free VRAM in `result.json`, keeping saved takes (`ASSETFORGE_AUDIO_STALL_SECONDS`). MOSS checks free VRAM before loading: an `AUDIO-VRAM` WARNING below 10.5 GB, a clear stop below `ASSETFORGE_AUDIO_MIN_FREE_MIB` (default 6000).
+- `probe` routes JSON sculpt documents to `sdf-sculpt` (warning on a sealed hollow), STL/OBJ/PLY/`.blend` to `print-qa`, `.blend` to `blender-flatten` and `blender-clay-sheet`, and GLBs to `blender-clay-sheet`.
+- Recipe params may declare `aliases` (old spellings accepted without being listed in `choices`).
+- `docs/SCULPT.md`.
+
+### Changed
+
+- Lattice regions are named `glutes` and `hourglass` (default); `butt` and `thicc` keep working as aliases in every recipe and in `mask_region`. Public docs and recipe descriptions use neutral wording.
+- Blender still renders (jiggle, lattice, retarget and sprite previews) resolve an absolute path and fail when the file was not written, instead of reporting a picture that does not exist.
+- Cycles render steps run Blender from the temp folder, so GPU driver helpers that outlive Blender no longer hold the project folder open.
+
+### Fixed
+
+- `audio-voice`: a take longer than 30 s (a TTS run that did not stop) made Whisper raise and ended the whole set, leaving later lines unmade. Long takes are now transcribed long-form, and any transcript failure is recorded on that take (`asr_error`, scored as unheard) while the next take and line continue.
+- `docs/AUDIO.md`: prompt advice for short one-off sound effects (one clause, matching length, more takes), from runs where the longer phrasing failed CLAP.
+
+### Proven
+
+- Windows 11, Blender 5.3.1, RTX 4080 SUPER (2026-12-10): `sdf-sculpt` on an open hollow bust (every `PRINT-*` PASS, official glTF validator 0 errors) and on its sealed twin (exit 5, `PRINT-VOIDS`); `print-qa` on the sculpt's `.blend` (wall holes PASS from the stored rim) and STL (`NOT_TESTED`, no attribute); `blender-flatten` on a Mix-node cube (base colour 0.625/0.1/0.275, name kept, source bytes unchanged); `blender-clay-sheet` with a reference on OptiX; `GPU-TENANTS` naming a running ComfyUI and llama-server; the watchdog ending a stalled worker with exit 3; Whisper large-v3-turbo transcribing a 35 s take in the speech runtime without error.
 
 ## 0.18.0 — 2026-12-08
 
@@ -40,12 +70,12 @@ Owner audit release: motion from words now lands on your own rig (`motion-retarg
 
 ## 0.17.0 — 2026-12-07
 
-Masked prompt edits: `image-edit` can now confine the edit to a lattice band so the face stays pixel-identical while hips/thighs get repainted harder.
+Masked prompt edits: `image-edit` can now confine the edit to a lattice band so the face stays pixel-identical while the chosen body region gets repainted harder.
 
 ### Added
 
 - `image-edit` gains `mask_region=` (any lattice region name) and an optional `mask=` input: a feathered inpaint mask (white = edit here) is built from the region bands at source size, recorded as an artifact, and passed to comfy-forge's `-Mask`. Everything outside the mask is left alone, so masked edits can run creativity 0.5+ where the unmasked pass drifted identity. An explicit `mask=` input wins over `mask_region=`; the report names which mask was used.
-- Proven on Windows 11 (2026-12-07): stubbed-backend tests (auto-mask built at source size, explicit mask wins, report fields) and `region_mask` unit checks; real SwarmUI run on the owner's lattice-warped illustration with `mask_region=thicc` @ creativity 0.5 (recorded in STATE).
+- Proven on Windows 11 (2026-12-07): stubbed-backend tests (auto-mask built at source size, explicit mask wins, report fields) and `region_mask` unit checks; real SwarmUI run on a lattice-warped illustration with `mask_region=thicc` (now `hourglass`) @ creativity 0.5 (recorded in STATE).
 
 ## 0.16.0 — 2026-12-07
 
@@ -54,11 +84,11 @@ Prompt picture editing joins the recipe list: rework an existing picture by text
 ### Added
 
 - Recipe `image-edit` (new step `comfykit.edit`): the source picture goes in as the img2img init image at its own size (`width`/`height` 0), `creativity=` trades fidelity for change (default 0.45), and the result, a before/after comparison and a report (backend, prompt, preset/model, seed, creativity, source size) are recorded under an `EDIT-VISUAL` gate. With today's shipped presets this is prompt-guided img2img restyle; install a true instruction-edit model in SwarmUI (Qwen-Image-Edit, FLUX Kontext — none installed at release) and pass it as `model=` for instruction editing through the same path. Chains naturally after `image-lattice` to repaint shading the warp stretched; creativity above ~0.3 can drift identity, which the comparison exists to catch.
-- Proven on Windows 11 (2026-12-07): stubbed-backend recipe test (source size preserved, init image passed through, `IMAGE-EDIT` PASS / `EDIT-VISUAL` NOT_TESTED, prompt required) and a real run through a temporary SwarmUI on the owner's lattice-warped illustration (1002×1300 kept, Anima preset @ creativity 0.35 — completed, with visible face/expression drift at that strength, recorded in the comparison).
+- Proven on Windows 11 (2026-12-07): stubbed-backend recipe test (source size preserved, init image passed through, `IMAGE-EDIT` PASS / `EDIT-VISUAL` NOT_TESTED, prompt required) and a real run through a temporary SwarmUI on a lattice-warped illustration (1002×1300 kept, Anima preset @ creativity 0.35 — completed, with visible face/expression drift at that strength, recorded in the comparison).
 
 ## 0.15.0 — 2026-12-07
 
-Baked jiggle bones and skeleton-anchored lattice bands: bounce for chest, hair and skirts with no runtime addon, and band centres that follow the bones so presets survive VRoid/VRM proportions.
+Baked secondary-motion bones and skeleton-anchored lattice bands: follow-through for chest, hair and skirts with no runtime addon, and band centres that follow the bones so presets survive VRoid/VRM proportions.
 
 ### Added
 
@@ -69,14 +99,14 @@ Baked jiggle bones and skeleton-anchored lattice bands: bounce for chest, hair a
 
 ## 0.14.0 — 2026-12-07
 
-Lattice character reshaping joins the recipe list: make a rigged 3D character or a flat picture thicker in a named region (hips, thighs, chest, waist, belly, butt) through the same cage semantics Blender itself uses, with before/after evidence instead of a promise.
+Lattice character reshaping joins the recipe list: make a rigged 3D character or a flat picture wider or narrower in a named region (hips, thighs, chest, waist, belly and more) through the same cage semantics Blender itself uses, with before/after evidence instead of a promise.
 
 ### Added
 
 - Recipe `mesh-lattice` (new step `blender.lattice`): a real Blender lattice cage over a `.blend` or GLB — visible armature-deformed meshes (body and clothing together) plus Grease Pencil stroke objects (`GREASE_PENCIL_LATTICE`) — with smooth gaussian region bands in height fractions, depth pushed mostly toward the front of the body. The Lattice modifier is inserted before each target's Armature modifier so the rig still poses the reshaped body, and the shaped copy is saved with the cage live and editable; the source is never modified. `export_glb=true` also writes the cage baked into a GLB. Front-ortho and three-quarter before/after renders, a comparison picture, and a JSON report (targets, skipped objects with reasons, measured band spread) are recorded; `LATTICE-VISUAL` stays `NOT_TESTED` until a person approves the comparison. Blender 5.x API facts are coded from live probes, not tutorials: `points_u/v/w`, `co_deform` writes, `KEY_*` interpolation enums, cage built from data (no `lattice_add` operator).
 - Recipe `image-lattice` (new step `image.lattice`): the flat-picture form — a cubic B-spline control cage displaced by the same region bands (image fractions), the picture inverse-mapped through the cage and resampled per-pixel with Catmull-Rom bicubic (numpy, now in the optional `images` extra; a supersampled Pillow mesh warp is the no-numpy fallback). Pillow's mesh transform was measured first and rejected as the primary sampler: its per-quad affine steps comb hard ink edges on real art. Size and alpha are preserved (premultiplied); per-band subject extents are measured before/after (`LATTICE-2D`). Core hard dependencies stay zero.
 - Shared band math in `assetforge/lattice.py` (one preset table for both recipes), `probe` routes (`image-lattice` for a subject on a plain background, `mesh-lattice` for a `.blend`), and the guide `docs/LATTICE.md` (how Blender lattice, Grease Pencil lattice and the raster equivalent each work, parameters, and stated limits: standing-figure fractions, hair/particle systems, stroke thickness).
-- Proven on Windows 11 with Blender 5.3.0 (2026-12-07): synthetic rigged capsule + Grease Pencil fixture through the CLI (band RMS widening measured, lattice-before-armature order verified in the saved file, source bytes unchanged); a real 225 MB rigged character (Genesis 8 body, 26 targets, 425 widgets/hidden objects skipped, 0 failures) through the CLI with `region=thicc` — hip-band RMS width 0.286 → 0.322 (+12.6%); and `image-lattice` on a 1002×1300 illustration — hip band subject extent 780 → 840 px, thighs 897 → 960 px. Visual appearance of each remains gated on the recorded comparison preview.
+- Proven on Windows 11 with Blender 5.3.0 (2026-12-07): synthetic rigged capsule + Grease Pencil fixture through the CLI (band RMS widening measured, lattice-before-armature order verified in the saved file, source bytes unchanged); a real 225 MB rigged character (Genesis 8 body, 26 targets, 425 widgets/hidden objects skipped, 0 failures) through the CLI with `region=thicc` (now `hourglass`) — hip-band RMS width 0.286 → 0.322 (+12.6%); and `image-lattice` on a 1002×1300 illustration — hip band subject extent 780 → 840 px, thighs 897 → 960 px. Visual appearance of each remains gated on the recorded comparison preview.
 - `probe` and docs updated (`README.md`, `AGENTS.md`, `docs/RECIPES.md`, `docs/CAPABILITIES.md`, `DECISIONS.md`).
 
 ## 0.13.0 — 2026-12-06

@@ -13,11 +13,11 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import adapters, audio, comfybackend, gameready, gimp, images, lattice, motion, official, providers, sprites, texture
+from . import adapters, audio, comfybackend, gameready, gimp, gpuwatch, images, lattice, motion, official, providers, sprites, texture
 from .glb import GlbError, compare_glb, inspect_glb, repair_unit_vectors, validate_glb
 from .recipes import RecipeError, asset_name
 from .store import Asset, Job, Project, StoreError
-from .util import human_bytes, now_iso, sha256_file, slugify, write_json
+from .util import human_bytes, now_iso, read_json, sha256_file, slugify, write_json
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga", ".dds"}
 MESH_SUFFIXES = {".glb"}
@@ -584,7 +584,12 @@ def _blender_skills_qa(ctx: Context) -> dict:
     visual_status, visual_detail = _blender_visual_review(visual_review, approval_note)
 
     qa_script = skills_dir / "blender-asset-qa" / "scripts" / "qa_check.py"
-    args = ["--profile", "game", *selection]
+    profile = str(ctx.params.get("profile") or "game")
+    if profile not in ("game", "render", "print", "roblox"):
+        raise RunFailed(f"profile must be game, render, print or roblox, got {profile!r}")
+    # qa_check skips its overlap checks above --max-tris and still passes; a print shell is often
+    # over the 300k default, so print runs with no cap (AssetForge's print checks follow).
+    args = ["--profile", profile, *(["--max-tris", "100000000"] if profile == "print" else []), *selection]
     data, _ = adapters.blender_skills_exec(
         skills, blender, qa_script, args, blend=blend,
         timeout=float(ctx.params.get("timeout") or 300), cwd=ctx.project.root,
@@ -652,6 +657,11 @@ def _blender_skills_qa(ctx: Context) -> dict:
         "reviews": reviews,
     }
     ctx.asset.save()
+    if errors and profile == "print" and "blender.print_qa" in (ctx.recipe.get("steps") or []):
+        # Let the print checks run and name the real cause (upstream calls a sealed void "normals pointing
+        # inward"); BLENDER-QA stays FAIL and the print step fails the job afterwards.
+        ctx.outputs["qa_failed"] = f"blender-asset-qa gate failed: {errors[0]}"
+        return {"status": "WARNING", "detail": ctx.outputs["qa_failed"] + "; AssetForge print checks follow"}
     if errors:
         raise ValidationFailed(f"blender-asset-qa gate failed: {errors[0]}")
     if warnings and not warnings_accepted:
@@ -955,7 +965,7 @@ def _edit_mask(ctx: Context, params: dict, source: Path, info: dict):
 
     mask_path = ctx.copied.get("mask")
     protect_path = ctx.copied.get("protect")
-    region = str(params.get("mask_region") or "").strip().lower()
+    region = lattice.canonical(params.get("mask_region"))
     if mask_path is None and not region and protect_path is None:
         return None, None, None, None, None
     try:
@@ -1439,6 +1449,7 @@ def _audio_voice(ctx: Context) -> dict:
     except audio.AudioError as exc:
         raise RunFailed(str(exc)) from exc
     _record_takes(ctx, result, work)
+    _worker_warnings(ctx, result)
     items = []
     for item in result["items"]:
         entry = {"name": item["name"], "source": Path(item["best"]), "text": item["text"], "kind": "speech",
@@ -1463,6 +1474,23 @@ def _audio_voice(ctx: Context) -> dict:
     return {"status": "PASS", "detail": detail}
 
 
+def _gpu_tenants(ctx: Context) -> None:
+    """The GPU-TENANTS check, once per job, from the reading the GPU lock took (gpuwatch)."""
+    noted = gpuwatch.take()
+    if noted is None or any(item.get("id") == "GPU-TENANTS" for item in ctx.validation):
+        return
+    ctx.validation.append({"artifact": None, "id": "GPU-TENANTS", "status": noted["status"], "detail": noted["detail"]})
+    snap = noted.get("snapshot")
+    if snap is not None:
+        ctx.asset.manifest.setdefault("provenance", {})["gpu"] = {
+            key: snap.get(key) for key in ("util", "used_mib", "total_mib", "free_mib", "tenants")}
+
+
+def _worker_warnings(ctx: Context, result: dict) -> None:
+    for note in result.get("warnings") or []:
+        ctx.validation.append({"artifact": None, "id": "AUDIO-VRAM", "status": "WARNING", "detail": str(note)})
+
+
 def _audio_sfx(ctx: Context) -> dict:
     runtime = _audio_runtime(ctx, "moss-sfx")
     lines = _audio_lines(ctx, "prompts", "prompt")
@@ -1479,6 +1507,7 @@ def _audio_sfx(ctx: Context) -> dict:
     except audio.AudioError as exc:
         raise RunFailed(str(exc)) from exc
     _record_takes(ctx, result, work)
+    _worker_warnings(ctx, result)
     items = []
     for item in result["items"]:
         entry = {"name": item["name"], "source": Path(item["best"]), "text": item["text"], "kind": "sfx",
@@ -2220,6 +2249,272 @@ def _comfyforge_model3d(ctx: Context) -> dict:
     return {"status": "PASS", "detail": f"{model.name} ({result.get('triangles') or '?'} triangles, {variant}) through {how}"}
 
 
+def _num_param(params: dict, key: str, default: float, low: float, high: float) -> float:
+    """A float parameter given as text (recipe params are strings for decimals), range-checked."""
+    raw = str(params.get(key) if params.get(key) not in (None, "") else default).strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        raise RunFailed(f"{key} must be a number, got {raw!r}") from None
+    if not low <= value <= high:
+        raise RunFailed(f"{key} must be from {low:g} to {high:g}, got {raw}")
+    return value
+
+
+def _views_param(params: dict, default: str, allowed: tuple[str, ...]) -> list[str]:
+    views = [item.strip() for item in str(params.get("views") or default).split(",") if item.strip()]
+    unknown = [item for item in views if item not in allowed]
+    if unknown or not views:
+        raise RunFailed(f"views must be a comma list of {', '.join(allowed)}; got {', '.join(unknown) or 'none'}")
+    return views
+
+
+SCULPT_VIEWS = ("front", "q34", "side", "back", "q34back", "top")
+CLAY_VIEWS = SCULPT_VIEWS + ("closeup",)
+
+
+def _sdf_sculpt_args(params: dict) -> dict:
+    return {
+        "voxel": _num_param(params, "voxel", 0.0, 0.0, 0.05),
+        "scale": _num_param(params, "scale", 1.0, 0.001, 1000.0),
+        "decimate": _num_param(params, "decimate_glb", 0.25, 0.01, 1.0),
+        "smooth": int(params.get("smooth_iters") if params.get("smooth_iters") is not None else 4),
+        "views": _views_param(params, "front,q34,side,back", SCULPT_VIEWS),
+        "slices": int(params.get("slices") or 0),
+    }
+
+
+def _contact_sheet(ctx: Context, paths: list[Path], target: Path, label: str) -> Path | None:
+    """One row of pictures with a label (the comparison grid writer), or None without Pillow."""
+    if not paths:
+        return None
+    try:
+        lattice.compare_grid([paths], target, labels=[label])
+    except ImportError:
+        return None
+    ctx.artifact(target, "preview", target.stem)
+    return target
+
+
+def _render_cwd() -> Path:
+    """Working folder for Blender runs that render with Cycles. The NVIDIA driver starts helper processes
+    (nvngx_update) that inherit it and outlive Blender by seconds, holding the folder open; every path
+    these scripts take is absolute, so they run from the temp folder instead of the project."""
+    import tempfile
+
+    return Path(tempfile.gettempdir())
+
+
+def _gpu_render_turn(enabled: bool):
+    """The AssetForge GPU lock around a Cycles render, so it queues behind the image, audio and 3D jobs
+    instead of sharing the card with them (the lock also records other programs on the GPU)."""
+    import contextlib
+
+    return audio.gpu_lock() if enabled else contextlib.nullcontext()
+
+
+def _blender_sdf_sculpt(ctx: Context) -> dict:
+    provider = _provider(ctx, "blender")
+    spec = ctx.input("spec") if "spec" in ctx.copied else next(
+        (path for path in ctx.copied.values() if path.suffix.lower() == ".json"), None)
+    if spec is None:
+        raise RunFailed("sdf-sculpt needs the JSON field description as --input")
+    try:
+        doc = read_json(spec)
+    except (OSError, ValueError) as exc:
+        raise RunFailed(f"{spec.name} is not readable JSON: {exc}") from exc
+    if not isinstance(doc, dict) or "root" not in doc:
+        raise RunFailed(f"{spec.name} needs a \"root\" node (see docs/SCULPT.md)")
+    clean = _sdf_sculpt_args(ctx.params)
+    base = _base(spec)
+    out_blend = ctx.asset.path("outputs", f"{base}.blend")
+    out_glb = ctx.asset.path("outputs", f"{base}.glb")
+    out_stl = ctx.asset.path("outputs", f"{base}.stl") if ctx.params.get("export_stl", True) else None
+    previews = bool(ctx.params.get("previews", True))
+    preview_dir = ctx.asset.path("previews", f"{base}-sculpt")
+    args = [f"--spec={spec}", f"--out-blend={out_blend}", f"--out-glb={out_glb}",
+            f"--voxel={clean['voxel']:g}", f"--scale={clean['scale']:g}", f"--smooth-iters={clean['smooth']}",
+            f"--keep-largest={1 if ctx.params.get('keep_largest', True) else 0}",
+            f"--decimate-glb={clean['decimate']:g}", f"--front={ctx.params.get('front') or '-y'}"]
+    if out_stl is not None:
+        args.append(f"--out-stl={out_stl}")
+    if previews:
+        args += [f"--preview-dir={preview_dir}", f"--preview-size={int(ctx.params.get('preview_size') or 600)}",
+                 f"--samples={int(ctx.params.get('samples') or 32)}", f"--views={','.join(clean['views'])}",
+                 f"--slices={clean['slices']}"]
+    try:
+        with _gpu_render_turn(previews):
+            result = adapters.blender_script(provider, "sdf_sculpt.py", "SDFSCULPT ", args,
+                                             cwd=_render_cwd() if previews else ctx.project.root,
+                                             timeout=float(ctx.params.get("timeout") or 1800), what="mesh the field")
+    except audio.AudioError as exc:
+        raise RunFailed(str(exc)) from exc
+    report = result["report"]
+    ctx.report(f"{base}-sculpt.json", report)
+    ctx.outputs["blend"] = out_blend
+    ctx.artifact(out_blend, "source", "sculpt blend")
+    ctx.outputs["mesh"] = out_glb
+    ctx.artifact(out_glb, "mesh", "sculpt GLB (decimated)")
+    ctx.asset.set_primary("mesh", out_glb)
+    if out_stl is not None and out_stl.is_file():
+        ctx.artifact(out_stl, "print", "sculpt STL (full resolution)")
+    views = []
+    for name in report.get("previews") or []:
+        path = preview_dir / name
+        if path.is_file():
+            ctx.artifact(path, "preview", name)
+            if name.startswith("sculpt-"):
+                views.append(path)
+    sheet = _contact_sheet(ctx, views, ctx.asset.path("previews", f"{base}-sculpt-sheet.png"),
+                           "CLAY: " + " | ".join(path.stem.removeprefix("sculpt-") for path in views)) if views else None
+    printed = report.get("print") or {}
+    for check in printed.get("checks") or []:
+        ctx.validation.append({"artifact": out_blend.name, **check})
+    for note in report.get("warnings") or []:
+        ctx.validation.append({"artifact": out_blend.name, "id": "SDF-WALL", "status": "WARNING", "detail": note})
+    visual_status, visual_detail = _blender_visual_review(
+        str(ctx.params.get("visual_review") or "pending"), str(ctx.params.get("approval_note") or ""))
+    ctx.validation.append({"artifact": (sheet or out_blend).name, "id": "SDF-VISUAL", "status": visual_status,
+                           "detail": visual_detail if previews else "previews off; render and look before shipping"})
+    field, mesh = report.get("field") or {}, report.get("mesh") or {}
+    removed = (report.get("keep_largest") or {}).get("removed") or 0
+    detail = (f"{field.get('voxel_mm')} mm voxels over {field.get('grid')} ({field.get('evaluated_share', 0) * 100:.0f}% "
+              f"evaluated) -> {mesh.get('faces')} faces (GLB {mesh.get('glb_faces')}); print checks {printed.get('status')}"
+              + (f"; {removed} small island(s) removed" if removed else "") + f"; {report.get('seconds')} s")
+    failed = [check["id"] for check in printed.get("checks") or [] if check["status"] == "FAIL"]
+    if failed:
+        return {"status": "FAIL", "detail": detail + "; failing: " + ", ".join(failed)}
+    return {"status": "WARNING" if printed.get("status") == "WARNING" or report.get("warnings") else "PASS",
+            "detail": detail}
+
+
+def _blender_print_qa(ctx: Context) -> dict:
+    profile = str(ctx.params.get("profile") or "print")
+    if profile != "print":
+        return {"status": "NOT_TESTED", "detail": f"profile {profile}: the 3D-print checks run with profile=print"}
+    provider = _provider(ctx, "blender")
+    source = ctx.outputs.get("blend")
+    if source is None:
+        source = next((path for path in ctx.copied.values() if path.is_file()), None)
+    if source is None:
+        raise RunFailed("print checks need a .blend, .stl, .obj, .ply or .glb as --input")
+    source = Path(source)
+    args = [f"--objects={ctx.params.get('object') or ctx.params.get('objects') or ''}"]
+    if str(ctx.params.get("rim_below") or "").strip():
+        args.append(f"--rim-below={_num_param(ctx.params, 'rim_below', 0.0, -100.0, 100.0):g}")
+    if str(ctx.params.get("rim_margin") or "").strip():
+        args.append(f"--rim-margin={_num_param(ctx.params, 'rim_margin', 0.0, 0.0, 1.0):g}")
+    result = adapters.blender_script(provider, "print_qa.py", "PRINTQA ", args, source=source, cwd=ctx.project.root,
+                                     timeout=float(ctx.params.get("timeout") or 600), what="check the mesh for printing")
+    report = result["report"]
+    ctx.report(f"{_base(source)}-print-qa.json", report)
+    failing = []
+    for item in report.get("objects") or []:
+        for check in item.get("checks") or []:
+            ctx.validation.append({"artifact": f"{source.name}:{item.get('name')}", **check})
+            if check["status"] == "FAIL":
+                failing.append(f"{item.get('name')} {check['id']}")
+    facts = [f"{item.get('name')}: {item['facts'].get('triangles')} tris, {item['facts'].get('islands')} island(s), "
+             f"{item['facts'].get('volume_cm3')} cm3" for item in report.get("objects") or [] if item.get("facts")]
+    detail = "; ".join(facts[:4]) or "no mesh facts"
+    upstream = ctx.outputs.get("qa_failed")
+    if failing or upstream:
+        return {"status": "FAIL", "detail": detail + ("; failing: " + ", ".join(failing[:6]) if failing else "")
+                + (f"; {upstream}" if upstream else "")}
+    return {"status": report.get("status") or "PASS", "detail": detail}
+
+
+def _blender_clay_sheet(ctx: Context) -> dict:
+    provider = _provider(ctx, "blender")
+    source = ctx.input("model") if "model" in ctx.copied else next(
+        (path for name, path in ctx.copied.items() if name != "reference" and path.is_file()), None)
+    if source is None:
+        raise RunFailed("blender-clay-sheet needs a model (.blend, .glb, .stl, .obj, .ply, .fbx) as --input")
+    views = _views_param(ctx.params, "front,q34,side,back,closeup", CLAY_VIEWS)
+    closeup = _num_param(ctx.params, "closeup", 0.82, 0.05, 0.98)
+    out_dir = ctx.asset.path("previews", f"{_base(source)}-clay")
+    args = [f"--out-dir={out_dir}", f"--views={','.join(views)}", f"--samples={int(ctx.params.get('samples') or 48)}",
+            f"--width={int(ctx.params.get('width') or 600)}", f"--height={int(ctx.params.get('height') or 800)}",
+            f"--closeup={closeup:g}", f"--objects={ctx.params.get('objects') or ''}",
+            f"--front={ctx.params.get('front') or '-y'}"]
+    if ctx.params.get("keep_materials"):
+        args.append("--keep-materials")
+    try:
+        with _gpu_render_turn(True):
+            result = adapters.blender_script(provider, "clay_sheet.py", "CLAYSHEET ", args, source=source,
+                                             cwd=_render_cwd(), timeout=float(ctx.params.get("timeout") or 1200),
+                                             what="render the clay views")
+    except audio.AudioError as exc:
+        raise RunFailed(str(exc)) from exc
+    report = result["report"]
+    ctx.report(f"{_base(source)}-clay.json", report)
+    pictures = []
+    reference = ctx.copied.get("reference")
+    if reference is not None and reference.is_file():
+        pictures.append(reference)
+    for name in report.get("views") or []:
+        path = out_dir / name
+        if not path.is_file():
+            raise RunFailed(f"Blender reported {name} but it is not on disk")
+        ctx.artifact(path, "preview", name)
+        pictures.append(path)
+    labels = (["reference"] if reference is not None else []) + [name.removeprefix("clay-").removesuffix(".png")
+                                                                 for name in report.get("views") or []]
+    sheet = _contact_sheet(ctx, pictures, ctx.asset.path("previews", f"{_base(source)}-clay-sheet.png"),
+                           " | ".join(labels).upper())
+    if sheet is not None:
+        ctx.asset.set_primary("image", sheet)
+    ctx.validation.append({"artifact": (sheet or out_dir).name, "id": "CLAY-RENDER", "status": "PASS",
+                           "detail": f"{len(report.get('views') or [])} clay view(s) at {report.get('size')} with "
+                                     f"{report.get('samples')} samples on {report.get('render_backend')}"
+                                     + ("; reference placed first" if reference is not None else "")})
+    visual_status, visual_detail = _blender_visual_review(
+        str(ctx.params.get("visual_review") or "pending"), str(ctx.params.get("approval_note") or ""))
+    ctx.validation.append({"artifact": (sheet or out_dir).name, "id": "CLAY-VISUAL", "status": visual_status,
+                           "detail": visual_detail})
+    return {"status": "PASS", "detail": f"{len(report.get('views') or [])} view(s), {report.get('seconds')} s"
+                                        + (f"; sheet {sheet.name}" if sheet else "")}
+
+
+def _blender_flatten(ctx: Context) -> dict:
+    provider = _provider(ctx, "blender")
+    source = ctx.outputs.get("blend") or next((path for path in ctx.copied.values() if path.is_file()), None)
+    if source is None or Path(source).suffix.lower() != ".blend":
+        raise RunFailed("blender-flatten needs a .blend as --input")
+    source = Path(source)
+    out_glb = ctx.asset.path("outputs", f"{_base(source)}-flat.glb")
+    decimate = _num_param(ctx.params, "decimate", 0.3, 0.0, 1.0)
+    cap = _num_param(ctx.params, "emission_cap", 5.0, 0.0, 1000.0)
+    args = [f"--out-glb={out_glb}", f"--decimate={decimate:g}",
+            f"--decimate-over={int(ctx.params.get('decimate_over') or 40000)}",
+            f"--objects={ctx.params.get('objects') or ''}", f"--emission-cap={cap:g}"]
+    result = adapters.blender_script(provider, "flatten.py", "FLATTEN ", args, blend=source, cwd=ctx.project.root,
+                                     timeout=float(ctx.params.get("timeout") or 900), what="flatten the materials")
+    report = result["report"]
+    ctx.report(f"{_base(source)}-flatten.json", report)
+    ctx.outputs["mesh"] = out_glb
+    ctx.artifact(out_glb, "mesh", "flat-material GLB")
+    ctx.asset.set_primary("mesh", out_glb)
+    materials = report.get("materials") or []
+    fallback = report.get("viewport_fallback") or []
+    missing = report.get("missing_vertex_colors") or []
+    capped = [item["material"] for item in materials if (item.get("values") or {}).get("emission_capped")]
+    status = "WARNING" if fallback or missing else "PASS"
+    detail = f"{len(materials)} material(s) flattened"
+    if fallback:
+        detail += (f"; {len(fallback)} took the viewport colour because their graph has no constant colour "
+                   f"({', '.join(fallback[:6])}): set gl_color on them for an exact value")
+    if missing:
+        detail += f"; gl_vcol names a colour attribute the mesh lacks: {', '.join(missing[:6])}"
+    if capped:
+        detail += f"; emission capped at {cap:g} on {', '.join(capped[:6])}"
+    if report.get("decimated"):
+        detail += "; decimated: " + ", ".join(f"{item['object']} ({item['vertices']} verts x{item['ratio']:g})"
+                                              for item in report["decimated"][:6])
+    ctx.validation.append({"artifact": out_glb.name, "id": "FLATTEN-001", "status": status, "detail": detail})
+    return {"status": status, "detail": detail}
+
+
 def _blender_lattice(ctx: Context) -> dict:
     provider = _provider(ctx, "blender")
     source = ctx.outputs.get("blend")
@@ -2507,7 +2802,7 @@ def _image_lattice(ctx: Context) -> dict:
     ctx.validation.append({"artifact": made[0].name, "id": "LATTICE-VISUAL", "status": "NOT_TESTED",
                            "detail": "the warped picture was not looked at; compare it with the source in the preview"})
     return {"status": _worst(statuses),
-            "detail": f"{len(made)} picture(s) reshaped through a 2D lattice cage ({ctx.params.get('region') or 'thicc'})"}
+            "detail": f"{len(made)} picture(s) reshaped through a 2D lattice cage ({lattice.canonical(ctx.params.get('region') or lattice.DEFAULT_REGION)})"}
 
 
 def _asset_record(ctx: Context) -> dict:
@@ -2545,6 +2840,10 @@ HANDLERS = {
     "blender.lattice": _blender_lattice,
     "blender.jiggle": _blender_jiggle,
     "blender.retarget": _blender_retarget,
+    "blender.sdf_sculpt": _blender_sdf_sculpt,
+    "blender.print_qa": _blender_print_qa,
+    "blender.clay_sheet": _blender_clay_sheet,
+    "blender.flatten": _blender_flatten,
     "blender.skills.build": _blender_skills_build,
     "blender.skills.material": _blender_skills_material,
     "blender.skills.qa": _blender_skills_qa,
@@ -2650,6 +2949,10 @@ STEP_PROVIDERS = {
     "blender.lattice": ["blender", "pillow"],
     "blender.jiggle": ["blender", "pillow"],
     "blender.retarget": ["blender", "blender-skills", "pillow"],
+    "blender.sdf_sculpt": lambda params: ["blender"] + (["pillow?"] if params.get("previews", True) else []),
+    "blender.print_qa": lambda params: ["blender"] if str(params.get("profile") or "print") == "print" else [],
+    "blender.clay_sheet": ["blender", "pillow?"],
+    "blender.flatten": ["blender"],
     **{f"blender.skills.{name}": ["blender-skills", "blender"] for name in ("build", "material", "qa", "export", "run")},
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
     "comfykit.edit": ["comfy-forge"],
@@ -2728,6 +3031,16 @@ def _check_params(recipe: dict, params: dict) -> None:
             _retarget_scale(params.get("bvh_scale"))
         except RunFailed as exc:
             raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+    for step, check in (("blender.sdf_sculpt", _sdf_sculpt_args),
+                        ("blender.clay_sheet", lambda p: (_views_param(p, "front,q34,side,back,closeup", CLAY_VIEWS),
+                                                          _num_param(p, "closeup", 0.82, 0.05, 0.98))),
+                        ("blender.flatten", lambda p: (_num_param(p, "decimate", 0.3, 0.0, 1.0),
+                                                       _num_param(p, "emission_cap", 5.0, 0.0, 1000.0)))):
+        if step in recipe.get("steps", []):
+            try:
+                check(params)
+            except RunFailed as exc:
+                raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
     if "comfykit.edit" in recipe.get("steps", []):
         try:
             lattice.validate_mask_params(params)
@@ -2800,7 +3113,12 @@ def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: di
             handler = HANDLERS.get(step)
             if handler is None:
                 raise RunFailed(f"no handler for {step}")
-            result = handler(ctx)
+            gpuwatch.take()
+            try:
+                result = handler(ctx)
+            finally:
+                # Recorded on a failed step too: a stall is when it matters most.
+                _gpu_tenants(ctx)
             status = result.get("status", "PASS")
             job.step(step, "OK" if status in ("PASS", "WARNING", "NOT_TESTED") else "FAIL", result.get("detail", ""), outcome=status)
             if status == "FAIL":

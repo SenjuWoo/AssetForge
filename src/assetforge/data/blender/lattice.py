@@ -5,7 +5,7 @@ command line) or a GLB (imported here). Bands, presets and the displacement
 math live in assetforge.lattice so the headless recipe and the tests share
 one definition; this script only drives bpy.
 
-    blender -b in.blend -P lattice.py -- --out-blend out.blend --region thicc
+    blender -b in.blend -P lattice.py -- --out-blend out.blend --region hourglass
             --preview-dir previews [--out-glb out.glb]
 
 Blender 5.x API notes (proved live, not from tutorials): lattice resolution
@@ -29,10 +29,22 @@ if not _src:
 if _src not in sys.path:
     sys.path.insert(0, _src)
 
-from assetforge.lattice import BONE_ANCHORS, bands_3d, displace_point  # noqa: E402
+from assetforge.lattice import BONE_ANCHORS, bands_3d, canonical, displace_point  # noqa: E402
 
 WIDGET_PREFIXES = ("WGT-", "cs_", "Bone.Shape")
 LATTICE_NAME = "AF_Lattice"
+
+
+def _still(scene, path):
+    """Render one frame to an absolute path and confirm the file exists. A relative
+    path resolves against the saved .blend, not the working folder, and Blender
+    reports success either way."""
+    path = os.path.abspath(path)
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    if not os.path.isfile(path):
+        raise RuntimeError(f"the render reported success but wrote no file: {path}")
+    return path
 
 
 def _use_eevee(scene):
@@ -54,7 +66,7 @@ def _args():
     parser.add_argument("--input", default="")
     parser.add_argument("--out-blend", required=True)
     parser.add_argument("--out-glb", default="")
-    parser.add_argument("--region", default="thicc")
+    parser.add_argument("--region", default="hourglass")
     parser.add_argument("--amount", type=float, default=0.0)
     parser.add_argument("--depth", type=float, default=0.0)
     parser.add_argument("--falloff", type=float, default=1.0)
@@ -264,8 +276,7 @@ def _render_pair(preview_dir, targets, lattice_mods, front_sign, low, high, size
             for cam, view in ((front_cam, "front"), (tq_cam, "threequarter")):
                 scene.camera = cam
                 name = f"lattice-{view}-{tag}.png"
-                scene.render.filepath = os.path.join(preview_dir, name)
-                bpy.ops.render.render(write_still=True)
+                _still(scene, os.path.join(preview_dir, name))
                 written[name] = True
     finally:
         for mod in lattice_mods:
@@ -317,7 +328,7 @@ def main() -> int:
             (low[2] + high[2]) / 2,
         )
     if args.anchor == "bones" and not args.center:
-        patterns = BONE_ANCHORS.get(args.region, ())
+        patterns = BONE_ANCHORS.get(canonical(args.region), ())
         preferred = []
         for obj in picked:
             for mod in getattr(obj, "modifiers", []):

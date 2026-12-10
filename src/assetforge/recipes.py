@@ -38,6 +38,10 @@ STEP_NAMES = {
     "image.lattice",
     "blender.jiggle",
     "blender.retarget",
+    "blender.sdf_sculpt",
+    "blender.print_qa",
+    "blender.clay_sheet",
+    "blender.flatten",
     "blender.skills.build",
     "blender.skills.material",
     "blender.skills.qa",
@@ -100,6 +104,11 @@ def _validate(recipe: dict, source: str) -> dict:
         choices = spec.get("choices")
         if choices is not None and not isinstance(choices, list):
             raise RecipeError(f"{source}: param {name!r} choices must be a list")
+        aliases = spec.get("aliases")
+        if aliases is not None and (not isinstance(aliases, dict)
+                                    or any(not isinstance(v, str) or (choices and v not in choices)
+                                           for v in aliases.values())):
+            raise RecipeError(f"{source}: param {name!r} aliases must map names to its choices")
     recipe.setdefault("input", {})
     named = recipe.get("inputs") or {}
     if not isinstance(named, dict):
@@ -186,6 +195,10 @@ def parse_value(name: str, raw: str, spec: dict):
                 raise RecipeError(f"{name} must be true or false, got {raw!r}")
     else:
         value = raw
+    aliases = spec.get("aliases")
+    if aliases and isinstance(value, str):
+        # Older spellings keep working without being advertised in `choices`.
+        value = aliases.get(value.strip().lower(), value)
     choices = spec.get("choices")
     if choices and value not in choices:
         raise RecipeError(f"{name} must be one of {', '.join(map(str, choices))}")

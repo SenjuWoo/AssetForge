@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "blender-clay-sheet",
+  "title": "Clay render sheet for form review",
+  "description": "Renders a model (.blend, GLB, STL, OBJ, PLY, FBX) in matte clay from several views with Cycles on the GPU (OptiX, then CUDA, HIP, oneAPI, Metal, else CPU), denoising and three area lights sized to the subject, and assembles one contact sheet with the reference picture (--input reference=PICTURE) first. Views: front, q34, side, back, q34back, top and closeup (the top part of the model, the head of a figure, at the closeup height fraction). keep_materials renders the file's own materials instead of clay. The model's own lights are switched off for the sheet; the source file is not modified.",
+  "input": {
+    "name": "model",
+    "kind": "file",
+    "required": true
+  },
+  "inputs": {
+    "reference": {
+      "kind": "image",
+      "required": false
+    }
+  },
+  "params": {
+    "views": {
+      "type": "string",
+      "default": "front,q34,side,back,closeup"
+    },
+    "samples": {
+      "type": "integer",
+      "default": 48
+    },
+    "width": {
+      "type": "integer",
+      "default": 600
+    },
+    "height": {
+      "type": "integer",
+      "default": 800
+    },
+    "closeup": {
+      "type": "string",
+      "default": "0.82",
+      "description": "height fraction the closeup centres on (0.05-0.98)"
+    },
+    "objects": {
+      "type": "string",
+      "default": "",
+      "description": "comma list of object names to show; empty = every visible mesh"
+    },
+    "keep_materials": {
+      "type": "boolean",
+      "default": false
+    },
+    "front": {
+      "type": "string",
+      "default": "-y",
+      "choices": [
+        "-y",
+        "+y"
+      ]
+    },
+    "visual_review": {
+      "type": "string",
+      "default": "pending",
+      "choices": [
+        "pending",
+        "approved"
+      ]
+    },
+    "approval_note": {
+      "type": "string",
+      "default": ""
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 1200
+    }
+  },
+  "steps": [
+    "blender.clay_sheet",
+    "asset.record"
+  ]
+}

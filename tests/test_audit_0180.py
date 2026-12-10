@@ -303,13 +303,13 @@ class CageInverse(unittest.TestCase):
         picture = _stripes()
         for amount in (50, 120, 150):
             stats = {}
-            out = lattice.warp_image(picture, lattice.bands_2d("thicc", amount, 0, 1.0), None, 1.0, stats)
+            out = lattice.warp_image(picture, lattice.bands_2d("hourglass", amount, 0, 1.0), None, 1.0, stats)
             with self.subTest(amount=amount):
                 self.assertEqual(_count_runs(out, int(0.6 * 520)), 11)
                 self.assertLessEqual(stats["inverse_residual_px"], lattice.INVERSE_TOLERANCE + 1e-6)
 
     def test_scalar_inverse_round_trips(self):
-        cage = lattice._Cage(400, 520, lattice.bands_2d("thicc", 120, 0, 1.0), 200.0, 1.0)
+        cage = lattice._Cage(400, 520, lattice.bands_2d("hourglass", 120, 0, 1.0), 200.0, 1.0)
         for x, y in ((200.0, 312.0), (130.0, 300.0), (260.0, 420.0)):
             sx, sy = cage.inverse(x, y)
             fx, fy = cage.forward(sx, sy)
@@ -377,8 +377,8 @@ class EditMasks(unittest.TestCase):
             filled = np.nonzero(np.asarray(mask).max(axis=1) > 128)[0]
             return int(filled.min()), int(filled.max())
 
-        plain = rows(lattice.region_mask(400, 800, "thicc", feather=0))
-        moved = rows(lattice.region_mask(400, 800, "thicc", center=(0.5, 0.55), feather=0))
+        plain = rows(lattice.region_mask(400, 800, "hourglass", feather=0))
+        moved = rows(lattice.region_mask(400, 800, "hourglass", center=(0.5, 0.55), feather=0))
         self.assertAlmostEqual(moved[1] - moved[0], plain[1] - plain[0], delta=4)
 
     def test_inward_feather_is_zero_outside_the_shape(self):

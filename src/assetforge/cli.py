@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 
 from . import __version__
 
@@ -296,6 +297,11 @@ def capabilities_payload(project=None) -> dict:
         {"id": "image-lattice", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"], "note": "2D B-spline cage per body region; exact inverse (0.05 px), directional LATTICE-2D evidence"},
         {"id": "mesh-lattice", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "Blender lattice cage before the Armature (Grease Pencil included); before/after renders, measured band widths"},
         {"id": "mesh-jiggle", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "secondary bones under chest/hair/skirt drivers with a baked spring; no addon at runtime"},
+        {"id": "sdf-sculpt", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "JSON signed-distance tree meshed with OpenVDB; hollow shells with an open rim, cliff scan, print checks, .blend/STL/GLB"},
+        {"id": "print-qa", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "3D-print checks at any triangle count: watertight, sealed voids, inverted parts, islands, wall holes"},
+        {"id": "blender-clay-sheet", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "clay renders from several views beside a reference picture (Cycles on the GPU)"},
+        {"id": "blender-flatten", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "procedural materials as flat glTF values for export; the .blend is not saved"},
+        {"id": "gpu-tenants", "status": "IMPLEMENTED", "provider": "nvidia-smi", "available": True, "note": "GPU jobs name other programs on the card (GPU-TENANTS); ASSETFORGE_GPU_PREFLIGHT=0 turns it off"},
         {"id": "gimp-text", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "text layer through gimp-mcp with headless GIMP"},
         {"id": "gimp-cutout", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "fuzzy-select cut-out through gimp-mcp with headless GIMP"},
         {"id": "gimp-mcp-server", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "assetforge gimp-mcp: gimp-mcp's stdio server with a headless GIMP behind it"},
@@ -822,16 +828,52 @@ def cmd_inspect(args) -> int:
     return 0
 
 
-def cmd_validate(args) -> int:
-    from . import exporters
-    from .store import StoreError
+def _validate_loose_file(path: Path) -> dict | int:
+    """`validate FILE` for a model file that is not a project asset: the same
+    structural report `probe` runs, so a loose file never needs `init` first."""
+    from .glb import validate_glb
 
-    project = _project()
-    try:
-        asset = project.asset(args.asset)
-        report = exporters.validate_asset(project, asset)
-    except (StoreError, exporters.ExportError) as exc:
-        return _fail(str(exc), EXIT_NOT_FOUND)
+    suffix = path.suffix.lower()
+    if suffix == ".gltf":
+        # The structural checks read the binary container; a text glTF with
+        # external buffers is packed into one GLB first.
+        return _fail(f"{path.name} is a text glTF; validate checks loose binary .glb files",
+                     EXIT_USAGE, hint=f"assetforge run mesh-convert --input {_quote_arg(str(path))}, then validate the GLB")
+    if suffix != ".glb":
+        return _fail(f"{path.name} is not a project asset and validate checks loose .glb files only; "
+                     "probe tells what it is", EXIT_USAGE, hint=f"assetforge probe {_quote_arg(str(path))} --json")
+    report = validate_glb(path)
+    report["mode"] = "file"
+    for item in report["checks"]:
+        item.setdefault("artifact", path.name)
+    return report
+
+
+def _quote_arg(text: str) -> str:
+    return f'"{text}"' if any(ch in text for ch in ' &()!^%') else text
+
+
+def cmd_validate(args) -> int:
+    from pathlib import Path
+
+    from . import exporters
+    from .store import Project, StoreError
+
+    loose = Path(args.asset)
+    if loose.is_file() and loose.suffix:
+        report = _validate_loose_file(loose)
+        if isinstance(report, int):
+            return report
+    else:
+        project = Project.find()
+        if project is None:
+            return _fail("no AssetForge project here; run `assetforge init` first (a loose model file: pass its path)",
+                         EXIT_NOT_FOUND, hint="assetforge init . --json")
+        try:
+            asset = project.asset(args.asset)
+            report = exporters.validate_asset(project, asset)
+        except (StoreError, exporters.ExportError) as exc:
+            return _fail(str(exc), EXIT_NOT_FOUND)
     if args.json:
         print(json.dumps(report, indent=2))
     else:
@@ -1050,7 +1092,7 @@ def build_parser():
     inspect = command("inspect", "show an asset manifest", cmd_inspect)
     inspect.add_argument("asset")
 
-    validate = command("validate", "validate an asset", cmd_validate)
+    validate = command("validate", "validate a project asset, or a loose .glb file by path", cmd_validate)
     validate.add_argument("asset")
 
     export = command("export", "package an asset for an engine", cmd_export)

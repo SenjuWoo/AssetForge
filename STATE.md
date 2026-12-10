@@ -2,17 +2,18 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.18.1
+- **Version:** 0.19.0 (in release)
 - **Last known-good:** tag `v0.18.0` (`8201b55`); rollback `v0.17.0`
-- **Active task:** none
-- **NEXT ACTION:** pick from PLAN.md "Next candidates" (M6 retarget onto Rigify/VRM/mocap first)
+- **Active task:** 0.19.0 release (PLAN.md R1): code, docs and lessons done; gate, verifier, push, CI, tag, install remain
+- **NEXT ACTION:** finish R1 in PLAN.md, then pick from "Next candidates"
 
 ## Map
 
-- CLI entry `src/assetforge/cli.py`; recipes `src/assetforge/data/recipes/*.json` (40); step handlers `runner.py` (`HANDLERS`, `STEP_PROVIDERS`), step names `recipes.STEP_NAMES` and the enum in `schemas/recipe.schema.json` (all four must agree).
+- CLI entry `src/assetforge/cli.py`; recipes `src/assetforge/data/recipes/*.json` (44); step handlers `runner.py` (`HANDLERS`, `STEP_PROVIDERS`), step names `recipes.STEP_NAMES` and the enum in `schemas/recipe.schema.json` (all four must agree).
 - External tools: `adapters.py` (argument lists only), detection `providers.py` (one detector per provider), processes `proc.py`/`util.py` (job objects, kill-tree, `child_env`/`isolate_python`).
-- Blender scripts `src/assetforge/data/blender/*.py`: read `ASSETFORGE_SRC`, last stdout line `PREFIX {json}`. Retarget `retarget.py`, lattice `lattice.py`, jiggle `jiggle.py`, game-ready `gameready.py`.
+- Blender scripts `src/assetforge/data/blender/*.py`: read `ASSETFORGE_SRC`, last stdout line `PREFIX {json}`. Retarget `retarget.py`, lattice `lattice.py`, jiggle `jiggle.py`, game-ready `gameready.py`; sculpt `sdf_field.py` (pure numpy field) + `sdf_sculpt.py`, mesh/print checks `meshkit.py` + `print_qa.py`, clay `claykit.py` + `clay_sheet.py`, `flatten.py`. Shared runner: `adapters.blender_script`.
 - 2D: `images.py`, `texture.py`, `lattice.py` (shared preset table + 2D cage), `gimp.py`; audio `audio.py`/`audioedit.py`/`audio_worker.py`; video `video.py`; motion `motion.py` (Kimodo).
+- GPU tenant reading `gpuwatch.py` (GPU-TENANTS); audio stall watchdog and VRAM floor in `audio_worker.py`.
 - Self-checks `selfcheck.py` (`verify`); routing `probe.py`; GLB checks `glb.py` (`GLB-0xx`); budgets `data/profiles/*.json`, `gameready.py`.
 - Release payload `scripts/build_release.py`; steps `RELEASE.md`; policy `DECISIONS.md`; ownership `WORKSPACE_OWNERSHIP.md`; quality `QUALITY.md`.
 
@@ -44,6 +45,7 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 - A passing rig check means consistent data, not a rendered deformation; `*-VISUAL` checks stay `NOT_TESTED` until a person approves.
 - `mesh-gameready` drops animations (job warning). Symlink-escape test skips on Windows without the privilege (runs on Linux CI).
 - POSIX process-group kill and the Linux/macOS launcher untested locally (CI runs the suite on Ubuntu).
+- `sdf-sculpt`: surface detail (strand grooves, skin micro-detail) is beyond a field; quality bar and gaps in `docs/SCULPT.md`. Audio watchdog and VRAM floor proven by unit tests and a forced stall, not a real shared-GPU MOSS stall.
 - `Update.ps1` zip path replaces folders in place (not atomic; re-running finishes it). The "waiting for the GPU" notice goes to stderr even with `--json`.
 - Retarget: GLB-014 WARNING `NODE_SKINNED_MESH_NON_ROOT` on Blender exports (common, engines load it).
 
@@ -56,11 +58,15 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 - MotionBricks (no motion-file writer) and ProtoMotions (RL training) rejected for motion; Kimodo is the provider.
 - Retargeting a SOMA BVH with blender-skills' auto map alone: thighs unmapped and shins driven by the thigh (lesson filed to blender-skills); AssetForge repairs limbs structurally and aligns rest first.
 - Exporting the retarget with `ACTIVE_ACTIONS`: Godot sees a merged clip named `Animation`; NLA track export keeps the clip name.
+- Hollow cavity extruded straight down from the cropped body: eats the lower wall of a body that narrows toward its base; hollow the uncropped body instead (`sdf_field.Hollow`).
+- Deleting every non-largest island: silently fills a sealed hollow; only islands under 2% go.
+- Tagging the inner wall after smoothing: false wall holes at the rim; tag on the exact iso-surface first.
 - blender-mcp-ultra, TRELLIS.2 (>=24 GB), paid/keyed generators: rejected (`docs/UPSTREAM-EVALUATIONS.md`).
 
 ## Integration status
 
 - Ultimate AI Starter Bundle: proposal only; no bundle file modified. `blender-lab-mcp` and `dcc-mcp-blender` are installed and parked but not bundle-catalog entries (field report filed 2026-12-06).
+- blender-skills: two more lessons dropped in its inbox 2026-12-10 (qa_check print profile; relative render paths).
 - blender-skills (retarget, QA, optimize), comfy-forge, img2threejs, teardown, gimp-mcp, Kimodo: detected and called; no owner files modified.
 
 ## Handoff
