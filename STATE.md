@@ -2,12 +2,16 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.20.0 (release in progress)
-- **Last known-good:** tag `v0.19.1` (`961739a`); rollback `v0.19.0`
-- **Active task:** 0.20.0 release: full suite on the final tree, commit, push, CI, alerts, tag, verify the published zip
-- **NEXT ACTION:** if this line still says "release in progress", run `python -m unittest discover -s tests`, then commit and follow the release steps in the Known good section of 0.19.1
+- **Version:** 0.20.0
+- **Last known-good:** tag `v0.20.0` (`54e9e4c`); rollback `v0.19.1`
+- **Active task:** none
+- **NEXT ACTION:** build and score one organic hero with `organic-hero` (QUALITY.md "Next"), or pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, M6 retarget onto Rigify/VRM)
 
-## Building (0.20.0, 2026-12-11)
+## Known good (0.20.0, 2026-12-11)
+
+- Release: full suite 699 OK / 5 skipped on `54e9e4c` (451 s, Blender tests ran, 0 ResourceWarnings); `verify --quick` failures []; CI 15/15 on `54e9e4c` (the first push `e17601c` failed on Ubuntu: `is_blender` read Windows paths with `Path.stem`; fixed and tested); alerts 0/0/0; release run 48901985497 green; `AssetForge-0.20.0.zip` sha256 `01d31fdb…c42a44` (3,530,825 B) byte-identical to the local rebuild from `v0.20.0`, `sha256sum -c` 3/3, attestation verify exit 0; published zip `Install.ps1 -WithImages` exit 0, `--version` 0.20.0, 45 recipes, doctor exit 0 stderr empty, verify --quick failures []; checkout installed with `-AddToPath`, `assetforge` 0.20.0 from PowerShell and Git Bash.
+
+## Built in 0.20.0
 
 - Lessons folded in (all eleven inbox entries): extension-safe Blender resets and isolation, EEVEE probe, PATH launchers, morph/flat-animation/genus checks, shape keys through game-ready, procedural bakes, profile/rings/noise/mask nodes and sculpt materials, `measure-profile`/`fidelity`, preview tier and exposure check, jiggle peak-frame previews, `organic-hero` and `docs/ORGANIC-PROPS.md`.
 - Live on Blender 5.3.1 / OptiX: morph sphere through `mesh-gameready` (9,024 -> 1,200 tris, keys and clip kept, GLB-017/018 PASS); procedural orb `blender-flatten bake=1024` (5 maps, 5.6 s, shape key kept); `organic-hero` preview (27,696 -> 4,000 tris, render inspected: textured, no seams); `fidelity` IoU 0.832 on the noised profile sculpt; user extension site-packages unchanged after every run.
@@ -82,4 +86,4 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 
 ## Handoff
 
-0.19.1 released 2026-12-11. One unexplained test flake (0.18.0, not seen since): `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
+0.20.0 released 2026-12-11 (0.19.1 before it). One unexplained test flake (0.18.0, not seen since): `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
