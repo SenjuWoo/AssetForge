@@ -285,7 +285,9 @@ def blender_env(env: dict | None = None) -> dict:
 
 
 def is_blender(executable) -> bool:
-    return Path(str(executable)).stem.lower() == "blender"
+    # Split on both separators: a Windows path reaches here on POSIX too (configs, tests).
+    name = re.split(r"[\\/]", str(executable))[-1].lower()
+    return name in ("blender", "blender.exe")
 
 
 def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | None = None,
