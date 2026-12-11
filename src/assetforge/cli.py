@@ -1139,6 +1139,10 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(_ARGV)
     _JSON = bool(getattr(args, "json", False))
+    if _JSON:
+        # Library code that would print a notice (the GPU wait) records it instead:
+        # a successful --json command keeps stderr empty.
+        os.environ["ASSETFORGE_JSON"] = "1"
 
     from . import providers
     from .recipes import RecipeError

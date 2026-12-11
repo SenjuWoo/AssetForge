@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import ROOT, make_glb, make_png
+from helpers import ROOT, make_png
 
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -20,7 +20,7 @@ class StoreTests(unittest.TestCase):
     def test_init_and_find(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "demo"
-            project = Project.init(root, "Demo")
+            Project.init(root, "Demo")
             self.assertTrue((root / "assetforge.json").exists())
             nested = root / "a" / "b"
             nested.mkdir(parents=True)

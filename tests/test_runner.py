@@ -5,12 +5,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import ROOT, make_glb, make_png
+from helpers import ROOT, make_png
 
 sys.path.insert(0, str(ROOT / "src"))
 
 from assetforge import adapters, recipes, runner  # noqa: E402
-from assetforge.glb import GlbError  # noqa: E402
 from assetforge.runner import RunFailed  # noqa: E402
 from assetforge.store import Job, Project  # noqa: E402
 

@@ -362,7 +362,6 @@ def warp_image(image, bands: list[dict], centre, falloff: float, stats: dict | N
     affine per quad, so hard ink edges pick up comb-striping at every quad
     boundary — and remains only as the no-numpy fallback (supersampled).
     """
-    from PIL import Image
 
     stats = stats if stats is not None else {}
     if all(band["x"] == 0 and band["y"] == 0 for band in bands):
@@ -490,7 +489,6 @@ def _inside_residual(src_x, src_y, residual, width: int, height: int) -> float:
     """Worst residual over targets whose solved source lies in the picture.
     A target whose source is beyond the edge samples the border pixel either
     way, so its leftover distance says nothing about the picture."""
-    import numpy as np
 
     # Half a pixel in from the edge: a solve that stalls on the border is a
     # target whose true source lies outside (the cage is flat past its edge).

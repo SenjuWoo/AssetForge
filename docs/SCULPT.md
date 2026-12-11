@@ -19,28 +19,33 @@ smooth versions of those blend them like clay. The recipe reads the field as a
 JSON tree, never as code, so a recipe still cannot run a script.
 
 ```text
-assetforge run sdf-sculpt --input figure.json --set voxel=0.004     preview (4 mm voxels)
-assetforge run sdf-sculpt --input figure.json                       final (the document's voxel, default 2 mm)
+assetforge run sdf-sculpt --input model.json --set voxel=0.004     preview (4 mm voxels)
+assetforge run sdf-sculpt --input model.json                        final (the document's voxel, default 2 mm)
 ```
 
 ### The document
 
+The sample shows the format only, with placeholder shapes; it is not a design
+to start from. Build the tree from your own brief and reference.
+
 ```json
 {
-  "name": "Bust",
+  "name": "Sample",
   "voxel": 0.002,
   "root": {"intersect": [
     {"union": [
-      {"ellipsoid": {"c": [0, 0, 0.09], "r": [0.06, 0.045, 0.1]}},
-      {"sphere": {"c": [0, 0, 0.22], "r": 0.045}}
-    ], "k": 0.02},
-    {"box": {"c": [0, 0, 0.2], "half": [0.3, 0.3, 0.2]}}
+      {"box": {"c": [0, 0, 0.03], "half": [0.05, 0.05, 0.05], "round": 0.01}},
+      {"sphere": {"c": [0, 0, 0.08], "r": 0.04}}
+    ], "k": 0.015},
+    {"box": {"c": [0, 0, 0.1], "half": [0.2, 0.2, 0.1]}}
   ]},
   "hollow": {"wall": 0.006, "open_below": 0.0}
 }
 ```
 
-Units are metres. One key names each node:
+Units are metres. Here the crop box keeps everything above z = 0 and cuts
+2 cm off the bottom of the body, so the hollow opens there (`open_below: 0.0`).
+One key names each node:
 
 | Node | Options |
 |---|---|
@@ -119,19 +124,21 @@ there are no self-intersections at concave spots.
 - Grooves and relief belong on the surface: place cut points from the
   surface you computed, not from guessed coordinates.
 
-### Quality bar
+### What a field does well, and what it leaves
 
-Two procedural figures built this way are the reference points:
+Judge the result against the brief and its reference, not against earlier
+models. A field gets large forms, smooth blends, crisp creases and even walls
+right. It does not give:
 
-- A 40 cm hollow lamp figure scored 8/10 from its owner. Gaps named: hair
-  strand grooves, skin micro-detail (multires displacement), and a hand-refine
-  handoff (`.blend` at multires level 2).
-- A 1:6 armoured figure scored 7.3/10. Gaps named: inflated forms, sparse
-  panelling, an emissive visor that bloomed, and thin slivers (keep_largest
-  removes them now).
+- fine surface detail (strands, pores, fabric weave): add it by hand or with
+  displacement on the `.blend`;
+- tight hard-surface panelling: dense, deliberate cuts read better than a few
+  wide ones;
+- restraint by itself: forms tend to come out inflated; compare silhouettes
+  with the reference from several views (`blender-clay-sheet`) and slim them;
+- glowing parts that read well: keep emission low, it blooms in renders.
 
-A field gets the forms right. Surface detail is the next step, by hand or
-with displacement.
+Hand refinement starts from the full-resolution `.blend`.
 
 ## `print-qa`
 

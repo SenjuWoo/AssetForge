@@ -1458,7 +1458,7 @@ def _audio_voice(ctx: Context) -> dict:
         if asr:
             entry["asr"] = _asr_check(item["name"], item.get("asr_similarity"), item.get("asr_text"))
         # Kokoro is transcribed afterwards from its best take only, so its other takes carry no ASR evidence.
-        entry["alternates"] = _alternates(item, item["best"], lambda t, n=item["name"]: (
+        entry["alternates"] = _alternates(item, item["best"], lambda t, n=item["name"], asr=asr: (
             {"asr": _asr_check(n, t.get("asr_similarity"), t.get("asr_text"))} if asr and "asr_text" in t else {}))
         items.append(entry)
     ctx.outputs["audio_items"] = items

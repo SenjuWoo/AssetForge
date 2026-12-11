@@ -1,7 +1,6 @@
 """Rig, material and embedded-texture validation, the source probe, mesh
 conversion and the cmd.exe shim. Every fixture is built here from bytes."""
 
-import copy
 import json
 import os
 import struct

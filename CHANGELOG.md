@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.19.1 — 2026-12-11
+
+Sculpt guide and contract fixes: the guide no longer hands agents a finished design to copy, a hollow that fails to open says why, and a GPU wait no longer writes to stderr under `--json`.
+
+### Changed
+
+- `docs/SCULPT.md`: the sample document uses placeholder shapes and is marked as format only; the quality section lists what a field does well and what it leaves (surface detail, panelling, inflated forms, emission bloom) as criteria to judge against the brief, instead of describing earlier finished models and their scores.
+- A sealed hollow now names its cause in `PRINT-VOIDS`: no opening set, `open_below` without an `intersect[body, crop]` root, or a crop that does not cut more than one wall off the body.
+
+### Fixed
+
+- `--json` runs that queue behind another AssetForge GPU job kept stderr non-empty ("waiting for the GPU"). The notice is now printed only without `--json`; the wait is recorded in the `GPU-TENANTS` check instead.
+- The voice handler's per-take transcript lambda bound its loop variable late (no behaviour change today, a trap for edits); unused imports removed.
+
 ## 0.19.0 — 2026-12-10
 
 Sculpts from code, checked for printing: a signed-distance sculpt recipe with hollow shells and an open rim, 3D-print checks with no triangle cap, clay review sheets and flat-material GLB export. GPU jobs now name the other programs on the card, a stalled audio model stops with a reason instead of hanging, and `validate` takes a loose GLB.
@@ -32,7 +46,7 @@ Sculpts from code, checked for printing: a signed-distance sculpt recipe with ho
 
 ### Proven
 
-- Windows 11, Blender 5.3.1, RTX 4080 SUPER (2026-12-10): `sdf-sculpt` on an open hollow bust (every `PRINT-*` PASS, official glTF validator 0 errors) and on its sealed twin (exit 5, `PRINT-VOIDS`); `print-qa` on the sculpt's `.blend` (wall holes PASS from the stored rim) and STL (`NOT_TESTED`, no attribute); `blender-flatten` on a Mix-node cube (base colour 0.625/0.1/0.275, name kept, source bytes unchanged); `blender-clay-sheet` with a reference on OptiX; `GPU-TENANTS` naming a running ComfyUI and llama-server; the watchdog ending a stalled worker with exit 3; Whisper large-v3-turbo transcribing a 35 s take in the speech runtime without error.
+- Windows 11, Blender 5.3.1, RTX 4080 SUPER (2026-12-10): `sdf-sculpt` on an open hollow test shape (every `PRINT-*` PASS, official glTF validator 0 errors) and on its sealed twin (exit 5, `PRINT-VOIDS`); `print-qa` on the sculpt's `.blend` (wall holes PASS from the stored rim) and STL (`NOT_TESTED`, no attribute); `blender-flatten` on a Mix-node cube (base colour 0.625/0.1/0.275, name kept, source bytes unchanged); `blender-clay-sheet` with a reference on OptiX; `GPU-TENANTS` naming a running ComfyUI and llama-server; the watchdog ending a stalled worker with exit 3; Whisper large-v3-turbo transcribing a 35 s take in the speech runtime without error.
 
 ## 0.18.0 — 2026-12-08
 

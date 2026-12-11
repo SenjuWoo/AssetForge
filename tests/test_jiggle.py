@@ -1,7 +1,6 @@
 """Jiggle parameter validation always runs; the Blender bake runs with Blender."""
 
 import json
-import math
 import subprocess
 import sys
 import tempfile
@@ -13,7 +12,7 @@ from helpers import ROOT, run_cli
 
 sys.path.insert(0, str(ROOT / "src"))
 
-from assetforge import lattice, providers  # noqa: E402
+from assetforge import providers  # noqa: E402
 from assetforge.lattice import LatticeError, validate_jiggle_params  # noqa: E402
 from assetforge.store import Project  # noqa: E402
 

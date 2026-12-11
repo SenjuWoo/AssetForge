@@ -167,11 +167,15 @@ def enabled() -> bool:
     return os.environ.get("ASSETFORGE_GPU_PREFLIGHT", "").strip().lower() not in ("0", "off", "false", "no")
 
 
-def note() -> dict | None:
-    """Read the card now (or reuse a reading under a minute old) and keep it for `take()`."""
+def note(waited: float = 0.0) -> dict | None:
+    """Read the card now (or reuse a reading under a minute old) and keep it for `take()`.
+    `waited` is how long the job queued behind another AssetForge GPU job."""
     global _NOTED, _CACHE
     if not enabled():
-        return None
+        if waited < 1:
+            return None
+        _NOTED = {"snapshot": None, "status": "PASS", "detail": f"waited {waited:.0f} s for another AssetForge GPU job"}
+        return _NOTED
     import time
 
     now = time.monotonic()
@@ -179,6 +183,8 @@ def note() -> dict | None:
         _CACHE = (now, snapshot())
     snap = _CACHE[1]
     status, detail = verdict(snap)
+    if waited >= 1:
+        detail = f"waited {waited:.0f} s for another AssetForge GPU job; " + detail
     # Reported in the job's checks, not on stderr: a successful --json command keeps stderr empty.
     _NOTED = {"snapshot": snap, "status": status, "detail": detail}
     return _NOTED
