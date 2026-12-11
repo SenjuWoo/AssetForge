@@ -23,7 +23,7 @@ import os
 import sys
 
 import bpy
-from mathutils import Matrix, Quaternion, Vector
+from mathutils import Quaternion, Vector
 
 _src = os.environ.get("ASSETFORGE_SRC")
 if not _src:

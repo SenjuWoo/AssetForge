@@ -2,7 +2,7 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.19.0
+- **Version:** 0.19.1 (in release)
 - **Last known-good:** tag `v0.19.0` (`31a8a0a`); rollback `v0.18.0`
 - **Active task:** none
 - **NEXT ACTION:** pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, or M6 retarget onto Rigify/VRM)
@@ -45,7 +45,7 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 - POSIX process-group kill and the Linux/macOS launcher untested locally (CI runs the suite on Ubuntu).
 - `sdf-sculpt`: surface detail (strand grooves, skin micro-detail) is beyond a field; quality bar and gaps in `docs/SCULPT.md`. Audio watchdog and VRAM floor proven by unit tests and a forced stall, not a real shared-GPU MOSS stall.
 - Installer venv uses `--system-site-packages`: pip prints a resolver notice when a system package (numba) pins an older numpy; AssetForge does not import it.
-- `Update.ps1` zip path replaces folders in place (not atomic; re-running finishes it). The "waiting for the GPU" notice goes to stderr even with `--json`.
+- `Update.ps1` zip path replaces folders in place (not atomic; re-running finishes it).
 - Retarget: GLB-014 WARNING `NODE_SKINNED_MESH_NON_ROOT` on Blender exports (common, engines load it).
 
 ## Dead ends (do not retry)

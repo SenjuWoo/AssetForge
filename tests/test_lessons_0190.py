@@ -121,6 +121,40 @@ class GpuWatchTests(unittest.TestCase):
         self.assertEqual(asset.manifest["provenance"]["gpu"]["used_mib"], 9000)
 
 
+class GpuWaitTests(unittest.TestCase):
+    def test_json_mode_waits_quietly_and_records_the_wait(self):
+        import contextlib
+        import io
+
+        from assetforge import audio
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, ASSETFORGE_AUDIO_HOME=tmp, PYTHONPATH=str(ROOT / "src"))
+            holder = subprocess.Popen([sys.executable, "-c", (
+                "import time\nfrom assetforge import audio\n"
+                "with audio.gpu_lock(wait=5):\n    print('held', flush=True)\n    time.sleep(2.5)\n")],
+                env=env, stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "held")
+                saved = {k: os.environ.get(k) for k in ("ASSETFORGE_AUDIO_HOME", "ASSETFORGE_JSON", "ASSETFORGE_GPU_PREFLIGHT")}
+                os.environ.update(ASSETFORGE_AUDIO_HOME=tmp, ASSETFORGE_JSON="1", ASSETFORGE_GPU_PREFLIGHT="0")
+                err = io.StringIO()
+                try:
+                    with contextlib.redirect_stderr(err), audio.gpu_lock(wait=30):
+                        noted = gpuwatch.take()
+                finally:
+                    for key, value in saved.items():
+                        if value is None:
+                            os.environ.pop(key, None)
+                        else:
+                            os.environ[key] = value
+                self.assertEqual(err.getvalue(), "")
+                self.assertIn("waited", noted["detail"])
+            finally:
+                holder.wait(timeout=30)
+                holder.stdout.close()
+
+
 class AudioWatchdogTests(unittest.TestCase):
     def test_stalled_worker_fails_with_a_reason(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -249,6 +283,29 @@ class ProbeRouteTests(unittest.TestCase):
             self.assertIn("print-qa", [item["recipe"] for item in probe.probe(stl)["recommend"]])
 
 
+class SculptDocTests(unittest.TestCase):
+    def test_the_documented_sample_opens_through_its_crop(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy is not installed")
+        import re
+
+        sys.path.insert(0, str(BLENDER_DIR))
+        import sdf_field
+
+        text = (ROOT / "docs" / "SCULPT.md").read_text(encoding="utf-8")
+        doc = json.loads(re.search(r"```json\n(\{\n  \"name\": \"Sample\".*?\n\})\n```", text, re.S).group(1))
+        root, settings = sdf_field.build_spec(doc)
+        self.assertEqual(settings["hollow"]["inner"], "root.intersect[0] (uncropped body)")
+        # Just above the cut, inside the body: the cavity must be open (outside the solid) there.
+        inside = sdf_field.evaluate(root, np.array([[0.0, 0.0, 0.002]]))[0]
+        self.assertGreater(inside, 0)
+        # The wall itself is solid.
+        wall = sdf_field.evaluate(root, np.array([[0.047, 0.0, 0.01]]))[0]
+        self.assertLess(wall, 0)
+
+
 def _blender():
     blender = providers.get("blender")
     return blender if blender.get("available") else None
@@ -372,17 +429,28 @@ class BlenderSculptTests(unittest.TestCase):
                 self.assertEqual(qa_checks["PRINT-WALL-HOLES"], wall)
                 self.assertEqual(qa_checks["PRINT-VOIDS"], "PASS")
 
-    def test_sealed_hollow_fails_as_a_void(self):
+    def test_sealed_hollow_fails_as_a_void_naming_the_cause(self):
+        no_opening = json.loads(json.dumps(BUST))
+        del no_opening["hollow"]["open_below"]
+        no_crop = json.loads(json.dumps(BUST))
+        no_crop["root"] = no_crop["root"]["intersect"][0]
+        uncut = json.loads(json.dumps(BUST))
+        uncut["root"]["intersect"][0]["union"][0]["ellipsoid"]["c"] = [0, 0, 0.12]
+        cases = ((no_opening, "no opening"), (no_crop, "not intersect[body, crop]"), (uncut, "does not cut through"))
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            sealed = json.loads(json.dumps(BUST))
-            del sealed["hollow"]["open_below"]
-            spec = tmp_path / "sealed.json"
-            spec.write_text(json.dumps(sealed), encoding="utf-8")
             project = Project.init(tmp_path / "project", "Sealed")
-            ran = run_cli(["run", "sdf-sculpt", "--input", str(spec), "--set", "previews=false", "--json"], project.root)
-            self.assertEqual(ran.returncode, 5, ran.stdout[-2000:])
-            self.assertIn("PRINT-VOIDS", ran.stdout)
+            for index, (doc, cause) in enumerate(cases):
+                spec = tmp_path / f"sealed{index}.json"
+                spec.write_text(json.dumps(doc), encoding="utf-8")
+                ran = run_cli(["run", "sdf-sculpt", "--input", str(spec), "--set", "previews=false", "--json"],
+                              project.root)
+                self.assertEqual(ran.returncode, 5, ran.stdout[-2000:])
+                asset_id = json.loads(ran.stdout)["job"]["asset"]
+                manifest = json.loads((project.root / "assets" / asset_id / "asset.json").read_text(encoding="utf-8"))
+                voids = next(item for item in manifest["validation"] if item["id"] == "PRINT-VOIDS")
+                self.assertEqual(voids["status"], "FAIL")
+                self.assertIn(cause, voids["detail"])
 
     def test_spec_error_names_the_node(self):
         with tempfile.TemporaryDirectory() as tmp:

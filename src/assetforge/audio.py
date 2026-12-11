@@ -245,7 +245,8 @@ def gpu_lock(wait: float | None = None):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = open(path, "a+b")
-    deadline = time.monotonic() + wait
+    started = time.monotonic()
+    deadline = started + wait
     told = False
     try:
         while True:
@@ -257,7 +258,8 @@ def gpu_lock(wait: float | None = None):
                     raise AudioError(f"GPU busy: another AssetForge audio job holds {path} (waited {wait:g} s; "
                                      "ASSETFORGE_AUDIO_GPU_WAIT sets the wait)") from None
                 if not told:
-                    print(f"waiting for the GPU: another AssetForge audio job holds {path}", file=sys.stderr, flush=True)
+                    if os.environ.get("ASSETFORGE_JSON") != "1":
+                        print(f"waiting for the GPU: another AssetForge audio job holds {path}", file=sys.stderr, flush=True)
                     told = True
                 time.sleep(min(2.0, max(0.05, deadline - time.monotonic())))
         with _GPU_GUARD:
@@ -267,7 +269,7 @@ def gpu_lock(wait: float | None = None):
             with contextlib.suppress(Exception):
                 from . import gpuwatch
 
-                gpuwatch.note()
+                gpuwatch.note(waited=time.monotonic() - started if told else 0.0)
             yield path
         finally:
             with _GPU_GUARD:

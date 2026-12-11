@@ -669,7 +669,7 @@ Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `
 
 ## `sdf-sculpt`, `print-qa`, `blender-clay-sheet`, `blender-flatten`
 
-Models built from code, checked for printing, judged in clay and exported with their colours. The full guide (document format, hollow shells, placement rules, quality bar) is [SCULPT.md](SCULPT.md).
+Models built from code, checked for printing, judged in clay and exported with their colours. The full guide (document format, hollow shells, placement rules, what a field does well and what it leaves) is [SCULPT.md](SCULPT.md).
 
 | Recipe | Input | Main parameters |
 | --- | --- | --- |

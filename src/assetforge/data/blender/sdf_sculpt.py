@@ -151,9 +151,18 @@ def main() -> dict:
     if hollow:
         for check in report["checks"]:
             if check["id"] == "PRINT-VOIDS" and check["status"] == "FAIL":
-                check["detail"] += ("; the hollow cavity has no opening: set hollow.open_below to open it through the "
-                                    "floor, or give hollow.inner a shape that reaches past the outer surface where the "
-                                    "opening should be")
+                if hollow["open_below"] is None:
+                    check["detail"] += ("; the hollow cavity has no opening: crop the body where the opening should be "
+                                        "(root = intersect[body, crop]) and set hollow.open_below to that height, or "
+                                        "give hollow.inner a shape that reaches past the outer surface there")
+                elif hollow["inner"] == "root":
+                    check["detail"] += ("; hollow.open_below is set but the root is not intersect[body, crop], so the "
+                                        "cavity is the whole model shrunk by the wall and stays closed: crop the body "
+                                        "with an intersect, or give hollow.inner")
+                else:
+                    check["detail"] += (f"; the crop at open_below={hollow['open_below']:g} does not cut through the "
+                                        f"body: the cavity floor sits one wall ({hollow['wall']:g}) above the body's "
+                                        "lowest point, so the crop must remove more than that from the body's bottom")
     if stats["cliff_pairs"]:
         report["checks"].insert(0, {"id": "SDF-CLIFF", "status": "FAIL",
                                     "detail": f"{stats['cliff_pairs']} neighbour voxel pair(s) of opposite sign differ by "
