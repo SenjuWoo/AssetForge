@@ -80,7 +80,7 @@ Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES
 
 ## Changing the code
 
-Read `lessons/` first. Reproduce a bug with a failing test beside the existing suite, fix the shared function, then run the gate:
+Read `lesson-inbox/` first. Reproduce a bug with a failing test beside the existing suite, fix the shared function, then run the gate:
 
 ```text
 python -m unittest discover -s tests

@@ -91,8 +91,8 @@ def build(ref: str, out: Path) -> dict:
 
     files = manifest(out / name)
     forbidden = [item["path"] for item in files
-                 if item["path"].split("/", 1)[1].split("/")[0] in {"tests", "lessons", ".github", ".tools", ".venv"}
-                 or item["path"].split("/", 1)[1] in {"STATE.md", "PLAN.md", "VALIDATION.md", "FIELD-REPORTS.md", "INSTALLATION.json"}]
+                 if item["path"].split("/", 1)[1].split("/")[0] in {"tests", "lesson-inbox", ".github", ".tools", ".venv"}
+                 or item["path"].split("/", 1)[1] in {"STATE.md", "PLAN.md", "VALIDATION.md", "INSTALLATION.json"}]
     if forbidden:
         raise BuildError(f"the archive holds files that must not ship: {', '.join(forbidden[:5])}")
     (out / "MANIFEST.json").write_text(
