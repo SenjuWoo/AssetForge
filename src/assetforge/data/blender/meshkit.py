@@ -166,7 +166,7 @@ def _cells(points: np.ndarray, size: float = 0.03, top: int = 6) -> list[dict]:
 
 
 def print_report(me, name: str = "", rim_below: float | None = None, voxel: float | None = None,
-                 rim_margin: float | None = None) -> dict:
+                 rim_margin: float | None = None, expect_genus: int | None = None) -> dict:
     """3D-print checks on one world-space mesh. Each check is PASS/WARNING/FAIL/NOT_TESTED with a detail.
 
     - watertight: no boundary and no non-manifold edges
@@ -174,7 +174,8 @@ def print_report(me, name: str = "", rim_below: float | None = None, voxel: floa
       cavity (a primitive subtracted entirely inside the body), not "flip the normals"
     - inverted: a negative island that is not inside anything has inward normals
     - islands: separate solids and specks under 1% of the main volume
-    - genus: handles per closed island (an intended loop, or a pin-hole through a wall)
+    - genus: handles per closed island (an intended loop, or a pin-hole through a wall); with
+      `expect_genus` an island of another genus FAILs (an unintended tunnel renders as a see-through hole)
     - wall holes: with an `inner_wall` point attribute (1 = cavity side), an edge joining an inner-wall
       vertex to an outer-skin vertex is a hole through the wall, except at the open rim: below
       `rim_below` + `rim_margin` (default three voxels; smoothing rounds the rim over a few voxels)
@@ -238,13 +239,24 @@ def print_report(me, name: str = "", rim_below: float | None = None, voxel: floa
         v_i = np.bincount(labels, minlength=count)
         e_i = np.bincount(labels[edges[:, 0]], minlength=count)
         f_i = np.bincount(labels[data["poly_first"]], minlength=count)
-        genus = [(2 - int(v_i[i] - e_i[i] + f_i[i])) // 2 for i in range(count)]
+        euler = [int(v_i[i] - e_i[i] + f_i[i]) for i in range(count)]
+        genus = [(2 - e) // 2 for e in euler]
         handles = int(sum(g for g in genus if g > 0))
         facts["genus"] = genus[:16]
-        checks.append({"id": "PRINT-GENUS", "status": "WARNING" if handles else "PASS",
-                       "detail": f"{handles} handle(s) through the solid: intended loops (a hand on a hip, a ring) "
-                                 "or pin-holes through a thin wall; check each" if handles else
-                                 "no handles (sphere topology per island)"})
+        facts["euler"] = euler[:16]
+        if expect_genus is not None:
+            wrong = [g for g in genus if g != expect_genus]
+            checks.append({"id": "PRINT-GENUS", "status": "FAIL" if wrong else "PASS",
+                           "detail": (f"expected genus {expect_genus} per closed island, found {wrong[:8]}: an extra handle "
+                                      "is a tunnel through the surface (a ridge arching over a hollow shows as a "
+                                      "see-through hole), a missing one a closed opening") if wrong else
+                                     f"every closed island has genus {expect_genus} (euler {euler[:8]})"})
+        else:
+            checks.append({"id": "PRINT-GENUS", "status": "WARNING" if handles else "PASS",
+                           "detail": f"{handles} handle(s) through the solid (genus {genus[:8]}): intended loops (a "
+                                     "hand on a hip, a ring) or pin-holes through a thin wall; check each, or state "
+                                     "the intended genus with expect_genus" if handles else
+                                     "no handles (sphere topology per island)"})
     else:
         checks.append({"id": "PRINT-GENUS", "status": "NOT_TESTED", "detail": "the mesh is not closed, so its genus is undefined"})
 

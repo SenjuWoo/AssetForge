@@ -23,6 +23,9 @@ import os
 import sys
 
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import afblender  # noqa: E402
 from mathutils import Quaternion, Vector
 
 _src = os.environ.get("ASSETFORGE_SRC")
@@ -52,13 +55,7 @@ def _use_eevee(scene):
     """EEVEE under its id for this Blender: BLENDER_EEVEE (4.2 renamed the
     legacy engine away; 5.x uses BLENDER_EEVEE again), BLENDER_EEVEE_NEXT
     (4.2-4.5)."""
-    for name in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
-        try:
-            scene.render.engine = name
-            return name
-        except TypeError:
-            continue
-    raise RuntimeError("this Blender has no EEVEE engine")
+    return afblender.eevee_engine(scene)
 
 
 def _args():
@@ -384,12 +381,18 @@ def _render_previews(preview_dir, armature, secondary_names, frame_range, size):
     scene.render.resolution_y = size
     scene.render.film_transparent = False
     start, end = frame_range
-    picks = sorted({start, start + (end - start) // 3, start + 2 * (end - start) // 3, end})
+    # Rest frames cannot show runtime deformation: besides the first frame, render the frames where
+    # the secondary bones swing furthest from rest (the deformation limits a viewer will see).
+    peaks = _peak_frames(scene, armature, secondary_names, start, end)
+    picks = sorted({start, end, *[frame for frame, _ in peaks]} or {start})
+    if len(picks) < 4:
+        picks = sorted(set(picks) | {start + (end - start) // 2})
+    peak_set = {frame for frame, _ in peaks}
     written = []
     try:
         for frame in picks:
             scene.frame_set(frame)
-            name = f"jiggle-frame-{frame:04d}.png"
+            name = f"jiggle-frame-{frame:04d}{'-peak' if frame in peak_set else ''}.png"
             _still(scene, os.path.join(preview_dir, name))
             written.append(name)
     finally:
@@ -403,13 +406,35 @@ def _render_previews(preview_dir, armature, secondary_names, frame_range, size):
             bpy.data.objects.remove(extra, do_unlink=True)
         bpy.data.cameras.remove(cam_data)
         bpy.data.lights.remove(sun_data)
-    return {"previews": written}
+    return {"previews": written, "peak_frames": [{"frame": f, "deflection_deg": round(a, 2)} for f, a in peaks]}
+
+
+def _peak_frames(scene, armature, names, start, end, count=2):
+    """The `count` frames (at least 3 apart) where a secondary bone is rotated furthest from rest."""
+    scores = []
+    for frame in range(start, end + 1):
+        scene.frame_set(frame)
+        worst = 0.0
+        for name in names:
+            bone = armature.pose.bones.get(name)
+            if bone is not None:
+                worst = max(worst, bone.matrix_basis.to_quaternion().angle)
+        scores.append((math.degrees(worst), frame))
+    picked = []
+    for angle, frame in sorted(scores, reverse=True):
+        if angle <= 0.01:
+            break
+        if all(abs(frame - other) >= 3 for other, _ in picked):
+            picked.append((frame, angle))
+        if len(picked) == count:
+            break
+    return picked
 
 
 def main() -> int:
     args = _args()
     if args.input:
-        bpy.ops.wm.read_factory_settings(use_empty=True)
+        afblender.empty_scene()
         bpy.ops.import_scene.gltf(filepath=args.input)
     regions = [item.strip() for item in args.regions.split(",") if item.strip()]
     if regions == ["all"]:

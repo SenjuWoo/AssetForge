@@ -15,7 +15,9 @@ def main() -> int:
     parser.add_argument("--out", required=True)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
 
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    # Not read_factory_settings: it resets preferences and lets Blender's extension
+    # sync delete the user's extension wheels from the shared site-packages.
+    bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
     bpy.ops.mesh.primitive_cube_add(size=1.0)
     obj = bpy.context.object
     obj.name = "AssetForge_Sample"

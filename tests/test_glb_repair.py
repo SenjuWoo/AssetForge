@@ -147,7 +147,7 @@ class GamereadyRepairTests(unittest.TestCase):
             blender = {"id": "blender", "available": True, "version": "9.9", "path": "blender"}
             real_get = providers.get
 
-            def collapse(provider, mesh, target, tris, texture, timeout=900):
+            def collapse(provider, mesh, target, tris, texture, timeout=900, animations=True):
                 tangent_glb(target)
                 return {"report": {"textures": []}}
 

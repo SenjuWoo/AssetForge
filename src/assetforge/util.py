@@ -262,6 +262,32 @@ def child_env(env: dict | None = None, isolate_python: bool = False) -> dict:
     return merged
 
 
+def blender_env(env: dict | None = None) -> dict:
+    """`env` plus BLENDER_USER_EXTENSIONS pointed at an AssetForge-owned empty folder.
+
+    A Blender started by AssetForge must not touch the user's extensions. Blender 5.3
+    runs its extension wheel sync whenever the preferences are reset (factory settings):
+    every user extension then counts as disabled and its extracted wheels are deleted
+    from the shared site-packages, and a Blender that has one loaded makes the delete
+    fail half-way, leaving that extension broken until its next normal start. With the
+    extensions folder redirected, the sync only ever sees this empty folder.
+    ASSETFORGE_BLENDER_ISOLATE=0 turns it off; an explicit value in `env` wins."""
+    merged = dict(env or {})
+    if os.environ.get("ASSETFORGE_BLENDER_ISOLATE", "1").strip() == "0" or "BLENDER_USER_EXTENSIONS" in merged:
+        return merged
+    folder = Path(tempfile.gettempdir()) / "assetforge-blender-user-extensions"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return merged
+    merged["BLENDER_USER_EXTENSIONS"] = str(folder)
+    return merged
+
+
+def is_blender(executable) -> bool:
+    return Path(str(executable)).stem.lower() == "blender"
+
+
 def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | None = None,
         isolate_python: bool = False) -> dict:
     """Run a command with list arguments. Returns a result dict, never raises on
@@ -281,6 +307,8 @@ def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | No
     except ShimArgumentError as exc:
         return {"cmd": [str(part) for part in cmd], "returncode": None, "stdout": "", "stderr": "",
                 "timed_out": False, "error": str(exc)}
+    if cmd and is_blender(cmd[0]):
+        env = blender_env(env)
     merged = child_env(env, isolate_python)
 
     try:

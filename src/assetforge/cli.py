@@ -664,6 +664,71 @@ def cmd_engine_check(args) -> int:
     return 0
 
 
+def cmd_measure_profile(args) -> int:
+    from pathlib import Path
+
+    from . import fidelity
+
+    source = Path(args.image)
+    if not source.is_file():
+        return _fail(f"no such file: {source}", EXIT_NOT_FOUND)
+    rows = None
+    if args.rows:
+        try:
+            first, last = (int(v) for v in args.rows.split(":"))
+        except ValueError:
+            return _fail("--rows is FIRST:LAST image rows, e.g. 300:615", EXIT_USAGE)
+        rows = (first, last)
+    try:
+        table = fidelity.measure_profile(source, args.scale, rows=rows, center=args.center, mode=args.mode,
+                                         threshold=args.threshold, step=args.step, plane=args.plane)
+    except fidelity.FidelityError as exc:
+        return _fail(str(exc), EXIT_USAGE)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
+    if args.json:
+        print(json.dumps(table, indent=2))
+    else:
+        print(f"{len(table['rows'])} rows, {table['height_m']:g} m tall, up to {table['max_width_m']:g} m wide"
+              + (f" -> {args.out}" if args.out else ""))
+        print('  use as: {"profile": {"rows": <rows>, "plane": "' + table["plane"] + '", "depth": ...}} in an sdf-sculpt spec')
+    return 0
+
+
+def cmd_fidelity(args) -> int:
+    from pathlib import Path
+
+    from . import fidelity
+    from .glb import GlbError
+
+    mesh, profile_path = Path(args.mesh), Path(args.profile)
+    for path in (mesh, profile_path):
+        if not path.is_file():
+            return _fail(f"no such file: {path}", EXIT_NOT_FOUND)
+    try:
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return _fail(f"{profile_path.name} is not readable JSON: {exc}", EXIT_USAGE)
+    if isinstance(profile, dict) and "profile" in profile and "rows" not in profile:
+        profile = profile["profile"]
+    if args.plane:
+        profile["plane"] = args.plane
+    try:
+        result = fidelity.compare(mesh, profile, cell=args.cell, offset=(args.offset_u, args.offset_v),
+                                  overlay=Path(args.overlay) if args.overlay else None)
+    except (fidelity.FidelityError, GlbError) as exc:
+        return _fail(str(exc), EXIT_USAGE)
+    result["mesh"] = str(mesh)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"{result['status']}  {result['detail']}")
+        if result.get("overlay"):
+            print(f"  overlay {result['overlay']} (orange: mesh too wide, blue: too thin, red: reference outline)")
+    return EXIT_VALIDATION if result["status"] == "FAIL" else 0
+
+
 def cmd_init(args) -> int:
     from pathlib import Path
 
@@ -828,7 +893,7 @@ def cmd_inspect(args) -> int:
     return 0
 
 
-def _validate_loose_file(path: Path) -> dict | int:
+def _validate_loose_file(path: Path, expect_genus: int | None = None) -> dict | int:
     """`validate FILE` for a model file that is not a project asset: the same
     structural report `probe` runs, so a loose file never needs `init` first."""
     from .glb import validate_glb
@@ -842,7 +907,7 @@ def _validate_loose_file(path: Path) -> dict | int:
     if suffix != ".glb":
         return _fail(f"{path.name} is not a project asset and validate checks loose .glb files only; "
                      "probe tells what it is", EXIT_USAGE, hint=f"assetforge probe {_quote_arg(str(path))} --json")
-    report = validate_glb(path)
+    report = validate_glb(path, expect_genus)
     report["mode"] = "file"
     for item in report["checks"]:
         item.setdefault("artifact", path.name)
@@ -861,7 +926,7 @@ def cmd_validate(args) -> int:
 
     loose = Path(args.asset)
     if loose.is_file() and loose.suffix:
-        report = _validate_loose_file(loose)
+        report = _validate_loose_file(loose, args.expect_genus)
         if isinstance(report, int):
             return report
     else:
@@ -871,7 +936,7 @@ def cmd_validate(args) -> int:
                          EXIT_NOT_FOUND, hint="assetforge init . --json")
         try:
             asset = project.asset(args.asset)
-            report = exporters.validate_asset(project, asset)
+            report = exporters.validate_asset(project, asset, expect_genus=args.expect_genus)
         except (StoreError, exporters.ExportError) as exc:
             return _fail(str(exc), EXIT_NOT_FOUND)
     if args.json:
@@ -1070,6 +1135,29 @@ def build_parser():
     engine.add_argument("--engine", choices=("godot",), default="godot", help="the engine to launch (Godot 4)")
     engine.add_argument("--timeout", type=float, default=300)
 
+    mp = command("measure-profile", "measure a reference photo into a profile table (half widths per height, metres)",
+                 cmd_measure_profile)
+    mp.add_argument("image")
+    mp.add_argument("--scale", type=float, required=True, help="metres per pixel")
+    mp.add_argument("--rows", default="", help="FIRST:LAST image rows of the subject")
+    mp.add_argument("--center", type=int, default=None, help="column the widths are measured from")
+    mp.add_argument("--mode", choices=("red", "dark", "light", "alpha"), default="red",
+                    help="subject pixels: red (r-g above threshold), dark/light (luminance), alpha")
+    mp.add_argument("--threshold", type=float, default=40.0)
+    mp.add_argument("--step", type=int, default=4, help="measure every Nth row")
+    mp.add_argument("--plane", choices=("xz", "yz", "xy"), default="xz", help="xz = front view")
+    mp.add_argument("--out", default="", help="write the table here (a JSON file)")
+
+    fid = command("fidelity", "compare a GLB's silhouette with a profile table: IoU and edge error (gate, not eyeballing)",
+                  cmd_fidelity)
+    fid.add_argument("mesh")
+    fid.add_argument("--profile", required=True, help="table from measure-profile (or an object holding \"profile\")")
+    fid.add_argument("--plane", choices=("xz", "yz", "xy"), default="")
+    fid.add_argument("--cell", type=float, default=0.01, help="grid cell in metres")
+    fid.add_argument("--offset-u", type=float, default=0.0, help="profile origin across the plane (metres)")
+    fid.add_argument("--offset-v", type=float, default=0.0, help="profile origin up the plane (metres)")
+    fid.add_argument("--overlay", default="", help="write a PNG overlay here")
+
     init = command("init", "create a project", cmd_init)
     init.add_argument("path", nargs="?", default=".")
     init.add_argument("--name")
@@ -1094,6 +1182,8 @@ def build_parser():
 
     validate = command("validate", "validate a project asset, or a loose .glb file by path", cmd_validate)
     validate.add_argument("asset")
+    validate.add_argument("--expect-genus", type=int, default=None, metavar="N",
+                          help="GLB-019 fails when a closed surface has another genus (0 solid prop, 1 ring or portal)")
 
     export = command("export", "package an asset for an engine", cmd_export)
     export.add_argument("asset")

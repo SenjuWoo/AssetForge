@@ -5,7 +5,19 @@
   "description": "Build a deterministic bevelled cube in headless Blender and export GLB.",
   "input": {},
   "params": {
-    "timeout": {"type": "integer", "default": 240}
+    "expect_genus": {
+      "type": "string",
+      "default": "",
+      "description": "handles each closed surface should have (0 solid prop, 1 ring or portal); a different genus FAILs GLB-019/PRINT-GENUS; empty = report only"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 240
+    }
   },
-  "steps": ["blender.sample", "glb.validate", "asset.record"]
+  "steps": [
+    "blender.sample",
+    "glb.validate",
+    "asset.record"
+  ]
 }

@@ -21,6 +21,9 @@ import os
 import sys
 
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import afblender  # noqa: E402
 from mathutils import Vector
 
 _src = os.environ.get("ASSETFORGE_SRC")
@@ -51,13 +54,7 @@ def _use_eevee(scene):
     """EEVEE under its id for this Blender: BLENDER_EEVEE (4.2 renamed the
     legacy engine away; 5.x uses BLENDER_EEVEE again), BLENDER_EEVEE_NEXT
     (4.2-4.5)."""
-    for name in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
-        try:
-            scene.render.engine = name
-            return name
-        except TypeError:
-            continue
-    raise RuntimeError("this Blender has no EEVEE engine")
+    return afblender.eevee_engine(scene)
 
 
 def _args():
@@ -301,7 +298,7 @@ def _render_pair(preview_dir, targets, lattice_mods, front_sign, low, high, size
 def main() -> int:
     args = _args()
     if args.input:
-        bpy.ops.wm.read_factory_settings(use_empty=True)
+        afblender.empty_scene()
         bpy.ops.import_scene.gltf(filepath=args.input)
     picked, skipped, missing = _targets(args.objects)
     if missing:

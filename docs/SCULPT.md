@@ -19,7 +19,7 @@ smooth versions of those blend them like clay. The recipe reads the field as a
 JSON tree, never as code, so a recipe still cannot run a script.
 
 ```text
-assetforge run sdf-sculpt --input model.json --set voxel=0.004     preview (4 mm voxels)
+assetforge run sdf-sculpt --input model.json --set tier=preview    iterate: 2x voxel, 400 px / 16-sample previews, no STL
 assetforge run sdf-sculpt --input model.json                        final (the document's voxel, default 2 mm)
 ```
 
@@ -65,9 +65,45 @@ One key names each node:
 | `shell` | a node, `out` and `in` offsets: the solid between them |
 | `mirror` | a node modelled on the + side, `axis`, `at` |
 | `grooves` | a `shell`, `base` (the field the shell was built on), `out`, `cuts` [{point, normal}], `width`, `depth`: panel lines |
+| `profile` | `rows` [[height, half width left, half width right], ...], `plane` (`xz` front, `yz` side, `xy` top), `c` origin, `depth` extrusion along the plane normal, `round`, `smooth` (Catmull-Rom samples per row): a measured outline |
+| `rings` | `profile` (the options above), `offsets` [distance from the outline, + outside], `width`, `height`, `at` (offset along the normal): ridges that follow the outline |
+| `noise` | a node, `amp` metres, `freq` per metre, `octaves` (1-8), `seed`: fbm displacement of its surface |
 
-Any node can carry `name`. A bad document fails before Blender starts the
-mesh, and the message names the node: `spec: root.union[1].sphere.r: needs a number`.
+Any node can carry `name`, and `mask`: `"skin"` or `{"name": "skin", "falloff": 0.02}`.
+After meshing, each mask becomes a 0..1 float vertex attribute (1 inside that
+node, fading to 0 at `falloff` outside it), so a material can be layered by
+region. `SDF-MASK` reports the share of vertices each mask covers. A bad
+document fails before Blender starts the mesh, and the message names the
+node: `spec: root.union[1].sphere.r: needs a number`.
+
+**Profiles from a reference photo.** `assetforge measure-profile photo.png
+--scale 0.0034 --rows 300:615 --out outline.json` measures half widths per row
+(subject pixels by `--mode red|dark|light|alpha` and `--threshold`) into a table
+in metres; paste its `rows` into a `profile` node. A profile is precomputed as
+a 2D distance grid once, so every feature that follows the outline (rings,
+rolls, offsets) costs one lookup. Rings that touch fuse into one ridge, and a
+ridge arching over a hollow adds a handle: state the intended genus with
+`expect_genus` and the check fails on an unintended tunnel.
+
+**Gate the silhouette, do not eyeball it.** `assetforge fidelity model.glb
+--profile outline.json --overlay fid.png` projects the mesh along the plane's
+normal and compares it with the table: IoU 0.80 or more passes, 0.70 or more
+warns, below fails (exit 5), with mean and p90 edge error and an overlay
+(orange: too wide, blue: too thin, red: the reference outline). The photo never
+needs to enter the project; only the numbers do.
+
+**Material.** An optional `"material"` block builds one Principled material
+in the `.blend`, layered by masks:
+
+```json
+"material": {"base": [0.55, 0.18, 0.16], "roughness": 0.45, "subsurface": 0.3, "coat": 0.1,
+             "bump": {"scale": 60, "strength": 0.15},
+             "layers": [{"mask": "rim", "color": [0.85, 0.35, 0.3], "roughness": 0.15,
+                         "coat": 0.8, "emission": [0.3, 0.05, 0.02]}]}
+```
+
+Bake it into maps for a game GLB with `blender-flatten --set bake=2048`, or
+run both in one go with `organic-hero` (see [ORGANIC-PROPS.md](ORGANIC-PROPS.md)).
 
 ### What the recipe does
 
@@ -155,7 +191,7 @@ Accepts `.blend`, STL, OBJ, PLY and GLB. Each check names where in 30 mm cells:
 | `PRINT-VOIDS` | a negative-volume island inside another (a sealed cavity) |
 | `PRINT-NORMALS` | a negative-volume island that is not inside anything (inward normals) |
 | `PRINT-ISLANDS` | more than one solid, or specks under 1% (WARNING) |
-| `PRINT-GENUS` | handles through the solid: intended loops or pin-holes (WARNING) |
+| `PRINT-GENUS` | handles through the solid: intended loops or pin-holes (WARNING); with `expect_genus=N` a closed island of another genus FAILs |
 | `PRINT-WALL-HOLES` | an `inner_wall` mesh has a hole through its wall; `NOT_TESTED` without the attribute (an STL) |
 | `PRINT-DEGENERATE` | zero-area triangles (WARNING) |
 
@@ -200,3 +236,27 @@ two constant colours (blended by its factor). A material that falls back to its
 viewport colour is listed in a `FLATTEN-001` WARNING. Meshes over
 `decimate_over` vertices (40,000) are decimated by `decimate` (0.3) for the GLB
 only. Materials keep their names, and the `.blend` is never saved.
+`EXPORT-LOSS` warns per material about what the GLB drops (subsurface,
+coat, sheen, transmission, normal detail, a procedural graph).
+
+### Baking instead of flattening
+
+```text
+assetforge run blender-flatten --input figure.blend --set bake=2048 --set bake_tris=100000
+```
+
+Flat values lose every noise, mask and vein. `bake=1024|2048|4096` keeps them:
+per mesh, a copy of the evaluated model (rest pose, basis shape) is decimated
+to `bake_tris` (0 keeps its density), unwrapped (smart project at 58°, packed
+with rotation) and Cycles bakes the hero onto it on the GPU with
+selected-to-active (cage and ray distance scale with the model: 0.6% and 1.6%
+of its diagonal). Maps: normal, base colour, roughness, plus metallic, coat and
+emission when a material uses them (those three are routed through emission
+for the bake and restored). The copy gets a plain Principled material reading
+the maps, its shape keys are rebuilt from the hero's and keep their action,
+and it exports under the hero's names. Lossless PNGs land in
+`NAME-baked-textures/` beside the GLB; the GLB embeds JPEGs
+(`bake_jpeg_quality`, default 92; 0 embeds PNG). Subsurface and sheen have no
+map and stay listed in `EXPORT-LOSS`. `anim_mode=scene` exports the whole
+timeline as one clip across all objects instead of one clip per action.
+Without a GPU backend the bake runs on the CPU and `FLATTEN-001` warns.

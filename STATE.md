@@ -2,10 +2,17 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.19.1
+- **Version:** 0.20.0 (release in progress)
 - **Last known-good:** tag `v0.19.1` (`961739a`); rollback `v0.19.0`
-- **Active task:** none
-- **NEXT ACTION:** pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, or M6 retarget onto Rigify/VRM)
+- **Active task:** 0.20.0 release: full suite on the final tree, commit, push, CI, alerts, tag, verify the published zip
+- **NEXT ACTION:** if this line still says "release in progress", run `python -m unittest discover -s tests`, then commit and follow the release steps in the Known good section of 0.19.1
+
+## Building (0.20.0, 2026-12-11)
+
+- Lessons folded in (all eleven inbox entries): extension-safe Blender resets and isolation, EEVEE probe, PATH launchers, morph/flat-animation/genus checks, shape keys through game-ready, procedural bakes, profile/rings/noise/mask nodes and sculpt materials, `measure-profile`/`fidelity`, preview tier and exposure check, jiggle peak-frame previews, `organic-hero` and `docs/ORGANIC-PROPS.md`.
+- Live on Blender 5.3.1 / OptiX: morph sphere through `mesh-gameready` (9,024 -> 1,200 tris, keys and clip kept, GLB-017/018 PASS); procedural orb `blender-flatten bake=1024` (5 maps, 5.6 s, shape key kept); `organic-hero` preview (27,696 -> 4,000 tris, render inspected: textured, no seams); `fidelity` IoU 0.832 on the noised profile sculpt; user extension site-packages unchanged after every run.
+- Not reproduced: the lesson's wheel deletion by `read_factory_settings` (three runs left the wheels); the fix is preventive.
+- Audited, nothing to change: AssetForge has no op-list replay (cross-forge readback lesson); Blender script outputs are always absolute paths; compressed `.blend` (zstd) is never magic-sniffed.
 
 ## Map
 
@@ -45,8 +52,8 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 - `comfy-3d` end to end unproven live (four attempts hit a shared GPU); rerun on an idle GPU: `assetforge run comfy-3d --input <picture>`.
 - SwarmUI started by AssetForge for an image job is covered by mocked tests only.
 - Roblox Studio and Unity imports never executed; `engine-check` proves Godot import/load, not rendering.
-- A passing rig check means consistent data, not a rendered deformation; `*-VISUAL` checks stay `NOT_TESTED` until a person approves.
-- `mesh-gameready` drops animations (job warning). Symlink-escape test skips on Windows without the privilege (runs on Linux CI).
+- A passing rig check means consistent data, not a rendered deformation; `*-VISUAL` checks stay `NOT_TESTED` until a person approves. `GLB-018` finds a clip that holds every value, not one whose motion is too small to see.
+- Baked maps: Godot 4.7.2 `engine-check` PASS (no engine errors) on the baked orb (1 clip), the game-ready morph sphere (1 clip) and the organic-hero GLB; rendering in an engine not run. Subsurface and sheen have no glTF map (`EXPORT-LOSS`). Symlink-escape test skips on Windows without the privilege (runs on Linux CI).
 - POSIX process-group kill and the Linux/macOS launcher untested locally (CI runs the suite on Ubuntu).
 - `sdf-sculpt`: surface detail (strand grooves, skin micro-detail) is beyond a field; quality bar and gaps in `docs/SCULPT.md`. Audio watchdog and VRAM floor proven by unit tests and a forced stall, not a real shared-GPU MOSS stall.
 - Installer venv uses `--system-site-packages`: pip prints a resolver notice when a system package (numba) pins an older numpy; AssetForge does not import it.

@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
-# Source-tree launcher for Linux/macOS. Installed users get the `assetforge` script.
+# Source-tree launcher for Linux/macOS and Git Bash. Installed users get the `assetforge` script.
 set -e
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -x "$ROOT/.venv/bin/python" ]; then
-  exec "$ROOT/.venv/bin/python" -m assetforge "$@"
-fi
-export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+for py in "$ROOT/.venv/bin/python" "$ROOT/.venv/Scripts/python.exe"; do
+  if [ -x "$py" ]; then
+    exec "$py" -m assetforge "$@"
+  fi
+done
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # A Windows Python reads PYTHONPATH as a Windows list (";" and drive paths).
+    SRC="$(cygpath -w "$ROOT/src" 2>/dev/null || echo "$ROOT/src")"
+    export PYTHONPATH="$SRC${PYTHONPATH:+;$PYTHONPATH}" ;;
+  *)
+    export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" ;;
+esac
 exec python3 -m assetforge "$@"

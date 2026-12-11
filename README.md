@@ -44,6 +44,8 @@ powershell -ExecutionPolicy Bypass -File Install.ps1 -WithImages -WithNodeTools
 .\assetforge.cmd doctor
 ```
 
+Add `-AddToPath` to put the checkout's `bin` folder on your user PATH: `assetforge` then works from cmd, PowerShell and Git Bash in new terminals. Later installs keep it; `-Uninstall` removes it.
+
 **Linux / macOS (Python 3.11+):**
 
 ```bash
@@ -98,7 +100,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-40 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+45 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
@@ -108,10 +110,11 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | Reshape a character's proportions | `mesh-lattice` (3D/Grease Pencil cage in Blender), `image-lattice` (2D cage on a picture): `region=hips\|thighs\|chest\|waist\|belly\|glutes\|hourglass` |
 | Secondary motion for chest, hair, skirts | `mesh-jiggle` (secondary bones + baked spring keys, no addon at runtime) |
 | Motion on your character | `motion-generate` (text to BVH, Kimodo), then `motion-retarget` (BVH onto your rig, animated GLB) |
-| A printable model from shapes in JSON | `sdf-sculpt` (signed-distance tree, hollow shells with an open rim; [docs/SCULPT.md](docs/SCULPT.md)) |
+| A printable model from shapes in JSON | `sdf-sculpt` (signed-distance tree, measured profiles, noise, region masks, hollow shells with an open rim; [docs/SCULPT.md](docs/SCULPT.md)) |
+| An organic hero asset with baked maps | `organic-hero` (sculpt, layered material, Cycles bake to a lighter game GLB; [docs/ORGANIC-PROPS.md](docs/ORGANIC-PROPS.md)) |
 | 3D-print checks, any triangle count | `print-qa`, `blender-qa --set profile=print` |
 | Clay form review beside the reference | `blender-clay-sheet` |
-| A `.blend` with procedural materials to GLB | `blender-flatten` |
+| A `.blend` with procedural materials to GLB | `blender-flatten` (flat values, or `bake=2048` texture maps with shape keys kept) |
 | Edit a picture by prompt | `image-edit` (comfy-forge/SwarmUI img2img at native size; chain after `image-lattice` to repaint stretched shading) |
 | A 3D model from a picture | `comfy-3d` |
 | Sprites of a 3D model | `sprite-render` |
@@ -148,14 +151,16 @@ assetforge recipes [list | RECIPE | show RECIPE] [--json]
 assetforge run RECIPE [--input PATH | NAME=PATH] [--set KEY=VALUE] [--asset NAME] [--dry-run] [--json]
 assetforge status [JOB_ID | --last] [--json]
 assetforge inspect ASSET [--json]
-assetforge validate ASSET [--json]
+assetforge validate ASSET|FILE.glb [--expect-genus N] [--json]
+assetforge measure-profile PHOTO --scale M_PER_PX [--rows A:B] [--mode red|dark|light|alpha] [--out FILE] [--json]
+assetforge fidelity FILE.glb --profile FILE [--overlay PNG] [--json]
 assetforge export ASSET --target roblox|godot|generic|minecraft [--namespace NS] [--dry-run] [--json]
 assetforge audio-setup [speech|sfx|kokoro ...] [--list] [--link] [--device auto|cuda|cpu] [--json]
 assetforge engine-check FILE.glb [--engine godot] [--timeout S] [--json]
 assetforge gimp-mcp [--root GIMP_MCP_CHECKOUT]        # MCP server on stdio, headless GIMP behind it
 ```
 
-On Windows without an activated environment, call `assetforge.cmd` from the AssetForge folder. `--set` values are typed by the recipe: a boolean takes `true/false`, `yes/no`, `on/off` or `1/0`, and anything else (such as `ture`) is a usage error, not `false`.
+On Windows without an activated environment and without `-AddToPath`, call `assetforge.cmd` from the AssetForge folder. `--set` values are typed by the recipe: a boolean takes `true/false`, `yes/no`, `on/off` or `1/0`, and anything else (such as `ture`) is a usage error, not `false`.
 
 ## How it works
 

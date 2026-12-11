@@ -26,6 +26,9 @@ import os
 import sys
 
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import afblender  # noqa: E402
 from mathutils import Matrix, Vector
 
 _src = os.environ.get("ASSETFORGE_SRC")
@@ -446,7 +449,7 @@ def _export(path, armature, clip):
 def main() -> int:
     args = _args()
     if args.input:
-        bpy.ops.wm.read_factory_settings(use_empty=True)
+        afblender.empty_scene()
         _import_target(args.input)
     before = set(bpy.data.objects)
     bpy.ops.import_anim.bvh(filepath=args.bvh, global_scale=args.bvh_scale, frame_start=1,

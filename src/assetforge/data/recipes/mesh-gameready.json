@@ -2,17 +2,50 @@
   "schema": 1,
   "id": "mesh-gameready",
   "title": "Make a generated GLB game-ready",
-  "description": "Import a GLB in Blender, collapse it under the triangle cap, shrink textures, then validate. The default budget game fails above 20000 triangles. A 700000-triangle sculpt does not ship. hero is 30000 and is not a Roblox mesh. accessory is 4000.",
-  "input": {"name": "mesh", "kind": "mesh", "required": true},
+  "description": "Import a GLB in Blender, collapse it under the triangle cap, shrink textures, then validate. The default budget game fails above 20000 triangles. A 700000-triangle sculpt does not ship. hero is 30000 and is not a Roblox mesh. accessory is 4000. Shape keys and animations are kept: a keyed mesh is collapsed without its keys and they are rebuilt from the original by nearest-vertex averaging, with the action that drives them.",
+  "input": {
+    "name": "mesh",
+    "kind": "mesh",
+    "required": true
+  },
   "params": {
     "budget": {
       "type": "string",
       "default": "game",
-      "choices": ["game", "hero", "accessory"]
+      "choices": [
+        "game",
+        "hero",
+        "accessory"
+      ]
     },
-    "tris": {"type": "integer", "default": 0},
-    "texture": {"type": "integer", "default": 0},
-    "timeout": {"type": "integer", "default": 900}
+    "tris": {
+      "type": "integer",
+      "default": 0
+    },
+    "texture": {
+      "type": "integer",
+      "default": 0
+    },
+    "expect_genus": {
+      "type": "string",
+      "default": "",
+      "description": "handles each closed surface should have (0 solid prop, 1 ring or portal); a different genus FAILs GLB-019/PRINT-GENUS; empty = report only"
+    },
+    "animations": {
+      "type": "boolean",
+      "default": true,
+      "description": "keep skeletal and morph animations (shape keys are rebuilt on the collapsed mesh); false drops them"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 900
+    }
   },
-  "steps": ["glb.inspect", "blender.gameready", "glb.validate", "glb.compare", "asset.record"]
+  "steps": [
+    "glb.inspect",
+    "blender.gameready",
+    "glb.validate",
+    "glb.compare",
+    "asset.record"
+  ]
 }

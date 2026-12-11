@@ -13,6 +13,9 @@ import sys
 
 import bpy
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import afblender  # noqa: E402
+
 # Extension -> importer operators to try, newest first. A Blender build that
 # lacks one simply falls through to the next.
 IMPORTERS = {
@@ -69,7 +72,7 @@ def _load(source: str) -> str:
             raise RuntimeError(f"this Blender ({bpy.app.version_string}) has no Collada importer; "
                                "convert the .dae with Blender 4.x or another tool")
         raise RuntimeError(f"this Blender build ({bpy.app.version_string}) has no importer for {suffix}")
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    afblender.empty_scene()
     errors = []
     for path in candidates:
         operator = _operator(path)

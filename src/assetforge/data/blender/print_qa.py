@@ -18,6 +18,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy  # noqa: E402
 
+import afblender  # noqa: E402
+
 import meshkit  # noqa: E402
 
 PREFIX = "PRINTQA "
@@ -31,6 +33,7 @@ def _args():
     p.add_argument("--rim-below", default="")
     p.add_argument("--rim-margin", default="")
     p.add_argument("--voxel", type=float, default=0.0)
+    p.add_argument("--expect-genus", default="")
     return p.parse_args(argv)
 
 
@@ -51,7 +54,7 @@ def _import(path: str) -> None:
 def main() -> dict:
     a = _args()
     if a.input:
-        bpy.ops.wm.read_factory_settings(use_empty=True)
+        afblender.empty_scene()
         _import(a.input)
     wanted = [name.strip() for name in a.objects.split(",") if name.strip()]
     if wanted:
@@ -66,6 +69,7 @@ def main() -> dict:
         raise ValueError("no visible mesh object to check")
     rim = float(a.rim_below) if a.rim_below not in ("", None) else None
     margin = float(a.rim_margin) if a.rim_margin not in ("", None) else None
+    genus = int(a.expect_genus) if str(a.expect_genus).strip() else None
     reports = []
     for ob in objects:
         me = meshkit.world_mesh(ob)
@@ -76,7 +80,8 @@ def main() -> dict:
         try:
             reports.append(meshkit.print_report(me, ob.name, rim_below=None if own_rim is None else float(own_rim),
                                                 voxel=None if own_voxel is None else float(own_voxel),
-                                                rim_margin=None if own_margin is None else float(own_margin)))
+                                                rim_margin=None if own_margin is None else float(own_margin),
+                                                expect_genus=genus))
         finally:
             bpy.data.meshes.remove(me)
     worst = "FAIL" if any(r["status"] == "FAIL" for r in reports) else (

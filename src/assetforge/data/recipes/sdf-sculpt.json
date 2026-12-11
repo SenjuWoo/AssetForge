@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "sdf-sculpt",
   "title": "Sculpt a printable model from a signed-distance description",
-  "description": "Builds a model from a JSON tree of signed-distance primitives (sphere, ellipsoid, capsule, round cone, box, torus, V-wedge crease cutter, chain) and operations (smooth union, smooth subtract, intersect with bounds, offset, shell, mirror, panel-line grooves). Each node carries a bound, so only the primitives that reach each 48^3 block are evaluated: 1.5-2 mm voxels over a whole figure stay fast. A cliff scan fails a field that jumps across the surface (it would mesh as cracks). OpenVDB meshes the zero level inside Blender; islands under 2% of the main volume are removed, Taubin smoothing keeps the volume, and hollow={wall} makes an even shell in the field itself (an open seat with open_below) tagged inner_wall for the wall-hole test. Writes a full-resolution .blend and STL, a decimated GLB, clay previews and optional field slices, and runs the 3D-print checks (watertight, sealed voids, normals, islands, genus, wall holes). See docs/SCULPT.md.",
+  "description": "Builds a model from a JSON tree of signed-distance primitives (sphere, ellipsoid, capsule, round cone, box, torus, V-wedge crease cutter, chain, a measured 2D profile extruded, rings that follow a profile) and operations (smooth union, smooth subtract, intersect with bounds, offset, shell, mirror, panel-line grooves, fbm noise displacement); any node can write a 0..1 mask vertex attribute for layered materials. Each node carries a bound, so only the primitives that reach each 48^3 block are evaluated: 1.5-2 mm voxels over a whole figure stay fast. A cliff scan fails a field that jumps across the surface (it would mesh as cracks). OpenVDB meshes the zero level inside Blender; islands under 2% of the main volume are removed, Taubin smoothing keeps the volume, and hollow={wall} makes an even shell in the field itself (an open seat with open_below) tagged inner_wall for the wall-hole test. Writes a full-resolution .blend and STL, a decimated GLB, clay previews and optional field slices, and runs the 3D-print checks (watertight, sealed voids, normals, islands, genus, wall holes). See docs/SCULPT.md. tier=preview halves the cost of each iteration.",
   "input": {
     "name": "spec",
     "kind": "file",
@@ -80,6 +80,16 @@
     "approval_note": {
       "type": "string",
       "default": ""
+    },
+    "expect_genus": {
+      "type": "string",
+      "default": "",
+      "description": "handles each closed surface should have (0 solid prop, 1 ring or portal); a different genus FAILs GLB-019/PRINT-GENUS; empty = report only"
+    },
+    "tier": {
+      "type": "string",
+      "default": "final",
+      "description": "preview = twice the voxel (8x fewer cells), 400 px / 16-sample previews and no STL, for fast iteration; final = full settings"
     },
     "timeout": {
       "type": "integer",

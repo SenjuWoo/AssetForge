@@ -3,6 +3,11 @@
 Runs inside Blender. AssetForge sets ASSETFORGE_SRC so the triangle and
 texture limits stay in assetforge.gameready and are not copied here.
 
+Shape keys survive: a mesh with keys is decimated without them (the Decimate
+modifier refuses a mesh with shape keys) and its keys are rebuilt on the
+collapsed mesh by k-nearest averaging from the original, with the action that
+drives them. Animations (skeletal and morph) are exported unless --animations 0.
+
     blender -b --factory-startup -P gameready.py -- --input in.glb --out out.glb --tris 17000 --texture 1024
 """
 
@@ -11,6 +16,9 @@ import os
 import sys
 
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import afblender  # noqa: E402
 
 _src = os.environ.get("ASSETFORGE_SRC")
 if not _src:
@@ -30,6 +38,7 @@ def _args():
     parser.add_argument("--out", required=True)
     parser.add_argument("--tris", type=int, required=True)
     parser.add_argument("--texture", type=int, required=True)
+    parser.add_argument("--animations", type=int, default=1)
     return parser.parse_args(argv)
 
 
@@ -93,7 +102,7 @@ def _resize_images(cap: int) -> list[dict]:
 
 def main() -> int:
     args = _args()
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    afblender.empty_scene()
     bpy.ops.import_scene.gltf(filepath=args.input)
     meshes = _meshes()
     if not meshes:
@@ -115,7 +124,15 @@ def main() -> int:
 
     before = sum(_faces(obj) for obj in meshes)
     ratio = 1.0 if before <= args.tris else max(args.tris / before, 1.0 / before)
+    morphs = []
     if ratio < 1.0:
+        # Shape keys block the collapse: keep a copy of the keyed mesh, decimate without keys,
+        # then rebuild the keys on the collapsed mesh from that copy.
+        keyed = {}
+        for obj in list(meshes):
+            if obj.data.shape_keys is not None and len(obj.data.shape_keys.key_blocks) > 1:
+                keyed[obj.name] = obj.data.copy()
+                obj.shape_key_clear()
         # Weld the UV-seam splits first, or the collapse tears the surface open.
         for obj in list(meshes):
             _weld(obj)
@@ -123,6 +140,19 @@ def main() -> int:
             if _faces(obj) <= 1:
                 continue
             _decimate(obj, ratio)
+        for name, source in keyed.items():
+            obj = bpy.data.objects[name]
+            names = afblender.transfer_shape_keys(source, obj)
+            morphs.append({"object": name, "keys": names, "transferred": True})
+            bpy.data.meshes.remove(source)
+    for obj in _meshes():
+        if obj.data.shape_keys is not None and len(obj.data.shape_keys.key_blocks) > 1:
+            if not any(item["object"] == obj.name for item in morphs):
+                morphs.append({"object": obj.name, "keys": [k.name for k in obj.data.shape_keys.key_blocks[1:]],
+                               "transferred": False})
+    # Engines build tangents from UVs: a morph mesh without them logs an error per blend shape (Godot).
+    uv_added = [obj.name for obj in _meshes() if any(item["object"] == obj.name for item in morphs)
+                and afblender.ensure_uv(obj)]
 
     meshes = _meshes()
     after = sum(_faces(obj) for obj in meshes)
@@ -130,22 +160,25 @@ def main() -> int:
     has_uv = any(mesh.data.uv_layers for mesh in meshes)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)) or ".", exist_ok=True)
-    bpy.ops.export_scene.gltf(
-        filepath=args.out,
+    keep = bool(args.animations)
+    # export_apply=True would apply modifiers and, on a keyed mesh, drop its shape keys.
+    exported = afblender.gltf_export(
+        os.path.abspath(args.out),
         export_format="GLB",
-        export_apply=True,
+        export_apply=not morphs,
         export_yup=True,
         export_texcoords=True,
         export_normals=True,
-        export_tangents=has_uv,
+        export_tangents=has_uv or bool(uv_added),
         export_materials="EXPORT",
         export_image_format="AUTO",
         export_cameras=False,
         export_lights=False,
-        export_animations=False,
         export_unused_images=False,
         export_unused_textures=False,
+        **(afblender.ANIMATED_EXPORT if keep else {"export_animations": False, "export_morph": True}),
     )
+    actions = [action.name for action in bpy.data.actions]
     print("GAMEREADY " + json.dumps({
         "ok": True,
         "faces_before": before,
@@ -153,6 +186,11 @@ def main() -> int:
         "tris_target": args.tris,
         "texture_cap": args.texture,
         "textures": textures,
+        "morphs": morphs,
+        "uv_added": uv_added,
+        "animations": keep,
+        "actions": actions[:32],
+        "export_options_dropped": exported["dropped_options"],
     }))
     return 0
 

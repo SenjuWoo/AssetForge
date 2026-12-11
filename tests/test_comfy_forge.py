@@ -223,7 +223,7 @@ class Comfy3dRecipeTests(unittest.TestCase):
         }
         real_get = providers.get
 
-        def collapse(provider, source, target, tris, texture, timeout=900):
+        def collapse(provider, source, target, tris, texture, timeout=900, animations=True):
             shutil.copyfile(source, target)
             return {"report": {"textures": []}}
 

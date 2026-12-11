@@ -18,6 +18,12 @@ this order:
 Heavy meshes (more vertices than --decimate-over) get a temporary Decimate
 modifier. The twins and modifiers are removed afterwards; the .blend on disk
 is never saved. The last stdout line is `FLATTEN {json}`.
+
+--bake=SIZE (1024, 2048, 4096) keeps the look instead: bakekit.py bakes each
+hero into normal, base colour, roughness (and metallic, coat, emission when
+used) maps on a lighter unwrapped copy (--bake-tris, 0 = same density), saved
+as PNGs in OUT-textures/ next to the GLB and embedded as JPEG (--bake-jpeg-quality,
+0 = PNG). Shape keys and their actions move to the copy. Cycles on the GPU.
 """
 from __future__ import annotations
 
@@ -29,6 +35,9 @@ import traceback
 
 import bpy
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import afblender  # noqa: E402
+
 PREFIX = "FLATTEN "
 
 
@@ -38,6 +47,11 @@ def _args():
     p.add_argument("--out-glb", required=True)
     p.add_argument("--decimate", type=float, default=0.3)
     p.add_argument("--decimate-over", type=int, default=40000)
+    p.add_argument("--bake", type=int, default=0)
+    p.add_argument("--bake-tris", type=int, default=0)
+    p.add_argument("--bake-samples", type=int, default=16)
+    p.add_argument("--bake-jpeg-quality", type=int, default=92)
+    p.add_argument("--anim-mode", default="actions", choices=("actions", "scene"))
     p.add_argument("--objects", default="")
     p.add_argument("--emission-cap", type=float, default=5.0)
     return p.parse_args(argv)
@@ -189,6 +203,8 @@ def main() -> dict:
         objects = [ob for ob in scene.objects if ob.type == "MESH" and ob.visible_get()]
     if not objects:
         raise ValueError("no visible mesh object to export")
+    if a.bake:
+        return bake_main(a, [ob for ob in objects if ob.type == "MESH"])
     twins, report, restore, modifiers, decimated = {}, [], [], [], []
     missing_vcol = []
     for ob in objects:
@@ -239,7 +255,54 @@ def main() -> dict:
         raise RuntimeError("the glTF exporter wrote no file")
     approx = [r["material"] for r in report if r["source"].get("color") == "viewport colour"]
     return {"ok": True, "out": out, "objects": [ob.name for ob in objects], "materials": report,
-            "decimated": decimated, "viewport_fallback": approx, "missing_vertex_colors": missing_vcol}
+            "decimated": decimated, "viewport_fallback": approx, "missing_vertex_colors": missing_vcol,
+            "export_loss": afblender.export_loss(objects, "flatten")}
+
+
+def _export_options(a) -> dict:
+    options = dict(afblender.ANIMATED_EXPORT)
+    if a.anim_mode == "scene":
+        options.update(export_animation_mode="SCENE", export_anim_scene_split_object=False,
+                       export_frame_range=True)
+    return options
+
+
+def bake_main(a, objects) -> dict:
+    import bakekit
+
+    if a.bake not in (512, 1024, 2048, 4096, 8192):
+        raise ValueError(f"--bake must be 512, 1024, 2048, 4096 or 8192, got {a.bake}")
+    out = os.path.abspath(a.out_glb)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    stem = os.path.splitext(os.path.basename(out))[0]
+    loss = afblender.export_loss(objects, "bake")
+    baked = bakekit.bake_objects(objects, os.path.join(os.path.dirname(out), f"{stem}-textures"), stem,
+                                 a.bake, a.bake_tris, samples=a.bake_samples)
+    # Engines key nodes by name: the baked copies take the hero names for the export.
+    renamed = []
+    for hero, low in baked["lows"]:
+        name, mesh_name = hero.name, hero.data.name
+        hero.name, hero.data.name = f"{name}__af_source", f"{mesh_name}__af_source"
+        low.name, low.data.name = name, mesh_name
+        renamed.append((hero, low, name, mesh_name))
+    lows = [low for _, low in baked["lows"]]
+    armatures = {m.object for low in lows for m in low.modifiers if m.type == "ARMATURE" and m.object is not None}
+    options = _export_options(a)
+    if a.bake_jpeg_quality > 0:
+        options.update(export_image_format="JPEG", export_image_quality=int(a.bake_jpeg_quality))
+    try:
+        with afblender.select_only(lows + sorted(armatures, key=lambda ob: ob.name)):
+            exported = afblender.gltf_export(out, export_format="GLB", use_selection=True, export_apply=False,
+                                             export_yup=True, export_tangents=True, **options)
+    finally:
+        for hero, low, name, mesh_name in renamed:
+            low.name, low.data.name = f"{name}__af_low", f"{mesh_name}__af_low"
+            hero.name, hero.data.name = name, mesh_name
+    if not os.path.isfile(out):
+        raise RuntimeError("the glTF exporter wrote no file")
+    return {"ok": True, "out": out, "mode": "bake", "objects": [ob.name for ob in objects], "bake": baked["report"],
+            "export_loss": loss, "export_options_dropped": exported["dropped_options"], "materials": [],
+            "decimated": [], "viewport_fallback": [], "missing_vertex_colors": []}
 
 
 if __name__ == "__main__":

@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "id": "organic-hero",
+  "title": "Organic hero asset: SDF sculpt, layered material, baked game GLB",
+  "description": "The organic hero route in one run: a JSON signed-distance document (measured profiles, rings, fbm noise, masks; see docs/SCULPT.md) is meshed watertight at full resolution, given the document's layered Principled material (mask attributes pick skin, rim, wet zones), and baked onto a lighter unwrapped copy (normal, base colour, roughness, coat, emission maps on the GPU) exported as a GLB with its maps beside it. Shape keys added to the .blend later survive a re-run of blender-flatten with bake. tier=preview iterates at twice the voxel; expect_genus gates unintended tunnels; compare the silhouette with `assetforge fidelity`. See docs/ORGANIC-PROPS.md.",
+  "input": {
+    "name": "spec",
+    "kind": "file",
+    "required": true
+  },
+  "params": {
+    "voxel": {
+      "type": "string",
+      "default": "0",
+      "description": "voxel size in metres; 0 = the document's voxel or 0.002 (0.004 for a quick preview)"
+    },
+    "tier": {
+      "type": "string",
+      "default": "final",
+      "description": "preview = twice the voxel (8x fewer cells), 400 px / 16-sample previews and no STL, for fast iteration; final = full settings"
+    },
+    "smooth_iters": {
+      "type": "integer",
+      "default": 4,
+      "description": "Taubin smoothing iterations (0 keeps the raw voxel surface)"
+    },
+    "keep_largest": {
+      "type": "boolean",
+      "default": true,
+      "description": "remove islands under 2% of the main volume (micro-voids, specks)"
+    },
+    "previews": {
+      "type": "boolean",
+      "default": true,
+      "description": "clay renders (Cycles on the GPU)"
+    },
+    "views": {
+      "type": "string",
+      "default": "front,q34,side,back",
+      "description": "comma list of front, q34, side, back, q34back, top"
+    },
+    "preview_size": {
+      "type": "integer",
+      "default": 600
+    },
+    "samples": {
+      "type": "integer",
+      "default": 32
+    },
+    "front": {
+      "type": "string",
+      "default": "-y",
+      "choices": [
+        "-y",
+        "+y"
+      ]
+    },
+    "expect_genus": {
+      "type": "string",
+      "default": "",
+      "description": "handles each closed surface should have (0 solid prop, 1 ring or portal); a different genus FAILs GLB-019/PRINT-GENUS; empty = report only"
+    },
+    "export_stl": {
+      "type": "boolean",
+      "default": false,
+      "description": "also write the full-resolution STL (a print, not a game asset)"
+    },
+    "bake": {
+      "type": "string",
+      "default": "2048",
+      "description": "0 = flat values (default); 1024, 2048 or 4096 = bake normal, base colour, roughness (and metallic, coat, emission when used) maps with Cycles on a lighter unwrapped copy"
+    },
+    "bake_tris": {
+      "type": "integer",
+      "default": 100000,
+      "description": "triangle budget per object for the baked copy; 0 = same density as the source"
+    },
+    "bake_samples": {
+      "type": "integer",
+      "default": 16,
+      "description": "Cycles samples for the colour and emission bakes (normal, roughness and masks use 4)"
+    },
+    "bake_jpeg_quality": {
+      "type": "integer",
+      "default": 92,
+      "description": "JPEG quality of the maps embedded in the GLB; 0 embeds PNG. Lossless PNGs are always written next to the GLB"
+    },
+    "anim_mode": {
+      "type": "string",
+      "default": "actions",
+      "description": "actions = one clip per action; scene = the whole timeline as one clip across all objects"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 0,
+      "description": "seconds per Blender step; 0 = 1800 sculpt, 3600 bake"
+    }
+  },
+  "steps": [
+    "blender.sdf_sculpt",
+    "blender.flatten",
+    "glb.validate",
+    "asset.record"
+  ]
+}
