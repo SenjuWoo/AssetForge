@@ -24,7 +24,7 @@ one region vocabulary (`assetforge/lattice.py`):
 | `hourglass` | hips + thighs + a slight waist cinch | the three above composed |
 | `custom` | one band at your `center=` | +20% / +14% |
 
-Names used before 0.19 (`thicc`, `butt`) are still accepted as aliases.
+Two older region names from before 0.19 are still accepted as aliases (see `REGION_ALIASES` in `lattice.py`).
 
 Fractions are of the subject (bounds height for models, picture height for
 images), so a preset drawn for one character lands in the same place on
@@ -134,7 +134,7 @@ assetforge run mesh-jiggle --input character.blend --set regions=hair,skirt --se
 assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
 ```
 
-- **Drivers** are found by name (`breast`/`pectoral`/`chest` for chest;
+- **Drivers** are found by name (the usual chest and pectoral bone names for chest;
   hair/skirt chain roots, with `braid` counted as hair — back-hair meshes
   are commonly weighted to `Braid.*` chains, verified on a real
   character's `HairTails`), or named exactly with `bones=`. Hair/skirt also keep
@@ -150,8 +150,8 @@ assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
   painting instead gave each layer a different share and sheared them into
   each other at swing peaks (found on a real character test). Proximity
   is only the fallback when a mesh has no vertex group naming the driver
-  chain. One driver system per side is used (Rigify carries both DEF-breast
-  and the original Breast bones; painting both splits weights by processing
+  chain. One driver system per side is used (Rigify carries both its DEF-
+  chest bones and the original ones; painting both splits weights by processing
   order and the springs fight). The spring damps velocity *relative* to the
   rigid-follow point — damping absolute velocity lags the chest behind fast
   torso motion instead of following it — and swing is clamped to 46° from

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.20.0 — 2026-12-11
+
+Organic hero assets end to end: procedural looks baked into maps, shape keys and animation kept through every export, measured outlines and region masks in sculpts, and checks for morphs, flat animations and unintended tunnels. Blender runs no longer touch your extensions, and `assetforge` can go on the PATH.
+
+### Added
+
+- `blender-flatten --set bake=1024|2048|4096`: per mesh, a decimated (`bake_tris`), unwrapped copy of the evaluated model gets normal, base colour and roughness maps (plus metallic, coat and emission when a material uses them) baked with Cycles on the GPU, selected-to-active with cage and ray distance scaled to the model. Lossless PNGs beside the GLB, JPEG inside it (`bake_jpeg_quality`); shape keys and their action move to the copy. `anim_mode=scene` exports the timeline as one clip.
+- `EXPORT-LOSS`: what the GLB drops per material (subsurface, coat, sheen, transmission, normal detail, a procedural graph).
+- Recipe `organic-hero`: `sdf-sculpt` with the document's layered material, then the bake, in one run. Guide: `docs/ORGANIC-PROPS.md`.
+- `sdf-sculpt` nodes `profile` (a measured outline extruded), `rings` (ridges that follow it) and `noise` (fbm displacement); a `mask` on any node becomes a 0..1 vertex attribute (`SDF-MASK`); an optional `material` block builds a Principled graph layered by masks; `tier=preview` doubles the voxel and cheapens the renders for iteration.
+- `assetforge measure-profile` (a reference photo to half widths per height in metres) and `assetforge fidelity` (silhouette IoU and edge error of a GLB against that table, with an overlay; FAIL exits 5).
+- `GLB-017` morph targets, `GLB-018` animations that never change a value, `GLB-019` genus per closed surface after welding seams. `validate --expect-genus N` and `expect_genus=` on every recipe that validates or print-checks a mesh turn genus into a gate (`PRINT-GENUS` too).
+- `RENDER-EXPOSURE` on sculpt previews: lit median out of range or clipped pixels.
+- `bin/assetforge` and `bin/assetforge.cmd`, and `Install.ps1 -AddToPath` to put them on the user PATH (kept by later installs, removed by `-Uninstall`).
+
+### Changed
+
+- `mesh-gameready` keeps shape keys (rebuilt on the collapsed mesh by nearest-vertex averaging, with their action) and animations (`animations=false` drops them); a morph mesh without UVs gets one so engines can build tangents.
+- `mesh-jiggle` previews render the frames where the secondary bones swing furthest, not evenly spaced frames.
+- Public docs use neutral wording for lattice region aliases and chest bone names.
+
+### Fixed
+
+- Blender children get `BLENDER_USER_EXTENSIONS` redirected to an empty AssetForge folder, and every script resets the scene with `read_homefile(use_empty=True, use_factory_startup=True)` instead of `read_factory_settings`, which runs Blender 5.3's extension wheel sync (reported to delete user extension wheels). `ASSETFORGE_BLENDER_ISOLATE=0` turns the redirect off.
+- One EEVEE engine probe for every script (`BLENDER_EEVEE` on 5.x, `BLENDER_EEVEE_NEXT` on 4.2-4.5) that fails loudly instead of falling back to Cycles on the CPU.
+- The POSIX launcher finds a Windows `.venv` from Git Bash and passes a Windows `PYTHONPATH` there.
+
 ## 0.19.1 — 2026-12-11
 
 Sculpt guide and contract fixes: the guide no longer hands agents a finished design to copy, a hollow that fails to open says why, and a GPU wait no longer writes to stderr under `--json`.
@@ -35,7 +62,7 @@ Sculpts from code, checked for printing: a signed-distance sculpt recipe with ho
 
 ### Changed
 
-- Lattice regions are named `glutes` and `hourglass` (default); `butt` and `thicc` keep working as aliases in every recipe and in `mask_region`. Public docs and recipe descriptions use neutral wording.
+- Lattice regions are named `glutes` and `hourglass` (default); the two older names keep working as aliases in every recipe and in `mask_region`. Public docs and recipe descriptions use neutral wording.
 - Blender still renders (jiggle, lattice, retarget and sprite previews) resolve an absolute path and fail when the file was not written, instead of reporting a picture that does not exist.
 - Cycles render steps run Blender from the temp folder, so GPU driver helpers that outlive Blender no longer hold the project folder open.
 
@@ -65,7 +92,7 @@ Owner audit release: motion from words now lands on your own rig (`motion-retarg
 - Child interpreters start clean: `util.child_env` removes variables (None), `isolate_python` drops PYTHONPATH/PYTHONHOME/VIRTUAL_ENV and friends. Kimodo runs `-I`, isolated, in its output folder; headless GIMP, gimp-mcp, ComfyUI and SwarmUI get a clean environment. A poisoned PYTHONPATH no longer breaks them (proven with a real Kimodo generation under a PYTHONPATH that shadows Pillow).
 - Kimodo sees the Hugging Face token and weights the detector counted (`HF_TOKEN_PATH`, `HF_HUB_CACHE` when the motion hub holds no models); an incomplete text-encoder drop-in is no longer passed on. A failed `motion-setup` re-run removes the old ready marker first.
 - `image-lattice`: the cage inverse is a damped Newton solve to 0.05 px (it was 3.3 px off at amount 50 and over 1,000 px at 150); clamped-end parameter fix; warp time on 1000×1300 went from 3.5–3.8 s to 2.1–3.0 s. `LATTICE-2D` reads alpha for cut-out sprites, passes only when every band moved the way the region asked, and reports the inverse residual.
-- `mesh-jiggle`: one side detector for dedupe and per-side splitting (Daz `lPectoral`/`rPectoral` and `Breast_L`/`Breast_R` no longer lose a side), VRM `J_Sec_*_Bust*` recognised, chest chains limited to breast bones (a torso fallback no longer paints jiggle onto the neck and arms), and only deform vertex groups make room for the secondary (masks keep their values).
+- `mesh-jiggle`: one side detector for dedupe and per-side splitting (Daz pectoral pairs and `_L`/`_R` chest pairs no longer lose a side), VRM chest secondary bones recognised, chest chains limited to the chest secondary bones (a torso fallback no longer paints jiggle onto the neck and arms), and only deform vertex groups make room for the secondary (masks keep their values).
 - Blender previews: EEVEE is found under `BLENDER_EEVEE` or `BLENDER_EEVEE_NEXT` (4.2–4.5); `mesh-lattice` and `mesh-jiggle` render on a temporary World, so the saved copy keeps the user's World untouched; a stroke-only (Grease Pencil) `.blend` gets a cage instead of "no mesh targets".
 - GIMP, ComfyUI and SwarmUI join the kill-on-close job before they run (`proc.popen_in_job`); a slow GIMP reply is reported as a timeout naming `GIMP_MCP_TIMEOUT`, not "open GIMP".
 - cmd.exe shim quotes `=`, `,` and `;` (`--port=8080` reached a `.bat` as two arguments).
@@ -89,7 +116,7 @@ Masked prompt edits: `image-edit` can now confine the edit to a lattice band so 
 ### Added
 
 - `image-edit` gains `mask_region=` (any lattice region name) and an optional `mask=` input: a feathered inpaint mask (white = edit here) is built from the region bands at source size, recorded as an artifact, and passed to comfy-forge's `-Mask`. Everything outside the mask is left alone, so masked edits can run creativity 0.5+ where the unmasked pass drifted identity. An explicit `mask=` input wins over `mask_region=`; the report names which mask was used.
-- Proven on Windows 11 (2026-12-07): stubbed-backend tests (auto-mask built at source size, explicit mask wins, report fields) and `region_mask` unit checks; real SwarmUI run on a lattice-warped illustration with `mask_region=thicc` (now `hourglass`) @ creativity 0.5 (recorded in STATE).
+- Proven on Windows 11 (2026-12-07): stubbed-backend tests (auto-mask built at source size, explicit mask wins, report fields) and `region_mask` unit checks; real SwarmUI run on a lattice-warped illustration with `mask_region=hourglass` @ creativity 0.5 (recorded in STATE).
 
 ## 0.16.0 — 2026-12-07
 

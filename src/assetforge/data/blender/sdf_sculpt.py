@@ -7,6 +7,12 @@ quads, outward orientation, keep the largest island, Taubin smoothing, an
 `inner_wall` tag for hollow shells, print checks (meshkit), then .blend, STL and
 a decimated GLB, clay previews and optional field slices. The last stdout line
 is `SDFSCULPT {json}`.
+
+An optional "material" in the document builds one Principled material in the
+.blend, layered by the node masks (bake it with blender-flatten bake=2048):
+  {"base": [r,g,b], "roughness": 0.5, "metallic": 0, "subsurface": 0.0, "coat": 0.0,
+   "bump": {"scale": 40, "strength": 0.2},
+   "layers": [{"mask": "rim", "color": [r,g,b], "roughness": 0.2, "coat": 0.5, "emission": [r,g,b]}]}
 """
 from __future__ import annotations
 
@@ -20,6 +26,8 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy  # noqa: E402
+
+import afblender  # noqa: E402
 import numpy as np  # noqa: E402
 
 import claykit  # noqa: E402
@@ -47,6 +55,7 @@ def _args():
     p.add_argument("--views", default="front,q34,side,back")
     p.add_argument("--front", default="-y")
     p.add_argument("--slices", type=int, default=0)
+    p.add_argument("--expect-genus", default="")
     return p.parse_args(argv)
 
 
@@ -80,6 +89,90 @@ def _slices(node, sampled_bounds, voxel, count, out_dir):
     return written
 
 
+def _color(value, path):
+    if not isinstance(value, (list, tuple)) or len(value) not in (3, 4):
+        raise sdf_field.SpecError(f"{path}: needs [r, g, b] in 0..1")
+    rgb = [float(v) for v in value[:3]]
+    if any(not 0.0 <= v <= 1.0 for v in rgb):
+        raise sdf_field.SpecError(f"{path}: colour values are 0..1")
+    return (*rgb, 1.0)
+
+
+def _unit(spec, key, path, default):
+    value = float(spec.get(key, default))
+    if not 0.0 <= value <= 1.0:
+        raise sdf_field.SpecError(f"{path}.{key}: 0..1")
+    return value
+
+
+def build_material(ob, spec: dict, mask_names: list[str]):
+    """One Principled material from the document's "material" block; layers blend by mask attributes."""
+    if not isinstance(spec, dict):
+        raise sdf_field.SpecError("material: needs an object")
+    mat = bpy.data.materials.new(str(spec.get("name") or "Sculpt"))
+    mat.use_nodes = True
+    tree = mat.node_tree
+    bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    color_out = None
+    base = _color(spec.get("base", [0.8, 0.8, 0.8]), "material.base")
+    bsdf.inputs["Base Color"].default_value = base
+    bsdf.inputs["Roughness"].default_value = _unit(spec, "roughness", "material", 0.5)
+    bsdf.inputs["Metallic"].default_value = _unit(spec, "metallic", "material", 0.0)
+    sss = _unit(spec, "subsurface", "material", 0.0)
+    if sss and "Subsurface Weight" in bsdf.inputs:
+        bsdf.inputs["Subsurface Weight"].default_value = sss
+    bsdf.inputs["Coat Weight"].default_value = _unit(spec, "coat", "material", 0.0)
+
+    def mix(kind, a_value, a_link, b_value, fac_link):
+        node = tree.nodes.new("ShaderNodeMix")
+        node.data_type = kind
+        sockets = {"RGBA": (6, 7, 2), "FLOAT": (2, 3, 0)}[kind]
+        if a_link is not None:
+            tree.links.new(a_link, node.inputs[sockets[0]])
+        else:
+            node.inputs[sockets[0]].default_value = a_value
+        node.inputs[sockets[1]].default_value = b_value
+        tree.links.new(fac_link, node.inputs["Factor"])
+        return node.outputs[sockets[2]]
+
+    rough_out = coat_out = emit_out = None
+    for i, layer in enumerate(spec.get("layers") or []):
+        here = f"material.layers[{i}]"
+        if not isinstance(layer, dict) or str(layer.get("mask") or "") not in mask_names:
+            raise sdf_field.SpecError(f"{here}.mask: names a node mask ({', '.join(mask_names) or 'none defined'})")
+        attr = tree.nodes.new("ShaderNodeAttribute")
+        attr.attribute_name = layer["mask"]
+        fac = attr.outputs["Fac"]
+        if "color" in layer:
+            color_out = mix("RGBA", base, color_out, _color(layer["color"], f"{here}.color"), fac)
+        if "roughness" in layer:
+            rough_out = mix("FLOAT", bsdf.inputs["Roughness"].default_value, rough_out,
+                            _unit(layer, "roughness", here, 0.5), fac)
+        if "coat" in layer:
+            coat_out = mix("FLOAT", bsdf.inputs["Coat Weight"].default_value, coat_out, _unit(layer, "coat", here, 0.0), fac)
+        if "emission" in layer:
+            emit_out = mix("RGBA", (0, 0, 0, 1), emit_out, _color(layer["emission"], f"{here}.emission"), fac)
+    if color_out is not None:
+        tree.links.new(color_out, bsdf.inputs["Base Color"])
+    if rough_out is not None:
+        tree.links.new(rough_out, bsdf.inputs["Roughness"])
+    if coat_out is not None:
+        tree.links.new(coat_out, bsdf.inputs["Coat Weight"])
+    if emit_out is not None:
+        tree.links.new(emit_out, bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = float(spec.get("emission_strength", 1.0))
+    bump = spec.get("bump")
+    if bump:
+        noise = tree.nodes.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = float(bump.get("scale", 40.0))
+        node = tree.nodes.new("ShaderNodeBump")
+        node.inputs["Strength"].default_value = float(bump.get("strength", 0.2))
+        tree.links.new(noise.outputs["Fac"], node.inputs["Height"])
+        tree.links.new(node.outputs["Normal"], bsdf.inputs["Normal"])
+    ob.data.materials.append(mat)
+    return mat.name
+
+
 def main() -> dict:
     a = _args()
     t0 = time.time()
@@ -108,7 +201,7 @@ def main() -> dict:
     if not len(quads):
         raise ValueError("OpenVDB found no surface")
 
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    afblender.empty_scene()
     scene = bpy.context.scene
     scene.unit_settings.system = "METRIC"
     ob = meshkit.new_mesh_object(str(doc.get("name") or "Sculpt"), co, quads, 4)
@@ -120,6 +213,15 @@ def main() -> dict:
     if a.keep_largest:
         removed = meshkit.keep_largest(me)
     # Tag on the exact iso-surface, before smoothing moves vertices off it.
+    masks = {}
+    if settings.get("masks"):
+        P = meshkit.arrays(me)["co"].astype(np.float32)
+        for name, mnode, falloff in settings["masks"]:
+            d = sdf_field.evaluate(mnode, P)
+            value = np.clip(1.0 - np.maximum(d, 0.0) / falloff, 0.0, 1.0).astype(np.float32)
+            attr = me.attributes.new(name, "FLOAT", "POINT")
+            attr.data.foreach_set("value", value)
+            masks[name] = {"falloff": falloff, "covered_share": round(float(np.mean(value > 0.5)), 4)}
     if hollow:
         data = meshkit.arrays(me)
         outer, cavity = [], []
@@ -139,6 +241,9 @@ def main() -> dict:
         data = meshkit.arrays(me)
         meshkit.set_positions(me, data["co"] * a.scale)
     meshkit.set_smooth(me)
+    material = None
+    if doc.get("material") is not None:
+        material = build_material(ob, doc["material"], [name for name, _, _ in settings.get("masks") or []])
 
     rim = hollow["open_below"] * a.scale if hollow and hollow["open_below"] is not None else None
     margin = max(3.0 * voxel, hollow["wall"]) * a.scale if hollow else None
@@ -147,7 +252,9 @@ def main() -> dict:
     if rim is not None:
         ob["af_rim_below"] = rim
         ob["af_rim_margin"] = margin
-    report = meshkit.print_report(me, ob.name, rim_below=rim, voxel=voxel * a.scale, rim_margin=margin)
+    expect = int(a.expect_genus) if str(a.expect_genus).strip() else None
+    report = meshkit.print_report(me, ob.name, rim_below=rim, voxel=voxel * a.scale, rim_margin=margin,
+                                  expect_genus=expect)
     if hollow:
         for check in report["checks"]:
             if check["id"] == "PRINT-VOIDS" and check["status"] == "FAIL":
@@ -220,7 +327,8 @@ def main() -> dict:
 
     return {
         "ok": True, "name": ob.name, "voxel": voxel, "scale": a.scale, "field": stats, "hollow": hollow,
-        "keep_largest": removed, "smooth_iters": a.smooth_iters, "warnings": warnings,
+        "keep_largest": removed, "smooth_iters": a.smooth_iters, "warnings": warnings, "masks": masks,
+        "material": material,
         "mesh": {"vertices": len(me.vertices), "faces": len(me.polygons), "glb_faces": glb_faces},
         "print": report, "outputs": outputs, "previews": previews, "render_backend": backend,
         "seconds": round(time.time() - t0, 2),

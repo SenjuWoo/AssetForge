@@ -132,10 +132,14 @@ def star_polygon(cx, cy, outer, inner, rays=8):
 
 
 def clear_scene():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    # read_factory_settings would reset preferences and let Blender's extension sync
+    # delete the user's extension wheels; a factory home file leaves them alone.
+    bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
     scene = bpy.context.scene
     scene.unit_settings.system = "METRIC"
-    scene.render.engine = "BLENDER_EEVEE"
+    # BLENDER_EEVEE in 4.1- and 5.x, BLENDER_EEVEE_NEXT in 4.2-4.5.
+    engines = scene.render.bl_rna.properties["engine"].enum_items.keys()
+    scene.render.engine = next(name for name in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT") if name in engines)
     scene.render.film_transparent = False
     return scene
 

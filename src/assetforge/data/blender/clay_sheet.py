@@ -22,6 +22,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy  # noqa: E402
 
+import afblender  # noqa: E402
+
 import claykit  # noqa: E402
 
 PREFIX = "CLAYSHEET "
@@ -45,7 +47,7 @@ def _args():
 
 def _import(path: str) -> None:
     suffix = os.path.splitext(path)[1].lower()
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    afblender.empty_scene()
     if suffix in (".glb", ".gltf"):
         bpy.ops.import_scene.gltf(filepath=path)
     elif suffix == ".stl":

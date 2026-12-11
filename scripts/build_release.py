@@ -34,7 +34,7 @@ PAYLOAD = [
     "VERSION", "CHANGELOG.md", "LICENSE", "README.md", "ROADMAP.md", "SECURITY.md", "AGENTS.md",
     "pyproject.toml", "uabs-companion.json",
     "START-HERE.bat", "Install.ps1", "Update.ps1", "assetforge.cmd", "assetforge",
-    "src", "schemas", "docs", "examples", "integration", "node-tools",
+    "bin", "src", "schemas", "docs", "examples", "integration", "node-tools",
 ]
 
 

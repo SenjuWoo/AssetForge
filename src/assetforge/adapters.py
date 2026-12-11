@@ -11,14 +11,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .util import read_json, run
+from .util import blender_env, read_json, run
 
 
 class AdapterError(RuntimeError):
     pass
 
 
-def blender_gameready(provider: dict, source: Path, out_path: Path, tris: int, texture: int, timeout: float = 900) -> dict:
+def blender_gameready(provider: dict, source: Path, out_path: Path, tris: int, texture: int, timeout: float = 900,
+                      animations: bool = True) -> dict:
     """Collapse a GLB in Blender to a triangle budget and a texture cap.
 
     The script lives with the package. ASSETFORGE_SRC lets Blender import
@@ -41,6 +42,8 @@ def blender_gameready(provider: dict, source: Path, out_path: Path, tris: int, t
         str(int(tris)),
         "--texture",
         str(int(texture)),
+        "--animations",
+        "1" if animations else "0",
     ]
     result = run(command, timeout=timeout, cwd=out_path.parent, env={"ASSETFORGE_SRC": src})
     result["command"] = command
@@ -863,7 +866,7 @@ def blender_skills_exec(provider: dict, blender: dict, script: Path, args: list[
     # blender-skills 1.3.5+ undoes Git Bash path conversion when MSYSTEM is set. This
     # argument list never went through MSYS, so an inherited MSYSTEM would only
     # rewrite a genuine "/name" argument; an empty value switches that off.
-    result = run(command, timeout=timeout, cwd=cwd, env={"BLENDER_EXE": str(blender["path"]), "MSYSTEM": ""})
+    result = run(command, timeout=timeout, cwd=cwd, env=blender_env({"BLENDER_EXE": str(blender["path"]), "MSYSTEM": ""}))
     result["command"] = command
     if result.get("timed_out"):
         raise AdapterError(f"blender-skills script timed out after {timeout:g}s")

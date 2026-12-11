@@ -13,7 +13,8 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import adapters, audio, comfybackend, gameready, gimp, gpuwatch, images, lattice, motion, official, providers, sprites, texture
+from . import (adapters, audio, comfybackend, gameready, gimp, gpuwatch, images, lattice, motion, official, providers,
+               renderqa, sprites, texture)
 from .glb import GlbError, compare_glb, inspect_glb, repair_unit_vectors, validate_glb
 from .recipes import RecipeError, asset_name
 from .store import Asset, Job, Project, StoreError
@@ -295,9 +296,22 @@ def _glb_inspect(ctx: Context) -> dict:
     }
 
 
+def _genus_param(params: dict) -> int | None:
+    raw = str(params.get("expect_genus") if params.get("expect_genus") is not None else "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RunFailed(f"expect_genus must be a whole number of handles (0 solid, 1 ring), got {raw!r}") from exc
+    if not 0 <= value <= 10_000:
+        raise RunFailed(f"expect_genus must be 0 or more, got {value}")
+    return value
+
+
 def _glb_validate(ctx: Context) -> dict:
     source = ctx.mesh()
-    report = validate_glb(source)
+    report = validate_glb(source, _genus_param(ctx.params))
     if official.available(ctx.project):
         report["checks"] = [
             official.check(ctx.project, source) if check["id"] == "GLB-014" else check
@@ -398,6 +412,7 @@ def _blender_gameready(ctx: Context) -> dict:
         target_tris,
         texture_cap,
         timeout=float(ctx.params.get("timeout") or 900),
+        animations=bool(ctx.params.get("animations", True)),
     )
     # Blender writes a zero tangent where the collapse left a triangle with no
     # UV area; glTF needs unit vectors and the official validator insists.
@@ -428,9 +443,14 @@ def _blender_gameready(ctx: Context) -> dict:
     )
     if repaired["normals"] or repaired["tangents"]:
         detail += f"; {repaired['tangents']} tangent(s) and {repaired['normals']} normal(s) that were not unit length rewritten"
+    morphs = report.get("morphs") or []
+    if morphs:
+        detail += "; shape keys kept: " + ", ".join(
+            f"{item['object']} {len(item['keys'])}" + (" (rebuilt on the collapsed mesh)" if item.get("transferred") else "")
+            for item in morphs[:6])
     if dropped > 0:
-        # Collapsing a mesh under animation is not safe to automate; be loud about it.
-        return {"status": "WARNING", "detail": detail + f"; {dropped} animation(s) were NOT carried over"}
+        why = "animations=false" if not ctx.params.get("animations", True) else "the exporter wrote fewer clips"
+        return {"status": "WARNING", "detail": detail + f"; {dropped} animation(s) were NOT carried over ({why})"}
     return {"status": "PASS", "detail": detail}
 
 
@@ -2326,21 +2346,39 @@ def _blender_sdf_sculpt(ctx: Context) -> dict:
     if not isinstance(doc, dict) or "root" not in doc:
         raise RunFailed(f"{spec.name} needs a \"root\" node (see docs/SCULPT.md)")
     clean = _sdf_sculpt_args(ctx.params)
+    tier = str(ctx.params.get("tier") or "final").strip().lower()
+    if tier not in ("preview", "final"):
+        raise RunFailed(f"tier must be preview or final, got {tier!r}")
+    if tier == "preview":
+        # Iteration tier: twice the voxel (8x fewer cells), cheap renders, no STL. Re-run with
+        # tier=final once the preview sheet reads right.
+        try:
+            doc_voxel = float(doc.get("voxel") or 0.002)
+        except (TypeError, ValueError):
+            doc_voxel = 0.002
+        clean["voxel"] = min((clean["voxel"] or doc_voxel) * 2.0, 0.05)
     base = _base(spec)
     out_blend = ctx.asset.path("outputs", f"{base}.blend")
     out_glb = ctx.asset.path("outputs", f"{base}.glb")
-    out_stl = ctx.asset.path("outputs", f"{base}.stl") if ctx.params.get("export_stl", True) else None
+    out_stl = (ctx.asset.path("outputs", f"{base}.stl")
+               if ctx.params.get("export_stl", True) and tier == "final" else None)
     previews = bool(ctx.params.get("previews", True))
     preview_dir = ctx.asset.path("previews", f"{base}-sculpt")
     args = [f"--spec={spec}", f"--out-blend={out_blend}", f"--out-glb={out_glb}",
             f"--voxel={clean['voxel']:g}", f"--scale={clean['scale']:g}", f"--smooth-iters={clean['smooth']}",
             f"--keep-largest={1 if ctx.params.get('keep_largest', True) else 0}",
             f"--decimate-glb={clean['decimate']:g}", f"--front={ctx.params.get('front') or '-y'}"]
+    if _genus_param(ctx.params) is not None:
+        args.append(f"--expect-genus={_genus_param(ctx.params)}")
     if out_stl is not None:
         args.append(f"--out-stl={out_stl}")
     if previews:
-        args += [f"--preview-dir={preview_dir}", f"--preview-size={int(ctx.params.get('preview_size') or 600)}",
-                 f"--samples={int(ctx.params.get('samples') or 32)}", f"--views={','.join(clean['views'])}",
+        size = int(ctx.params.get('preview_size') or 600)
+        samples = int(ctx.params.get('samples') or 32)
+        if tier == "preview":
+            size, samples = min(size, 400), min(samples, 16)
+        args += [f"--preview-dir={preview_dir}", f"--preview-size={size}",
+                 f"--samples={samples}", f"--views={','.join(clean['views'])}",
                  f"--slices={clean['slices']}"]
     try:
         with _gpu_render_turn(previews):
@@ -2367,6 +2405,16 @@ def _blender_sdf_sculpt(ctx: Context) -> dict:
                 views.append(path)
     sheet = _contact_sheet(ctx, views, ctx.asset.path("previews", f"{base}-sculpt-sheet.png"),
                            "CLAY: " + " | ".join(path.stem.removeprefix("sculpt-") for path in views)) if views else None
+    if views:
+        exposure = renderqa.exposure_check(views, lit_median=renderqa.CLAY_LIT_MEDIAN)
+        if exposure is not None:
+            ctx.validation.append({"artifact": (sheet or out_blend).name, **exposure})
+    for name, info in (report.get("masks") or {}).items():
+        ctx.validation.append({"artifact": out_blend.name, "id": "SDF-MASK",
+                               "status": "WARNING" if not info.get("covered_share") else "PASS",
+                               "detail": f"vertex attribute {name}: {info.get('covered_share', 0) * 100:.1f}% of vertices "
+                                         f"inside (falloff {info.get('falloff'):g} m)"
+                                         + ("" if info.get("covered_share") else "; the masked node misses the surface")})
     printed = report.get("print") or {}
     for check in printed.get("checks") or []:
         ctx.validation.append({"artifact": out_blend.name, **check})
@@ -2380,7 +2428,8 @@ def _blender_sdf_sculpt(ctx: Context) -> dict:
     removed = (report.get("keep_largest") or {}).get("removed") or 0
     detail = (f"{field.get('voxel_mm')} mm voxels over {field.get('grid')} ({field.get('evaluated_share', 0) * 100:.0f}% "
               f"evaluated) -> {mesh.get('faces')} faces (GLB {mesh.get('glb_faces')}); print checks {printed.get('status')}"
-              + (f"; {removed} small island(s) removed" if removed else "") + f"; {report.get('seconds')} s")
+              + (f"; {removed} small island(s) removed" if removed else "") + f"; {report.get('seconds')} s"
+              + ("; PREVIEW tier (2x voxel, no STL): run tier=final before shipping" if tier == "preview" else ""))
     failed = [check["id"] for check in printed.get("checks") or [] if check["status"] == "FAIL"]
     if failed:
         return {"status": "FAIL", "detail": detail + "; failing: " + ", ".join(failed)}
@@ -2404,6 +2453,8 @@ def _blender_print_qa(ctx: Context) -> dict:
         args.append(f"--rim-below={_num_param(ctx.params, 'rim_below', 0.0, -100.0, 100.0):g}")
     if str(ctx.params.get("rim_margin") or "").strip():
         args.append(f"--rim-margin={_num_param(ctx.params, 'rim_margin', 0.0, 0.0, 1.0):g}")
+    if _genus_param(ctx.params) is not None:
+        args.append(f"--expect-genus={_genus_param(ctx.params)}")
     result = adapters.blender_script(provider, "print_qa.py", "PRINTQA ", args, source=source, cwd=ctx.project.root,
                                      timeout=float(ctx.params.get("timeout") or 600), what="check the mesh for printing")
     report = result["report"]
@@ -2482,19 +2533,59 @@ def _blender_flatten(ctx: Context) -> dict:
     if source is None or Path(source).suffix.lower() != ".blend":
         raise RunFailed("blender-flatten needs a .blend as --input")
     source = Path(source)
-    out_glb = ctx.asset.path("outputs", f"{_base(source)}-flat.glb")
+    bake = str(ctx.params.get("bake") or "0").strip().lower()
+    bake_size = {"0": 0, "off": 0, "false": 0, "": 0, "1k": 1024, "2k": 2048, "4k": 4096}.get(bake)
+    if bake_size is None:
+        try:
+            bake_size = int(bake)
+        except ValueError as exc:
+            raise RunFailed(f"bake must be 0, 1024, 2048 or 4096, got {bake!r}") from exc
+    if bake_size not in (0, 512, 1024, 2048, 4096, 8192):
+        raise RunFailed(f"bake must be 0, 512, 1024, 2048, 4096 or 8192, got {bake_size}")
+    anim_mode = str(ctx.params.get("anim_mode") or "actions").strip().lower()
+    if anim_mode not in ("actions", "scene"):
+        raise RunFailed(f"anim_mode must be actions or scene, got {anim_mode!r}")
+    out_glb = ctx.asset.path("outputs", f"{_base(source)}-{'baked' if bake_size else 'flat'}.glb")
     decimate = _num_param(ctx.params, "decimate", 0.3, 0.0, 1.0)
     cap = _num_param(ctx.params, "emission_cap", 5.0, 0.0, 1000.0)
     args = [f"--out-glb={out_glb}", f"--decimate={decimate:g}",
             f"--decimate-over={int(ctx.params.get('decimate_over') or 40000)}",
-            f"--objects={ctx.params.get('objects') or ''}", f"--emission-cap={cap:g}"]
+            f"--objects={ctx.params.get('objects') or ''}", f"--emission-cap={cap:g}", f"--anim-mode={anim_mode}"]
+    if bake_size:
+        args += [f"--bake={bake_size}", f"--bake-tris={int(ctx.params.get('bake_tris') or 0)}",
+                 f"--bake-samples={int(_num_param(ctx.params, 'bake_samples', 16, 1, 4096))}",
+                 f"--bake-jpeg-quality={int(_num_param(ctx.params, 'bake_jpeg_quality', 92, 0, 100))}"]
+    timeout = float(ctx.params.get("timeout") or (3600 if bake_size else 900))
     result = adapters.blender_script(provider, "flatten.py", "FLATTEN ", args, blend=source, cwd=ctx.project.root,
-                                     timeout=float(ctx.params.get("timeout") or 900), what="flatten the materials")
+                                     timeout=timeout, what="bake the materials" if bake_size else "flatten the materials")
     report = result["report"]
     ctx.report(f"{_base(source)}-flatten.json", report)
     ctx.outputs["mesh"] = out_glb
-    ctx.artifact(out_glb, "mesh", "flat-material GLB")
+    ctx.artifact(out_glb, "mesh", "baked-texture GLB" if bake_size else "flat-material GLB")
     ctx.asset.set_primary("mesh", out_glb)
+    loss = report.get("export_loss") or []
+    if loss:
+        ctx.validation.append({"artifact": out_glb.name, "id": "EXPORT-LOSS", "status": "WARNING",
+                               "detail": "the GLB drops: " + "; ".join(f"{item['material']} ({', '.join(item['lost'])})"
+                                                                         for item in loss[:8])
+                                         + ("" if bake_size else "; bake=2048 keeps procedural looks, normals and coat")})
+    if bake_size:
+        baked = report.get("bake") or {}
+        maps_dir = Path(baked.get("maps_dir") or "")
+        for item in baked.get("objects") or []:
+            for path in (maps_dir / name for name in (item.get("maps") or {}).values()):
+                if path.is_file():
+                    ctx.artifact(path, "texture", f"baked map {path.name}")
+        parts = [f"{item['object']} {item['hero_triangles']}->{item['triangles']} tris, "
+                 f"{len(item.get('maps') or {})} maps ({', '.join(item.get('maps') or {})}) in {item['seconds']:g}s"
+                 + (f", {len(item['shape_keys'])} shape key(s)" if item.get("shape_keys") else "")
+                 for item in baked.get("objects") or []]
+        detail = f"baked at {baked.get('size')}px on {baked.get('device')}: " + "; ".join(parts[:6])
+        status = "WARNING" if baked.get("device") == "CPU" else "PASS"
+        if status == "WARNING":
+            detail += "; no GPU backend found, Cycles baked on the CPU"
+        ctx.validation.append({"artifact": out_glb.name, "id": "FLATTEN-001", "status": status, "detail": detail})
+        return {"status": status, "detail": detail}
     materials = report.get("materials") or []
     fallback = report.get("viewport_fallback") or []
     missing = report.get("missing_vertex_colors") or []

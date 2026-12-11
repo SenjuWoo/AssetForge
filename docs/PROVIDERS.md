@@ -46,6 +46,8 @@ When absent, validation reports `GLB-014 NOT_TESTED`; when present, the official
 - Detect: `BLENDER_EXE`, legacy `BLENDER`, `PATH`, the Blender Foundation install folders, the folder the Windows uninstall registry records, every Steam library, and a portable copy under a declared tool root.
 - The probe runs `--version` and requires a `Blender x.y` version string. A shim that starts some other program is reported as unavailable rather than accepted. Candidate paths are tried in order, so a broken PATH shim does not hide a real install.
 - Used by: `mesh-gameready`, `blender-sample`, and all `blender.skills.*` steps. `mesh-gameready` imports a GLB directly and does not need blender-skills. The default cap is 20,000 triangles. See [GAME-READY.md](GAME-READY.md).
+- Your extensions are left alone: every Blender AssetForge starts gets `BLENDER_USER_EXTENSIONS` pointed at an empty AssetForge folder in the temp directory, and scripts reset the scene with `read_homefile(use_empty=True, use_factory_startup=True)`, never `read_factory_settings` (resetting preferences runs Blender 5.3's extension wheel sync, reported to delete the extracted wheels of user extensions). `ASSETFORGE_BLENDER_ISOLATE=0` turns the redirect off.
+- EEVEE's engine id is `BLENDER_EEVEE` in Blender 5.x and 4.1 or older, `BLENDER_EEVEE_NEXT` in 4.2-4.5; scripts probe the enum and fail loudly instead of silently rendering with Cycles on the CPU.
 - Blender is GPL software and remains independently installed and maintained.
 
 ## blender-skills

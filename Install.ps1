@@ -7,14 +7,17 @@ previous environment if the new one fails its self-check.
   Install.ps1                  build or rebuild .venv (keeps what the last install chose)
   Install.ps1 -WithImages      also install Pillow and numpy into .venv
   Install.ps1 -WithNodeTools   also install the pinned glTF-Transform and Khronos validator into .tools (npm ci)
+  Install.ps1 -AddToPath       also put this checkout's bin folder on the user PATH (cmd, PowerShell and
+                               Git Bash then find `assetforge`); kept by later installs, removed by -Uninstall
   Install.ps1 -Rollback        swap .venv with .venv.prev (the environment before the last install)
-  Install.ps1 -Uninstall       remove what this installer created inside this folder
+  Install.ps1 -Uninstall       remove what this installer created inside this folder (and its PATH entry)
 #>
 [CmdletBinding()]
 param(
     [switch]$Force,
     [switch]$WithImages,
     [switch]$WithNodeTools,
+    [switch]$AddToPath,
     [switch]$Rollback,
     [switch]$Uninstall
 )
@@ -27,7 +30,18 @@ $venv = Join-Path $Root '.venv'
 $stage = Join-Path $Root '.venv.new'
 $previous = Join-Path $Root '.venv.prev'
 $stateFile = Join-Path $Root 'INSTALLATION.json'
+$binDir = Join-Path $Root 'bin'
 Write-Host "AssetForge $Version installer"
+
+function Get-UserPathEntries {
+    $current = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not $current) { return @() }
+    return @($current -split ';' | Where-Object { $_ })
+}
+
+function Test-SamePath([string]$a, [string]$b) {
+    return $a.TrimEnd('\').Equals($b.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+}
 Write-Host "root: $Root"
 
 if ($Uninstall) {
@@ -60,6 +74,12 @@ if ($Uninstall) {
     if (Test-Path -LiteralPath $audio) {
         Write-Host "kept: audio runtimes and models in $audio (delete that folder to free the space)"
     }
+    $entries = Get-UserPathEntries
+    $kept = @($entries | Where-Object { -not (Test-SamePath $_ $binDir) })
+    if ($kept.Count -ne $entries.Count) {
+        [Environment]::SetEnvironmentVariable('Path', ($kept -join ';'), 'User')
+        Write-Host "removed $binDir from the user PATH"
+    }
     Write-Host 'Uninstalled. Delete this folder to remove the rest.'
     exit 0
 }
@@ -85,6 +105,7 @@ if (Test-Path -LiteralPath $stateFile) {
         $old = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
         if ($old.with_images) { $WithImages = $true }
         if ($old.with_node_tools) { $WithNodeTools = $true }
+        if ($old.on_path) { $AddToPath = $true }
     } catch {
         Write-Host "note: $stateFile could not be read; using the switches given."
     }
@@ -186,12 +207,30 @@ if ($WithNodeTools) {
     if ($LASTEXITCODE -ne 0) { throw 'npm ci failed for .tools; the Python environment is installed.' }
 }
 
+if ($AddToPath) {
+    if (-not (Test-Path -LiteralPath (Join-Path $binDir 'assetforge.cmd'))) {
+        throw "-AddToPath: $binDir\assetforge.cmd is missing from this checkout; the Python environment is installed."
+    }
+    $entries = Get-UserPathEntries
+    if (-not ($entries | Where-Object { Test-SamePath $_ $binDir })) {
+        [Environment]::SetEnvironmentVariable('Path', ((@($entries) + $binDir) -join ';'), 'User')
+        Write-Host "added $binDir to the user PATH (new terminals see it; this one does not)"
+    } else {
+        Write-Host "PATH: $binDir is already on the user PATH"
+    }
+    # Verify the launcher this PATH entry exposes, not just the venv.
+    $probe = & (Join-Path $binDir 'assetforge.cmd') --version
+    if ($LASTEXITCODE -ne 0) { throw "bin\assetforge.cmd --version failed (exit $LASTEXITCODE)" }
+    Write-Host "PATH launcher: $probe"
+}
+
 $state = [ordered]@{
     version         = $Version
     python          = $pythonVersion
     installed       = (Get-Date).ToString('o')
     with_images     = [bool]$WithImages
     with_node_tools = [bool]$WithNodeTools
+    on_path         = [bool]$AddToPath
 }
 [IO.File]::WriteAllText($stateFile, ($state | ConvertTo-Json) + "`n", $Utf8)
 

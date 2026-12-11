@@ -24,6 +24,11 @@
       "default": "",
       "description": "tolerance (m) above rim_below; default three voxels"
     },
+    "expect_genus": {
+      "type": "string",
+      "default": "",
+      "description": "handles each closed surface should have (0 solid prop, 1 ring or portal); a different genus FAILs GLB-019/PRINT-GENUS; empty = report only"
+    },
     "timeout": {
       "type": "integer",
       "default": 600

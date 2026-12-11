@@ -3,7 +3,21 @@
   "id": "glb-inspect",
   "title": "Inspect and validate a GLB",
   "description": "Record geometry statistics and structural validation without modifying the mesh.",
-  "input": {"name": "mesh", "kind": "mesh", "required": true},
-  "params": {},
-  "steps": ["glb.inspect", "glb.validate", "asset.record"]
+  "input": {
+    "name": "mesh",
+    "kind": "mesh",
+    "required": true
+  },
+  "params": {
+    "expect_genus": {
+      "type": "string",
+      "default": "",
+      "description": "handles each closed surface should have (0 solid prop, 1 ring or portal); a different genus FAILs GLB-019/PRINT-GENUS; empty = report only"
+    }
+  },
+  "steps": [
+    "glb.inspect",
+    "glb.validate",
+    "asset.record"
+  ]
 }

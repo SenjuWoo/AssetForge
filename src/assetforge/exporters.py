@@ -235,7 +235,7 @@ def _reusable(asset: Asset) -> dict | None:
     return report
 
 
-def validate_asset(project: Project, asset: Asset, persist: bool = True) -> dict:
+def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_genus: int | None = None) -> dict:
     """Recompute every structural check of an asset. With persist=False
     (export --dry-run) nothing is written: no validation.json, no manifest."""
     checks: list[dict] = []
@@ -273,7 +273,7 @@ def validate_asset(project: Project, asset: Asset, persist: bool = True) -> dict
         except Exception as exc:
             checks.append({"artifact": item.get("path"), "id": "ASSET-002", "status": "FAIL", "detail": str(exc)})
             continue
-        report = validate_glb(path)
+        report = validate_glb(path, expect_genus)
         for check in report["checks"]:
             if check["id"] == "GLB-014":
                 check = official.check(project, path)

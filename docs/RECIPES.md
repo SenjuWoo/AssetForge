@@ -104,6 +104,8 @@ Import a GLB in Blender, collapse it under a hard triangle cap, shrink textures,
 | `budget` | `game`, `hero`, `accessory` | `game` (20,000 triangles, texture 1024) |
 | `tris` | integer | `0` (use the budget; a value above the cap is rejected) |
 | `texture` | integer | `0` (use the budget; a larger request is clamped down) |
+| `animations` | boolean | `true` (keep skeletal and morph animation; shape keys are rebuilt on the collapsed mesh) |
+| `expect_genus` | string | empty (report only; a number fails `GLB-019` on another genus) |
 | `timeout` | integer | `900` |
 
 `hero` is 30,000 triangles and texture 2048. It is not a Roblox mesh. `accessory` is 4,000 triangles and texture 1024.
@@ -590,7 +592,7 @@ Reshape a character's proportions — wider or narrower hips, thighs, chest or w
 
 | Parameter | Type | Default |
 | --- | --- | --- |
-| `region` | `hips`, `thighs`, `chest`, `waist`, `belly`, `glutes`, `hourglass`, `custom` (older `thicc`, `butt` are aliases) | `hourglass` |
+| `region` | `hips`, `thighs`, `chest`, `waist`, `belly`, `glutes`, `hourglass`, `custom` (two pre-0.19 names remain as aliases) | `hourglass` |
 | `amount` | integer percent | `0` (region preset) |
 | `depth` | integer percent | `0` (region preset ratio) |
 | `falloff` | integer percent | `100` |
@@ -667,25 +669,28 @@ assetforge run image-edit --input char.png --set "prompt=redraw shading naturall
 
 Needs comfy-forge (SwarmUI started for the job when down). `EDIT-VISUAL` stays `NOT_TESTED` until the comparison is inspected and approved; img2img at high creativity can drift identity, hands and line work — compare before keeping. Passing `mask_region=hourglass` (or a `mask=` picture: white = edit here) confines the edit to that band: everything outside the feathered mask, face included, is left alone, so creativity can run higher where it is masked. The generated mask is recorded as an artifact and named in the report. An optional `protect=` picture (white = never change) is multiplied in, so protected pixels win over any mask. With `mask_paste` on, the final picture is the source outside the mask and the backend's result inside it; `EDIT-OUTSIDE` and `EDIT-PROTECT` measure that on the final pixels (the model's own drift outside the mask is in the detail, and its raw output is kept as `work/<name>-raw.png`).
 
-## `sdf-sculpt`, `print-qa`, `blender-clay-sheet`, `blender-flatten`
+## `sdf-sculpt`, `print-qa`, `blender-clay-sheet`, `blender-flatten`, `organic-hero`
 
 Models built from code, checked for printing, judged in clay and exported with their colours. The full guide (document format, hollow shells, placement rules, what a field does well and what it leaves) is [SCULPT.md](SCULPT.md).
 
 | Recipe | Input | Main parameters |
 | --- | --- | --- |
-| `sdf-sculpt` | a JSON sculpt document | `voxel` (`0` = the document's, default 2 mm), `scale`, `smooth_iters` 4, `keep_largest` true, `decimate_glb` 0.25, `export_stl` true, `previews` true, `views` `front,q34,side,back`, `samples` 32, `slices` 0, `front` |
+| `sdf-sculpt` | a JSON sculpt document | `tier` `final` (`preview` = 2x voxel, cheap renders, no STL), `voxel` (`0` = the document's, default 2 mm), `scale`, `smooth_iters` 4, `keep_largest` true, `decimate_glb` 0.25, `export_stl` true, `previews` true, `views` `front,q34,side,back`, `samples` 32, `slices` 0, `front` |
 | `print-qa` | `.blend`, STL, OBJ, PLY, GLB | `objects`, `rim_below`, `rim_margin` (read from the object when it came from `sdf-sculpt`) |
 | `blender-clay-sheet` | a model; optional `reference=` picture | `views` `front,q34,side,back,closeup`, `samples` 48, `width` 600, `height` 800, `closeup` 0.82, `keep_materials` false, `front` |
-| `blender-flatten` | a `.blend` | `decimate` 0.3, `decimate_over` 40000, `emission_cap` 5, `objects` |
+| `blender-flatten` | a `.blend` | `decimate` 0.3, `decimate_over` 40000, `emission_cap` 5, `objects`; `bake` 0 (`1024`/`2048`/`4096` bakes maps), `bake_tris` 0, `bake_samples` 16, `bake_jpeg_quality` 92, `anim_mode` `actions` |
+| `organic-hero` | a JSON sculpt document with a `material` block | the `sdf-sculpt` parameters plus `bake` 2048, `bake_tris` 100000, `export_stl` false |
 
 ```bash
 assetforge run sdf-sculpt --input figure.json --set voxel=0.004
 assetforge run print-qa --input figure.stl
 assetforge run blender-clay-sheet --input figure.blend --input reference=concept.png
 assetforge run blender-flatten --input figure.blend
+assetforge run blender-flatten --input figure.blend --set bake=2048 --set bake_tris=100000
+assetforge run organic-hero --input creature.json --set tier=preview --set expect_genus=0
 ```
 
-All four need Blender. `sdf-sculpt` writes a `.blend`, a GLB, an STL and clay previews, and fails on a broken field (`SDF-CLIFF`) or any print check FAIL (`PRINT-*`). `print-qa` has no triangle cap. `blender-clay-sheet` and `sdf-sculpt` previews carry `*-VISUAL` `NOT_TESTED` until the sheet has been looked at.
+All five need Blender. Every recipe that validates or prints a mesh takes `expect_genus` (handles per closed surface: 0 for a solid prop, 1 for a ring). `sdf-sculpt` writes a `.blend`, a GLB, an STL and clay previews, and fails on a broken field (`SDF-CLIFF`) or any print check FAIL (`PRINT-*`). `print-qa` has no triangle cap. `blender-clay-sheet` and `sdf-sculpt` previews carry `*-VISUAL` `NOT_TESTED` until the sheet has been looked at.
 
 ## Custom recipes
 

@@ -537,6 +537,383 @@ def rig_stats(doc: dict) -> dict:
     }
 
 
+def _mesh_label(mesh: dict, index: int) -> str:
+    name = mesh.get("name") if isinstance(mesh, dict) else None
+    return f"mesh {index} ({name})" if name else f"mesh {index}"
+
+
+def _morph_checks(doc: dict, binary: bytes) -> list[dict]:
+    """GLB-017: morph targets survived the export. Per mesh: every primitive has the same number of
+    targets, each target attribute is a VEC3 accessor with one row per vertex and finite values, a
+    POSITION target moves at least one vertex, extras.targetNames and weights match the count, and
+    an animation `weights` channel carries one value per target per key. A morph no animation drives
+    is a WARNING: engines differ on the default weights, so the consumer must drive it."""
+    meshes = doc.get("meshes", [])
+    accessors = doc.get("accessors", [])
+    nodes = doc.get("nodes", [])
+    fails: list[str] = []
+    warns: list[str] = []
+    morphed: dict[int, int] = {}
+    named: list[str] = []
+    for mi, mesh in enumerate(meshes):
+        label = _mesh_label(mesh, mi)
+        primitives = mesh.get("primitives") or []
+        counts = {len(p.get("targets") or []) for p in primitives}
+        if not counts or counts == {0}:
+            continue
+        if len(counts) > 1:
+            fails.append(f"{label}: primitives carry different target counts {sorted(counts)}")
+        count = max(counts)
+        morphed[mi] = count
+        names = (mesh.get("extras") or {}).get("targetNames") if isinstance(mesh.get("extras"), dict) else None
+        if names is None:
+            warns.append(f"{label}: {count} morph target(s) without extras.targetNames (engines show them by index)")
+        elif not isinstance(names, list) or len(names) != count:
+            fails.append(f"{label}: extras.targetNames lists {len(names) if isinstance(names, list) else 'no'} "
+                         f"name(s) for {count} target(s)")
+        else:
+            named.extend(str(n) for n in names)
+        weights = mesh.get("weights")
+        if weights is not None and (not isinstance(weights, list) or len(weights) != count):
+            fails.append(f"{label}: default weights has {len(weights) if isinstance(weights, list) else 'no'} "
+                         f"value(s) for {count} target(s)")
+        moving = [False] * count
+        for pi, primitive in enumerate(primitives):
+            vertex_count = _accessor_count(doc, (primitive.get("attributes") or {}).get("POSITION"))
+            for ti, target in enumerate(primitive.get("targets") or []):
+                where = f"{label} primitive {pi} target {ti}"
+                if not isinstance(target, dict) or not target:
+                    fails.append(f"{where} has no attributes")
+                    continue
+                for attribute, ref in target.items():
+                    if attribute not in ("POSITION", "NORMAL", "TANGENT"):
+                        warns.append(f"{where}: {attribute} morphs are not read by every engine")
+                    index = _uint(ref, None)
+                    if index is None or index >= len(accessors):
+                        fails.append(f"{where}: {attribute} names a missing accessor")
+                        continue
+                    accessor = accessors[index]
+                    if attribute in ("POSITION", "NORMAL", "TANGENT") and accessor.get("type") != "VEC3":
+                        fails.append(f"{where}: {attribute} is {accessor.get('type')}, not VEC3")
+                        continue
+                    if int(accessor.get("count", 0)) != vertex_count:
+                        fails.append(f"{where}: {attribute} has {accessor.get('count', 0)} row(s) for {vertex_count} vertices")
+                        continue
+                    if attribute != "POSITION":
+                        continue
+                    if accessor.get("sparse") is not None and accessor.get("bufferView") is None:
+                        # Sparse with no base view: only the listed vertices move, and they are listed.
+                        moving[ti] = moving[ti] or int((accessor.get("sparse") or {}).get("count", 0)) > 0
+                        continue
+                    rows = _read_accessor(doc, binary, index)
+                    if rows is None:
+                        warns.append(f"{where}: POSITION deltas could not be decoded")
+                        moving[ti] = True
+                        continue
+                    if any(not math.isfinite(v) for row in rows for v in row):
+                        fails.append(f"{where}: POSITION deltas are not all finite")
+                        continue
+                    if any(abs(v) > 1e-7 for row in rows for v in row):
+                        moving[ti] = True
+        still = [i for i, moved in enumerate(moving) if not moved]
+        if still:
+            target_names = names if isinstance(names, list) and len(names) == count else None
+            shown = [str(target_names[i]) if target_names else str(i) for i in still[:6]]
+            warns.append(f"{label}: {len(still)} target(s) move no vertex (empty morphs): {', '.join(shown)}")
+    if not morphed:
+        return [_check("GLB-017", "NOT_TESTED", "no morph targets in this asset")]
+
+    for ni, node in enumerate(nodes):
+        mesh_ref = node.get("mesh")
+        weights = node.get("weights")
+        if isinstance(mesh_ref, int) and mesh_ref in morphed and weights is not None:
+            if not isinstance(weights, list) or len(weights) != morphed[mesh_ref]:
+                fails.append(f"node {ni}: weights has {len(weights) if isinstance(weights, list) else 'no'} "
+                             f"value(s) for {morphed[mesh_ref]} target(s)")
+    driven: set[int] = set()
+    for ai, animation in enumerate(doc.get("animations", [])):
+        samplers = animation.get("samplers") or []
+        for channel in animation.get("channels") or []:
+            target = channel.get("target") or {}
+            if target.get("path") != "weights":
+                continue
+            node_ref = target.get("node")
+            if not (isinstance(node_ref, int) and 0 <= node_ref < len(nodes)):
+                continue
+            mesh_ref = nodes[node_ref].get("mesh")
+            if not (isinstance(mesh_ref, int) and mesh_ref in morphed):
+                fails.append(f"animation {ai} drives weights on node {node_ref}, which has no morph targets")
+                continue
+            driven.add(mesh_ref)
+            sampler_ref = channel.get("sampler")
+            if not (isinstance(sampler_ref, int) and 0 <= sampler_ref < len(samplers)):
+                continue
+            sampler = samplers[sampler_ref]
+            refs = (sampler.get("input"), sampler.get("output"))
+            if any(not (isinstance(r, int) and 0 <= r < len(accessors)) for r in refs):
+                continue
+            keys = int(accessors[refs[0]].get("count", 0))
+            per_key = morphed[mesh_ref] * (3 if sampler.get("interpolation") == "CUBICSPLINE" else 1)
+            if int(accessors[refs[1]].get("count", 0)) != keys * per_key:
+                fails.append(f"animation {ai}: {keys} key(s) x {per_key} weight(s) expected, "
+                             f"{accessors[refs[1]].get('count', 0)} value(s) found")
+    undriven = [_mesh_label(meshes[mi], mi) for mi in morphed if mi not in driven]
+    if undriven:
+        warns.append(f"no animation drives the morphs of {', '.join(undriven[:4])}: the consumer must set the "
+                     "weights (engines differ on the default)")
+    summary = (f"{sum(morphed.values())} morph target(s) on {len(morphed)} mesh(es)"
+               + (f" ({', '.join(named[:8])}{' ...' if len(named) > 8 else ''})" if named else "")
+               + f"; {len(driven)} driven by an animation")
+    if fails:
+        return [_check("GLB-017", "FAIL", _summarize(fails))]
+    if warns:
+        return [_check("GLB-017", "WARNING", summary + "; " + _summarize(warns))]
+    return [_check("GLB-017", "PASS", summary)]
+
+
+def _static_animation_checks(doc: dict, binary: bytes) -> list[dict]:
+    """GLB-018: an animation whose every channel holds one value from first key to last changes
+    nothing on screen: an export that baked the rest pose, or keys that never moved. Structural
+    checks pass it, so it is named here."""
+    animations = doc.get("animations", [])
+    accessors = doc.get("accessors", [])
+    if not animations:
+        return [_check("GLB-018", "NOT_TESTED", "no animations in this asset")]
+    static, moving, unread = [], 0, 0
+    for ai, animation in enumerate(animations):
+        samplers = animation.get("samplers") or []
+        changes = False
+        readable = False
+        for channel in animation.get("channels") or []:
+            sampler_ref = channel.get("sampler")
+            if not (isinstance(sampler_ref, int) and 0 <= sampler_ref < len(samplers)):
+                continue
+            output = samplers[sampler_ref].get("output")
+            keys_ref = samplers[sampler_ref].get("input")
+            if not (isinstance(output, int) and 0 <= output < len(accessors)):
+                continue
+            rows = _read_accessor(doc, binary, output)
+            if rows is None:
+                continue
+            readable = True
+            path = (channel.get("target") or {}).get("path")
+            if path == "weights":
+                # A weights output is one scalar per target per key: compare whole keys.
+                keys = _accessor_count(doc, keys_ref) if isinstance(keys_ref, int) else 0
+                width = len(rows) // keys if keys and len(rows) % keys == 0 else 0
+                if width and keys > 1:
+                    first = rows[:width]
+                    if any(abs(rows[k * width + j][0] - first[j][0]) > 1e-6
+                           for k in range(1, keys) for j in range(width)):
+                        changes = True
+            elif len(rows) > 1 and any(abs(a - b) > 1e-6 for row in rows[1:] for a, b in zip(row, rows[0])):
+                changes = True
+            if changes:
+                break
+        if not readable:
+            unread += 1
+        elif changes:
+            moving += 1
+        else:
+            static.append(str(animation.get("name") or ai))
+    detail = f"{moving} of {len(animations)} animation(s) change a value over time"
+    if unread:
+        detail += f"; {unread} could not be decoded"
+    if static:
+        return [_check("GLB-018", "WARNING", detail + f"; static (every channel holds one value): "
+                                                     f"{', '.join(static[:6])}")]
+    return [_check("GLB-018", "PASS" if moving else "NOT_TESTED", detail)]
+
+
+GENUS_TRIANGLE_LIMIT = 3_000_000
+
+
+def _float_rows(doc: dict, binary: bytes, accessor_index):
+    """An accessor as a float numpy array (n, width), or None (numpy missing, sparse, malformed)."""
+    try:
+        import numpy as np
+    except ImportError:
+        return None
+    index = _uint(accessor_index, None)
+    accessors = doc.get("accessors") or []
+    if index is None or index >= len(accessors):
+        return None
+    accessor = accessors[index]
+    code = COMPONENT_FORMAT.get(accessor.get("componentType"))
+    width = TYPE_COUNT.get(accessor.get("type"))
+    if code is None or width is None or accessor.get("sparse"):
+        return None
+    element = COMPONENT_SIZE[accessor["componentType"]] * width
+    layout = _layout(doc, accessor, element)
+    if layout is None or layout[1] != 0:
+        return None
+    _, _, start, stride, count = layout
+    if count == 0 or start + stride * (count - 1) + element > len(binary):
+        return None
+    dtype = np.dtype("<" + code)
+    rows = np.lib.stride_tricks.as_strided(
+        np.frombuffer(binary, dtype=np.uint8, count=stride * (count - 1) + element, offset=start),
+        shape=(count, element), strides=(stride, 1))
+    return np.ascontiguousarray(rows).view(dtype).reshape(count, width).astype(np.float64)
+
+
+def _index_rows(doc: dict, binary: bytes, accessor_index):
+    """Index accessor as an int64 numpy array (tightly packed only), or None."""
+    import numpy as np
+
+    index = _uint(accessor_index, None)
+    accessors = doc.get("accessors") or []
+    if index is None or index >= len(accessors):
+        return None
+    accessor = accessors[index]
+    if accessor.get("type") != "SCALAR" or accessor.get("componentType") not in INDEX_TYPES:
+        return None
+    fmt, width = INDEX_TYPES[accessor["componentType"]]
+    layout = _layout(doc, accessor, width)
+    if layout is None or accessor.get("sparse") or layout[1] != 0:
+        return None
+    _, _, start, stride, count = layout
+    if stride != width or start + count * width > len(binary):
+        return None
+    return np.frombuffer(binary, dtype="<" + fmt[1], count=count, offset=start).astype(np.int64)
+
+
+def _triangle_count(doc: dict) -> int:
+    accessors = doc.get("accessors") or []
+    total = 0
+    for mesh in doc.get("meshes", []):
+        for primitive in mesh.get("primitives", []):
+            if primitive.get("mode", 4) != 4:
+                continue
+            ref = primitive.get("indices")
+            if ref is None:
+                ref = (primitive.get("attributes") or {}).get("POSITION")
+            if isinstance(ref, int) and 0 <= ref < len(accessors):
+                total += int(accessors[ref].get("count", 0)) // 3
+    return total
+
+
+def mesh_topology(doc: dict, binary: bytes) -> list[dict] | None:
+    """Per mesh, the closed and open surfaces after welding vertices that share a position (glTF splits
+    a vertex at every UV seam): for a closed component, Euler characteristic V - E + F and genus
+    (2 - euler) / 2. None when numpy is not installed."""
+    try:
+        import numpy as np
+    except ImportError:
+        return None
+    out = []
+    total = _triangle_count(doc)
+    if total > GENUS_TRIANGLE_LIMIT:
+        return [{"mesh": "all meshes", "skipped": f"{total} triangles, over the {GENUS_TRIANGLE_LIMIT} limit"}]
+    for mi, mesh in enumerate(doc.get("meshes", [])):
+        positions, faces, offset = [], [], 0
+        for primitive in mesh.get("primitives", []):
+            if primitive.get("mode", 4) != 4:
+                continue
+            pos = _float_rows(doc, binary, (primitive.get("attributes") or {}).get("POSITION"))
+            if pos is None:
+                continue
+            if primitive.get("indices") is not None:
+                idx = _index_rows(doc, binary, primitive["indices"])
+                if idx is None or len(idx) % 3 or (len(idx) and int(idx.max()) >= len(pos)):
+                    continue
+                tris = idx.reshape(-1, 3)
+            else:
+                tris = np.arange(len(pos) - len(pos) % 3, dtype=np.int64).reshape(-1, 3)
+            positions.append(pos)
+            faces.append(tris + offset)
+            offset += len(pos)
+        if not faces:
+            continue
+        co = np.concatenate(positions)
+        tris = np.concatenate(faces)
+        span = float(np.max(co.max(axis=0) - co.min(axis=0))) or 1.0
+        keys = np.round(co / (span * 1e-6)).astype(np.int64)
+        _, weld = np.unique(keys, axis=0, return_inverse=True)
+        weld = weld.ravel()
+        tris = weld[tris]
+        tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])]
+        nv = int(weld.max()) + 1 if len(weld) else 0
+        e = np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1)
+        edges, use = np.unique(e, axis=0, return_counts=True)
+        labels = np.arange(nv, dtype=np.int64)
+        e0, e1 = edges[:, 0], edges[:, 1]
+        while True:
+            a, b = labels[e0], labels[e1]
+            low = np.minimum(a, b)
+            new = labels.copy()
+            np.minimum.at(new, a, low)
+            np.minimum.at(new, b, low)
+            while True:
+                jumped = new[new]
+                if np.array_equal(jumped, new):
+                    break
+                new = jumped
+            if np.array_equal(new, labels):
+                break
+            labels = new
+        used = np.zeros(nv, bool)
+        used[tris.ravel()] = True
+        size = nv
+        v_i = np.bincount(labels[used], minlength=size)
+        e_i = np.bincount(labels[e0], minlength=size)
+        f_i = np.bincount(labels[tris[:, 0]], minlength=size)
+        open_i = np.bincount(labels[e0], weights=(use == 1).astype(np.float64), minlength=size)
+        bad_i = np.bincount(labels[e0], weights=(use > 2).astype(np.float64), minlength=size)
+        comps = []
+        for root in np.unique(labels[used]):
+            v, ecount, f = int(v_i[root]), int(e_i[root]), int(f_i[root])
+            open_edges, nonmanifold = int(open_i[root]), int(bad_i[root])
+            euler = v - ecount + f
+            item = {"vertices": v, "faces": f, "euler": euler}
+            if open_edges or nonmanifold:
+                item.update(closed=False, boundary_edges=open_edges, nonmanifold_edges=nonmanifold)
+            else:
+                item.update(closed=True, genus=(2 - euler) // 2)
+            comps.append(item)
+        out.append({"mesh": _mesh_label(mesh, mi), "components": comps})
+    return out
+
+
+def _genus_checks(doc: dict, binary: bytes, expect_genus: int | None) -> list[dict]:
+    """GLB-019: handles through each closed surface. A closed mesh with no boundary and no non-manifold
+    edge can still carry an unintended tunnel (a ridge arching over a hollow renders as a see-through
+    hole); only its genus shows it. With expect_genus, a closed component of another genus FAILs."""
+    topo = mesh_topology(doc, binary)
+    if topo is None:
+        return [_check("GLB-019", "NOT_TESTED", "needs numpy (pip install numpy, or Install.ps1 -WithImages)")]
+    if not topo:
+        return [_check("GLB-019", "NOT_TESTED", "no triangle meshes")]
+    skipped = [item for item in topo if "skipped" in item]
+    if skipped:
+        return [_check("GLB-019", "NOT_TESTED", f"{skipped[0]['mesh']}: {skipped[0]['skipped']}")]
+    parts, wrong, closed_count, open_count = [], [], 0, 0
+    for item in topo:
+        closed = [c for c in item["components"] if c["closed"]]
+        opened = [c for c in item["components"] if not c["closed"]]
+        closed_count += len(closed)
+        open_count += len(opened)
+        genera = sorted((c["genus"] for c in closed), reverse=True)
+        text = item["mesh"] + ": "
+        text += (f"{len(closed)} closed (genus {', '.join(str(g) for g in genera[:6])}"
+                 f"{' ...' if len(genera) > 6 else ''})") if closed else "no closed surface"
+        if opened:
+            text += f", {len(opened)} open"
+        parts.append(text)
+        if expect_genus is not None:
+            wrong += [f"{item['mesh']} genus {g}" for g in genera if g != expect_genus]
+    detail = "; ".join(parts[:6]) + (f" (+{len(parts) - 6} more)" if len(parts) > 6 else "")
+    if expect_genus is not None:
+        if wrong:
+            return [_check("GLB-019", "FAIL", f"expected genus {expect_genus}; found {', '.join(wrong[:6])}: "
+                                              "extra handles are tunnels through the surface (see-through holes) "
+                                              f"or missing ones a closed opening. {detail}")]
+        if not closed_count:
+            return [_check("GLB-019", "WARNING", f"expected genus {expect_genus} but no surface is closed: {detail}")]
+        return [_check("GLB-019", "PASS", f"every closed surface has genus {expect_genus}; {detail}")]
+    return [_check("GLB-019", "PASS", detail + "; genus reported, not judged (validate --expect-genus N to gate it)")]
+
+
 def _summarize(items: list[str]) -> str:
     unique = list(dict.fromkeys(items))
     return "; ".join(unique[:4]) + (f" (+{len(unique) - 4} more)" if len(unique) > 4 else "")
@@ -799,17 +1176,18 @@ def _unreadable(path: Path, detail: str) -> dict:
     }
 
 
-def validate_glb(path: Path) -> dict:
+def validate_glb(path: Path, expect_genus: int | None = None) -> dict:
     """Structural report for one file. A file that cannot be read as glTF is
-    a FAIL report, never an exception: the caller is validating untrusted input."""
+    a FAIL report, never an exception: the caller is validating untrusted input.
+    `expect_genus` gates GLB-019 (handles per closed surface); None reports only."""
     path = Path(path)
     try:
-        return _validate(path)
+        return _validate(path, expect_genus)
     except MALFORMED as exc:
         return _unreadable(path, f"glTF JSON is malformed: {type(exc).__name__}: {exc}")
 
 
-def _validate(path: Path) -> dict:
+def _validate(path: Path, expect_genus: int | None = None) -> dict:
     checks: list[dict] = []
     try:
         parsed = _parse(path)
@@ -918,6 +1296,9 @@ def _validate(path: Path) -> dict:
     checks.extend(_rig_checks(doc, binary))
     checks.extend(_material_checks(doc))
     checks.extend(_transform_checks(doc))
+    checks.extend(_morph_checks(doc, binary))
+    checks.extend(_static_animation_checks(doc, binary))
+    checks.extend(_genus_checks(doc, binary, expect_genus))
 
     checks.append(_check("GLB-014", "NOT_TESTED", "official glTF validator not run (optional provider)"))
 

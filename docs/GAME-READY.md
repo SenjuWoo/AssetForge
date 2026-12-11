@@ -35,6 +35,22 @@ Leave `tris` and `texture` at `0`. That means "use the budget". A triangle count
 
 Blender is asked for 85% of the cap so a little overshoot still lands at or under it. The written file is what gets checked. 20,000 passes. 20,001 fails. A file that is still over the cap is deleted and the job fails.
 
+## Shape keys and animation
+
+Shape keys and animation come through. The Decimate modifier refuses a mesh
+with shape keys, so a keyed mesh is collapsed without them and its keys are
+rebuilt on the collapsed mesh: each new vertex takes the distance-weighted
+offset of its four nearest original vertices, and the action that drives the
+keys moves with them. Skeletal clips are kept too (`animations=false` drops
+both). A morph mesh without UVs gets a smart-project UV map, because engines
+build tangents from UVs (Godot logs an error per blend shape otherwise).
+
+Validation proves what arrived: `GLB-017` checks every morph target (one
+VEC3 row per vertex, finite, moves something, names and default weights
+match the count, a `weights` animation carries one value per target per
+key) and warns when no animation drives them; `GLB-018` warns when an
+animation holds one value from first key to last (exported but flat).
+
 ## What you do not change
 
 The generator's 700,000 decimate widget is the sculpt, so the texture bake stays sharp. Do not lower it to chase a smaller file. Run this command after the GLB exists.

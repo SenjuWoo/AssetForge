@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "blender-flatten",
   "title": "GLB with flat engine-safe materials from a .blend",
-  "description": "Exports a .blend whose materials are procedural shader graphs as a GLB with flat values that survive glTF (the plain exporter writes white for most graphs). Per material, values come from custom properties first (gl_color, gl_rough, gl_metal, gl_emit, gl_emit_strength, gl_vcol for a colour attribute exported as COLOR_0), then from constants in the graph (an unlinked Principled input, an RGB node, a Mix of two constant colours), then from the viewport colour, reported as a WARNING. Emission strength is capped (emission_cap, default 5) so engine bloom does not blow out; meshes over decimate_over vertices are decimated for the GLB only. Materials keep their names; the .blend is not modified.",
+  "description": "Exports a .blend whose materials are procedural shader graphs as a GLB with flat values that survive glTF (the plain exporter writes white for most graphs). Per material, values come from custom properties first (gl_color, gl_rough, gl_metal, gl_emit, gl_emit_strength, gl_vcol for a colour attribute exported as COLOR_0), then from constants in the graph (an unlinked Principled input, an RGB node, a Mix of two constant colours), then from the viewport colour, reported as a WARNING. Emission strength is capped (emission_cap, default 5) so engine bloom does not blow out; meshes over decimate_over vertices are decimated for the GLB only. Materials keep their names; the .blend is not modified. With bake=2048 (or 1024/4096) the look is baked instead: each mesh gets a lighter unwrapped copy with normal, base colour and roughness maps (plus metallic, coat and emission when the materials use them), baked with Cycles on the GPU; the PNGs land next to the GLB and the GLB embeds JPEGs. Shape keys and their animation move to the copy. Features no map carries (subsurface, sheen, transmission) are reported as EXPORT-LOSS.",
   "input": {
     "name": "blend",
     "kind": "file",
@@ -28,9 +28,40 @@
       "default": "",
       "description": "comma list of object names; empty = every visible mesh"
     },
+    "expect_genus": {
+      "type": "string",
+      "default": "",
+      "description": "handles each closed surface should have (0 solid prop, 1 ring or portal); a different genus FAILs GLB-019/PRINT-GENUS; empty = report only"
+    },
+    "bake": {
+      "type": "string",
+      "default": "0",
+      "description": "0 = flat values (default); 1024, 2048 or 4096 = bake normal, base colour, roughness (and metallic, coat, emission when used) maps with Cycles on a lighter unwrapped copy"
+    },
+    "bake_tris": {
+      "type": "integer",
+      "default": 0,
+      "description": "triangle budget per object for the baked copy; 0 = same density as the source"
+    },
+    "bake_samples": {
+      "type": "integer",
+      "default": 16,
+      "description": "Cycles samples for the colour and emission bakes (normal, roughness and masks use 4)"
+    },
+    "bake_jpeg_quality": {
+      "type": "integer",
+      "default": 92,
+      "description": "JPEG quality of the maps embedded in the GLB; 0 embeds PNG. Lossless PNGs are always written next to the GLB"
+    },
+    "anim_mode": {
+      "type": "string",
+      "default": "actions",
+      "description": "actions = one clip per action; scene = the whole timeline as one clip across all objects"
+    },
     "timeout": {
       "type": "integer",
-      "default": 900
+      "default": 0,
+      "description": "seconds; 0 = 900 flat, 3600 baking"
     }
   },
   "steps": [

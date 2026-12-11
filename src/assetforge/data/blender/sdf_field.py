@@ -23,7 +23,19 @@ Node forms (one key names the node; extra keys are its options):
   {"mirror":    node, "axis": "x", "at": 0.0}
   {"grooves":   shell_node, "base": node, "out": t_out, "cuts": [{"point": [...], "normal": [...]}],
                 "width": w, "depth": d}
-Any node may carry "name" for messages.
+  {"profile":   {"rows": [[h, half_width_left, half_width_right], ...], "plane": "xz", "c": [...],
+                 "depth": d, "round": r, "smooth": 8}}
+                a measured outline (left/right half widths per height, e.g. from `assetforge
+                measure-profile`), Catmull-Rom smoothed, extruded `depth` along the plane normal
+  {"rings":     {"profile": {...profile options...}, "offsets": [o, ...], "width": w, "height": h,
+                 "at": normal offset}}
+                tubes that follow the outline at each offset (+ outside, - inside); ridges that touch
+                fuse, so check the genus (validate --expect-genus)
+  {"noise":     node, "amp": metres, "freq": per metre, "octaves": 4, "seed": 0}
+                fbm displacement of the child surface (bounds grow by amp)
+Any node may carry "name" for messages, and "mask": "name" or {"name": n, "falloff": metres}: after
+meshing, every vertex gets a 0..1 float attribute `name` (1 inside that node, fading to 0 at
+`falloff` outside) so materials can be layered by region.
 """
 from __future__ import annotations
 
@@ -296,9 +308,190 @@ class Grooves(Node):
         return d
 
 
+# ------------------------------------------------------------------ outlines and noise
+PLANES = {"xz": (0, 2, 1), "xy": (0, 1, 2), "yz": (1, 2, 0)}
+
+
+def catmull_rom(points: np.ndarray, per_segment: int) -> np.ndarray:
+    """An open Catmull-Rom curve through `points` (n, 2), `per_segment` samples between neighbours."""
+    if len(points) < 3 or per_segment <= 1:
+        return points
+    p = np.vstack([points[0], points, points[-1]]).astype(np.float64)
+    t = np.linspace(0.0, 1.0, per_segment, endpoint=False)[:, None]
+    out = []
+    for i in range(1, len(p) - 2):
+        p0, p1, p2, p3 = p[i - 1], p[i], p[i + 1], p[i + 2]
+        out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t ** 2
+                          + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+    out.append(points[-1][None, :])
+    return np.vstack(out)
+
+
+def outline_polygon(rows, smooth: int) -> np.ndarray:
+    """Closed polygon (n, 2) in (u = width axis, v = height axis) from [h, left, right] rows: the right
+    side bottom to top, then the left side top to bottom."""
+    rows = np.asarray(sorted(rows, key=lambda r: r[0]), dtype=np.float64)
+    right = catmull_rom(np.stack([rows[:, 2], rows[:, 0]], axis=1), smooth)
+    left = catmull_rom(np.stack([-rows[:, 1], rows[:, 0]], axis=1), smooth)[::-1]
+    return np.vstack([right, left])
+
+
+def polygon_sdf(Q: np.ndarray, poly: np.ndarray, chunk: int = 20_000) -> np.ndarray:
+    """Signed distance (negative inside) from 2D points Q (n, 2) to a closed polygon."""
+    a = poly
+    b = np.roll(poly, -1, axis=0)
+    e = b - a
+    ee = np.maximum((e * e).sum(axis=1), 1e-18)
+    out = np.empty(len(Q), np.float64)
+    for s in range(0, len(Q), chunk):
+        q = Q[s:s + chunk, None, :]
+        w = q - a[None]
+        t = np.clip((w * e[None]).sum(axis=2) / ee[None], 0.0, 1.0)
+        d2 = ((w - e[None] * t[..., None]) ** 2).sum(axis=2).min(axis=1)
+        # Even-odd crossing count for the sign.
+        y = q[:, 0, 1][:, None]
+        cond = (a[None, :, 1] > y) != (b[None, :, 1] > y)
+        x_at = a[None, :, 0] + (y - a[None, :, 1]) * e[None, :, 0] / np.where(e[None, :, 1] == 0, 1e-18, e[None, :, 1])
+        inside = (np.count_nonzero(cond & (q[:, 0, 0][:, None] < x_at), axis=1) % 2) == 1
+        out[s:s + chunk] = np.where(inside, -1.0, 1.0) * np.sqrt(d2)
+    return out
+
+
+class Grid2D:
+    """A polygon's signed distance precomputed on a regular grid, read back bilinearly: every
+    outline-following feature costs one lookup instead of a distance to every edge."""
+
+    def __init__(self, poly: np.ndarray, margin: float, cell: float):
+        self.lo = poly.min(axis=0) - margin
+        hi = poly.max(axis=0) + margin
+        self.cell = float(cell)
+        self.n = np.maximum(np.ceil((hi - self.lo) / self.cell).astype(int) + 1, 2)
+        us = self.lo[0] + np.arange(self.n[0]) * self.cell
+        vs = self.lo[1] + np.arange(self.n[1]) * self.cell
+        U, V = np.meshgrid(us, vs, indexing="ij")
+        self.d = polygon_sdf(np.stack([U.ravel(), V.ravel()], axis=1), poly).reshape(U.shape).astype(F)
+        self.hi = self.lo + (self.n - 1) * self.cell
+
+    def __call__(self, u, v):
+        fu = np.clip((u - self.lo[0]) / self.cell, 0, self.n[0] - 1.0001)
+        fv = np.clip((v - self.lo[1]) / self.cell, 0, self.n[1] - 1.0001)
+        i, j = fu.astype(int), fv.astype(int)
+        tu, tv = (fu - i).astype(F), (fv - j).astype(F)
+        d = self.d
+        val = ((d[i, j] * (1 - tu) + d[i + 1, j] * tu) * (1 - tv) + (d[i, j + 1] * (1 - tu) + d[i + 1, j + 1] * tu) * tv)
+        # Outside the grid the lookup is clamped: add the distance to the grid box so it keeps growing.
+        du = np.maximum(np.maximum(self.lo[0] - u, u - self.hi[0]), 0.0)
+        dv = np.maximum(np.maximum(self.lo[1] - v, v - self.hi[1]), 0.0)
+        return (val + np.sqrt(du * du + dv * dv)).astype(F)
+
+
+def _hash3(ix, iy, iz, seed):
+    h = (ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791) ^ (seed * 2654435761)
+    h = (h ^ (h >> 13)) * 1274126177
+    h = h ^ (h >> 16)
+    return (h & 0xFFFF).astype(F) / F(65535.0) * F(2.0) - F(1.0)
+
+
+def value_noise(P: np.ndarray, seed: int) -> np.ndarray:
+    """Smooth value noise in -1..1 (trilinear, smoothstep weights), deterministic per seed."""
+    base = np.floor(P).astype(np.int64)
+    f = (P - base).astype(F)
+    w = f * f * (F(3) - F(2) * f)
+    out = np.zeros(len(P), F)
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                corner = _hash3(base[:, 0] + dx, base[:, 1] + dy, base[:, 2] + dz, seed)
+                wx = w[:, 0] if dx else 1 - w[:, 0]
+                wy = w[:, 1] if dy else 1 - w[:, 1]
+                wz = w[:, 2] if dz else 1 - w[:, 2]
+                out += corner * wx * wy * wz
+    return out
+
+
+def fbm(P: np.ndarray, freq: float, octaves: int, seed: int) -> np.ndarray:
+    out = np.zeros(len(P), F)
+    amp, total = F(1.0), F(0.0)
+    for o in range(octaves):
+        out += amp * value_noise(P * F(freq * (2.0 ** o)), seed + o * 101)
+        total += amp
+        amp *= F(0.5)
+    return out / total
+
+
+class Profile(Node):
+    """A measured outline extruded along the plane normal; rings add tubes following it."""
+
+    def __init__(self, grid, axes, c, depth, rnd, rings=None):
+        self.g, (self.iu, self.iv, self.iw) = grid, axes
+        self.c, self.depth, self.rnd, self.rings = c, float(depth), float(rnd), rings
+        lo3, hi3 = np.empty(3, F), np.empty(3, F)
+        grow = max((max(abs(o) for o in rings["offsets"]) + rings["width"]) if rings else 0.0, 0.0)
+        lo3[self.iu], hi3[self.iu] = c[self.iu] + grid.lo[0] - grow, c[self.iu] + grid.hi[0] + grow
+        lo3[self.iv], hi3[self.iv] = c[self.iv] + grid.lo[1] - grow, c[self.iv] + grid.hi[1] + grow
+        half = self.depth / 2 + self.rnd + (rings["height"] + abs(rings["at"]) if rings else 0.0)
+        lo3[self.iw], hi3[self.iw] = c[self.iw] - half, c[self.iw] + half
+        self.bounds = (lo3, hi3)
+
+    def ev(self, P, blk):
+        Q = P - self.c
+        d2 = self.g(Q[:, self.iu], Q[:, self.iv])
+        w = Q[:, self.iw]
+        if self.rings is None:
+            h = np.abs(w) - F(self.depth / 2)
+            out = np.minimum(np.maximum(d2, h), F(0)) + np.sqrt(np.maximum(d2, 0) ** 2 + np.maximum(h, 0) ** 2)
+            return (out - F(self.rnd)).astype(F)
+        r = self.rings
+        half_w, half_h = F(r["width"] / 2), F(r["height"])
+        out = None
+        for o in r["offsets"]:
+            qu = (d2 - F(o)) / half_w
+            qw = (w - F(r["at"])) / half_h
+            d = (np.sqrt(qu * qu + qw * qw) - F(1)) * min(half_w, half_h)
+            out = d if out is None else np.minimum(out, d)
+        return out.astype(F)
+
+
+class Noise(Node):
+    def __init__(self, base, amp, freq, octaves, seed):
+        self.base, self.amp, self.freq, self.octaves, self.seed = base, float(amp), float(freq), int(octaves), int(seed)
+        self.bounds = b_expand(base.bounds, abs(self.amp))
+
+    def ev(self, P, blk):
+        return (self.base.ev(P, blk) - F(self.amp) * fbm(P, self.freq, self.octaves, self.seed)).astype(F)
+
+
+def _profile_grid(o, here):
+    rows = o.get("rows")
+    if not isinstance(rows, list) or len(rows) < 2:
+        raise SpecError(f"{here}.rows: needs two or more [height, half_width_left, half_width_right] rows")
+    clean = []
+    for i, row in enumerate(rows):
+        if not isinstance(row, (list, tuple)) or len(row) not in (2, 3):
+            raise SpecError(f"{here}.rows[{i}]: needs [height, left, right] (or [height, half_width])")
+        h = _num(row[0], f"{here}.rows[{i}][0]")
+        left = _num(row[1], f"{here}.rows[{i}][1]", 0.0)
+        right = _num(row[2], f"{here}.rows[{i}][2]", 0.0) if len(row) == 3 else left
+        clean.append((h, left, right))
+    if len({r[0] for r in clean}) != len(clean):
+        raise SpecError(f"{here}.rows: heights must differ")
+    plane = str(o.get("plane", "xz")).lower()
+    if plane not in PLANES:
+        raise SpecError(f"{here}.plane: xz (front), xy (top) or yz (side)")
+    smooth = int(_num(o.get("smooth", 8), f"{here}.smooth", 1.0))
+    poly = outline_polygon(clean, smooth)
+    span = float(np.max(poly.max(axis=0) - poly.min(axis=0)))
+    cell = _num(o.get("cell", span / 600.0), f"{here}.cell", 1e-5)
+    if span / cell > 4000:
+        raise SpecError(f"{here}.cell: {cell:g} m makes a grid over 4000 cells wide; use a larger cell")
+    c = _vec(o["c"], f"{here}.c") if "c" in o else np.zeros(3, F)
+    return poly, Grid2D(poly, margin=max(span * 0.15, 0.05), cell=cell), PLANES[plane], c
+
+
 # ------------------------------------------------------------------ building from JSON
-PRIMS = ("sphere", "ellipsoid", "capsule", "cone", "box", "torus", "wedge", "chain", "plane")
-OPS = ("union", "subtract", "intersect", "offset", "shell", "mirror", "grooves")
+PRIMS = ("sphere", "ellipsoid", "capsule", "cone", "box", "torus", "wedge", "chain", "plane", "profile", "rings")
+OPS = ("union", "subtract", "intersect", "offset", "shell", "mirror", "grooves", "noise")
+MASKS: list = []
 
 
 def _vec(value, path, size=3):
@@ -343,6 +536,16 @@ def build(spec, path="root") -> Node:
     body = spec[kind]
     node = _build(kind, body, spec, here)
     node.name = str(spec.get("name") or "")
+    if "mask" in spec:
+        mask = spec["mask"]
+        if isinstance(mask, str):
+            mask = {"name": mask}
+        if not isinstance(mask, dict) or not str(mask.get("name") or "").strip():
+            raise SpecError(f"{here}.mask: needs a name, or {{\"name\": n, \"falloff\": metres}}")
+        name = str(mask["name"]).strip()
+        if not name.replace("_", "").isalnum():
+            raise SpecError(f"{here}.mask: {name!r} must be letters, digits and _ (it names a vertex attribute)")
+        MASKS.append((name, node, _num(mask.get("falloff", 0.01), f"{here}.mask.falloff", 1e-6)))
     return node
 
 
@@ -384,6 +587,12 @@ def _build(kind, body, spec, here):
             raise SpecError(f"{here}: intersecting only unbounded nodes needs explicit \"bounds\"")
         return node
     child = build(body, f"{here}")
+    if kind == "noise":
+        octaves = int(_num(spec.get("octaves", 4), f"{here}.octaves", 1.0))
+        if octaves > 8:
+            raise SpecError(f"{here}.octaves: 8 at most")
+        return Noise(child, _num(spec.get("amp", 0.005), f"{here}.amp"), _num(spec.get("freq", 10.0), f"{here}.freq", 1e-6),
+                     octaves, int(_num(spec.get("seed", 0), f"{here}.seed")))
     if kind == "offset":
         return Offset(child, _num(spec.get("t", 0.0), f"{here}.t"))
     if kind == "shell":
@@ -480,6 +689,23 @@ def _prim(kind, o, here):
             segs.append(Prim(lambda P, a=a, b=b, ra=ra, rb=rb: sd_round_cone(P, a, b, ra, rb),
                              _b(np.minimum(a, b) - m, np.maximum(a, b) + m)))
         return Union(segs, _num(o.get("k", 0.0), f"{here}.k", 0.0))
+    if kind == "profile":
+        _, grid, axes, c = _profile_grid(o, here)
+        return Profile(grid, axes, c, _num(o.get("depth", 0.1), f"{here}.depth", 0.0),
+                       _num(o.get("round", 0.0), f"{here}.round", 0.0))
+    if kind == "rings":
+        prof = o.get("profile")
+        if not isinstance(prof, dict):
+            raise SpecError(f"{here}.profile: needs the profile options (rows, plane, c)")
+        _, grid, axes, c = _profile_grid(prof, f"{here}.profile")
+        offsets = o.get("offsets")
+        if not isinstance(offsets, list) or not offsets:
+            raise SpecError(f"{here}.offsets: needs a list of distances from the outline (+ outside)")
+        rings = {"offsets": [_num(v, f"{here}.offsets[{i}]") for i, v in enumerate(offsets)],
+                 "width": _num(o.get("width", 0.02), f"{here}.width", 1e-6),
+                 "height": _num(o.get("height", 0.01), f"{here}.height", 1e-6),
+                 "at": _num(o.get("at", 0.0), f"{here}.at")}
+        return Profile(grid, axes, c, 0.0, 0.0, rings)
     if kind == "plane":
         point, normal = _vec(o.get("point"), f"{here}.point"), _norm(_vec(o.get("normal"), f"{here}.normal"))
         return Prim(lambda P: sd_plane(P, point, normal), UNBOUNDED)
@@ -513,10 +739,15 @@ def build_spec(doc: dict) -> tuple[Node, dict]:
     """(root node, settings) from a whole sdf-sculpt document."""
     if not isinstance(doc, dict) or "root" not in doc:
         raise SpecError("the document needs a \"root\" node")
+    MASKS.clear()
     root = build(doc["root"], "root")
     if not bounded(root.bounds):
         raise SpecError("root: the whole field must be bounded")
-    settings = {"hollow": None}
+    names = [name for name, _, _ in MASKS]
+    dupes = sorted({name for name in names if names.count(name) > 1})
+    if dupes:
+        raise SpecError(f"mask names must be unique: {', '.join(dupes)}")
+    settings = {"hollow": None, "masks": list(MASKS)}
     hollow = doc.get("hollow")
     if hollow:
         if not isinstance(hollow, dict):

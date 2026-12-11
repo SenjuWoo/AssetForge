@@ -16,6 +16,9 @@ import sys
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import afblender  # noqa: E402
+
 NAMES_8 = ("south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west")
 MAX_RENDERS = 1024
 
@@ -158,14 +161,7 @@ def _set_frame(scene, moment: float) -> None:
 
 def _engine(scene, wanted: str, antialias: bool, outline: bool) -> str:
     if wanted == "eevee":
-        for name in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
-            try:
-                scene.render.engine = name
-                break
-            except TypeError:
-                continue
-        else:
-            raise RuntimeError("this Blender has no EEVEE engine")
+        afblender.eevee_engine(scene)
         sun = bpy.data.objects.new("AF_Sun", bpy.data.lights.new("AF_Sun", "SUN"))
         sun.data.energy = 3.0
         sun.rotation_euler = (math.radians(50), 0.0, math.radians(30))
@@ -204,7 +200,7 @@ def main() -> int:
         raise ValueError("frames must be between 1 and 64")
     if not 0.0 <= args.pitch <= 90.0:
         raise ValueError("pitch must be between 0 and 90 degrees")
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    afblender.empty_scene()
     _import(args.input)
     scene = bpy.context.scene
     drawn = _drawn(scene)
