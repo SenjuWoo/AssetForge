@@ -2,8 +2,8 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.19.1 (in release)
-- **Last known-good:** tag `v0.19.0` (`31a8a0a`); rollback `v0.18.0`
+- **Version:** 0.19.1
+- **Last known-good:** tag `v0.19.1` (`961739a`); rollback `v0.19.0`
 - **Active task:** none
 - **NEXT ACTION:** pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, or M6 retarget onto Rigify/VRM)
 
@@ -29,7 +29,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Install.ps1 -WithImages -Wit
 
 Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI started for a job log to `<asset>/work/swarmui.log` or `comfyui.log`.
 
-## Known good (0.19.0, 2026-12-10)
+## Known good (0.19.1, 2026-12-11)
+
+- Release: full suite 672 OK / 2 skipped on the 0.19.1 tree (569 s, Blender tests ran, 0 ResourceWarnings), the sealed-hollow cause test re-run after its last edit, `verify` failures [] stderr empty; verifier pass (two stale doc lines, fixed); docs sample run through `sdf-sculpt` (every check PASS); CI 16/16 on `961739a`; alerts 0/0/0; release run 48720007070 green; `AssetForge-0.19.1.zip` sha256 `548f27f7…` (3,485,632 B) byte-identical to the local rebuild from `v0.19.1`, `sha256sum -c` 3/3, attestation verify exit 0; published zip `Install.ps1 -WithImages` exit 0, doctor exit 0 stderr empty, verify --quick failures []; PATH `assetforge` 0.19.1.
+- Installer note: with a system Python that has numba, `-WithImages` prints pip's resolver complaint (numba wants numpy<2.4) about a package outside `.venv`; harmless, install exits 0.
+
+## Previous (0.19.0, 2026-12-10)
 
 - Release: full suite 670 OK / 2 skipped on the release tree (742 s, Blender tests ran, 0 ResourceWarnings), `verify` failures [] stderr empty; verifier pass (one defect, `.gltf` in loose validate, fixed and tested before the gate); CI 16/16 (incl. CodeQL) on `31a8a0a`; alerts 0/0/0; release run 48509501366 green; `AssetForge-0.19.0.zip` sha256 `22192b8e…c176de` (3,484,548 B) byte-identical to the local rebuild from `v0.19.0`, `sha256sum -c` 3/3, attestation verify exit 0; published zip `Install.ps1 -WithImages` exit 0, `--version` 0.19.0, 44 recipes, doctor exit 0 (no-project and VRM add-on WARNINGs only), verify --quick failures []; PATH `assetforge` (source checkout) 0.19.0, doctor exit 0.
 - Live: `sdf-sculpt` open hollow bust, every PRINT-* PASS, official glTF validator 0 errors; sealed twin exit 5 PRINT-VOIDS; `print-qa` on `.blend` (rim read back) and STL; `blender-flatten` Mix-node colours; `blender-clay-sheet` on OptiX; GPU-TENANTS named a running ComfyUI and llama-server; Whisper transcribed a 35 s take in the speech runtime.
@@ -70,4 +75,4 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 
 ## Handoff
 
-0.19.0 released 2026-12-10. One unexplained test flake (0.18.0, not seen since): `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
+0.19.1 released 2026-12-11. One unexplained test flake (0.18.0, not seen since): `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
