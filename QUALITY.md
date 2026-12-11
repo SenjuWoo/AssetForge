@@ -4,21 +4,21 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.19.1
-Commit: 6ba176a
+Version: 0.20.0
+Commit: d107de6
 Date: 2026-12-11
 Assessor: owner session, from this release's command runs and inspected outputs, not from reading the code
 Verdict: usable-with-gaps
-Bar: glTF-Transform CLI and the Khronos validator for mesh checks; PrusaSlicer/Meshmixer-style printability analysis (watertight, voids, islands, wall holes) for print checks; blender-skills retarget and Godot 4 import for motion; gh/uv for CLI contract, errors and reproducible verified releases
+Bar: glTF-Transform CLI and the Khronos validator for mesh checks; Substance/Blender bake workflows (selected-to-active, cage, map set) for baked maps; PrusaSlicer/Meshmixer-style printability analysis for print checks; Godot 4 import for meshes, morphs and clips; gh/uv for CLI contract, errors and reproducible verified releases
 
 | Dimension | Score | Evidence |
 |---|---|---|
-| Works as asked (every requested feature, end to end) | 4 | cmd:python -m unittest discover -s tests on the 0.19.1 tree exit=0 (672 OK, 2 skipped, 569s, Blender tests ran; the three sealed-hollow causes re-run after the last test edit); run: `sdf-sculpt` open hollow bust through the CLI, every PRINT-* PASS, official glTF validator 0 errors; sealed twin exit 5 PRINT-VOIDS; `print-qa` on the sculpt `.blend` (wall holes PASS from stored rim) and STL (NOT_TESTED, no attribute); `blender-flatten` Mix cube base colour 0.625/0.1/0.275, name kept, source bytes unchanged; `blender-clay-sheet` with reference on OptiX; `validate` loose GLB mode=file PASS; Whisper large-v3-turbo transcribed a 35 s take in the speech runtime (raised before the fix). |
-| Output quality (look, feel, sound, craft against the bar) | 3 | seen: clay renders after relighting (mean luminance ~120, no blown highlights), closeup framed on the geometry above the cut, field cross-sections show an even wall and a clean open rim. Surface detail is beyond a field (strand grooves, skin micro-detail); owner ratings of earlier procedural figures (8/10 and 7.3/10) named the same gaps; docs/SCULPT.md lists them as criteria, not as targets. *-VISUAL checks stay NOT_TESTED until a person looks. |
-| Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: bad sculpt documents fail naming the node (`root.sphere.r`), unbounded cutters refused; bad voxel/views/closeup/decimate/profile exit 2 before Blender; sealed hollow detected instead of silently filled; a failing transcript check stays on its take (test); stalled audio worker ends with exit 3 and `stalled` in result.json (subprocess test); GPU-TENANTS recorded on failed steps too; `.gltf` and other types get a usage error naming the right command; verifier passes: 0.19.0 found `.gltf` claimed but unreadable, 0.19.1 found two stale doc lines; both fixed. A docs sample that did not open through its crop now has a test and the void message names the cause; `--json` GPU waits keep stderr empty (cross-process test). |
-| Code and data health (structure, no dead or copied leftovers) | 4 | cmd:assetforge verify --json exit=0 (failures [], stderr empty); recipe/handler/schema/provider tables agree for the four new steps (self-check + test); shared `adapters.blender_script` and `meshkit` instead of per-script copies; pyflakes clean on changed files; full suite 0 ResourceWarnings. |
-| Install, docs and packaging (a stranger can use it) | 4 | run: release archive built twice byte-identical @ 2f38c1e (sha256 e81da1ed…32a2f5, 3,484,548 B, SHA256SUMS 3/3), payload holds docs/SCULPT.md and the new scripts, no tests/STATE; docs: new SCULPT.md, RECIPES/AGENTS/README/AUDIO/LATTICE/CAPABILITIES updated, public wording neutral (lattice regions glutes/hourglass with old names as aliases). Hosted CI, published-zip install, doctor and attestation are recorded in STATE.md after the release. |
-| Evidence (what was really run or seen, not assumed) | 4 | run: full suite, verify, live sculpt/print/clay/flatten runs, live GPU tenant reading (named a running ComfyUI and llama-server), real Whisper long take, independent verifier pass. NOT_TESTED: a real MOSS stall on a shared GPU (watchdog proven by a forced stall), print checks against a slicer's own report, flatten on large production scenes, retarget onto VRM/Rigify, Roblox/Unity import. |
+| Works as asked (every requested feature, end to end) | 4 | cmd:python -m unittest discover -s tests on the 0.20.0 tree exit=0 (699 OK, 5 skipped, 503s, Blender tests ran, 0 ResourceWarnings); run: morph sphere through `mesh-gameready` 9,024 -> 1,200 tris with both keys and the clip (GLB-017/018 PASS); `blender-flatten bake=1024` on a noise/coat/emission orb, 5 maps in 5.6 s on OptiX, shape key kept; `organic-hero` preview 27,696 -> 4,000 tris, GLB-019 PASS with expect_genus=0; `fidelity` IoU 0.832 on the noised profile sculpt, FAIL exit 5 on a wrong outline (test); Godot 4.7.2 engine-check PASS on all three GLBs; `Install.ps1 -AddToPath` then `assetforge --version` 0.20.0 from PowerShell and Git Bash. |
+| Output quality (look, feel, sound, craft against the bar) | 3 | seen: baked organic GLB rendered in Cycles reads as a textured flesh tone with a glossier rim and fine bump, no black patches or seams; silhouette overlay aligned with the reference outline. The 8.5/10 operator verdict that set the organic bar was for a hand-run pipeline this release packages; no asset built with `organic-hero` itself has been scored. Subsurface and sheen have no glTF map. Light clay previews sit near the top of the exposure range. |
+| Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: GLB-017 FAILs on wrong row counts, name/weight mismatches and bad weight-key counts, WARNs on unnamed, empty and undriven morphs (tests); genus welds UV-seam splits (24-vertex cube genus 0) and is capped before reading indices (bounded-scan test kept green); bad masks, duplicate masks, one-row profiles, bad expect_genus and bake sizes refused before Blender; Blender children never see the user extensions folder (site-packages unchanged after every run). |
+| Code and data health (structure, no dead or copied leftovers) | 4 | cmd:assetforge verify --quick --json failures []; one shared `afblender` helper for scene reset, EEVEE probe, GPU Cycles, UVs, shape-key transfer and glTF export instead of per-script copies; a grep test keeps `read_factory_settings` and lone EEVEE ids out of every script; line endings per .gitattributes. |
+| Install, docs and packaging (a stranger can use it) | 4 | run: `Install.ps1 -WithImages -WithNodeTools -AddToPath` exit 0, PATH launcher 0.20.0, doctor exit 0; `bin/` in the release payload; docs: new ORGANIC-PROPS.md, SCULPT/GAME-READY/RECIPES/PROVIDERS/CAPABILITIES/README updated, public wording neutral. Hosted CI, published zip and attestation are recorded in STATE.md after the release. |
+| Evidence (what was really run or seen, not assumed) | 4 | run: full suite, verify, live gameready/bake/organic-hero/fidelity runs, Godot import, Cycles render inspected, PATH install. NOT_TESTED: the reported extension-wheel deletion (not reproduced; fix is preventive), a baked GLB rendered inside an engine, a 4096 bake on a production-size figure, morph playback in an engine. |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small
 gaps, 5 matches the bar. A 4 or 5 needs evidence from running, seeing or
@@ -26,13 +26,13 @@ comparing the result, not from reading the code. The verdict can be no better
 than the lowest score allows.
 
 ## Weakest points
-- SDF sculpts get forms right but not surface detail; hand refinement or displacement is still needed for a finished figure.
+- `organic-hero` packages the route that earned 8.5/10, but no asset made with it has been scored yet.
+- SDF sculpts still need hand work for fine surface detail; noise and masks raise the floor, not the ceiling.
 - Print checks are geometric: they do not slice, so overhangs and support needs are not judged.
-- Retarget is proven on two rig families; foot sliding is not corrected (no IK pass).
 - Generated pictures, audio, motion and 3D are not judged by the tool: a person must open each result, and `comfy-3d` has no live end-to-end proof.
 
 ## Not checked
-- A real MOSS stall on a busy GPU, live image/audio/3D generation this release (mocked tests + earlier live proofs), Roblox/Unity import, POSIX process-group kill (CI covers Linux through the suite).
+- Bakes at 4096 on production-size meshes, morph playback and baked materials rendered in an engine, a real MOSS stall on a busy GPU, Roblox/Unity import.
 
 ## Next to raise the score
-- Compare print-qa against a slicer's report on the same meshes; add an overhang check; retarget a Rigify and a VRM character; run `comfy-3d` live on an idle GPU.
+- Build and score one organic hero end to end with `organic-hero`; render a baked GLB in Godot and compare with Cycles; compare print-qa against a slicer's report.
