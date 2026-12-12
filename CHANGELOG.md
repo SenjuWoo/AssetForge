@@ -1,3 +1,7 @@
+## 0.21.1 - 2026-12-11
+
+Agent contract: the shared conformance test now passes PYTHONPATH to the MCP bridge subprocess, and asserts the four core tools are present (richer servers may add more).
+
 # Changelog
 
 ## 0.21.0 — 2026-12-12
