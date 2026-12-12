@@ -4,7 +4,7 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.21.1
+Version: 0.21.2
 Commit: 350f786
 Date: 2026-12-12
 Assessor: owner session, from this release's command runs and inspected outputs, not from reading the code
@@ -30,10 +30,10 @@ than the lowest score allows.
 - SDF sculpts still need hand work for fine surface detail; noise and masks raise the floor, not the ceiling.
 - Print checks are geometric: they do not slice, so overhangs and support needs are not judged.
 - Generated pictures, audio, motion and 3D are not judged by the tool: a person must open each result, and `comfy-3d` has no live end-to-end proof.
-- Detached jobs and the MCP server are verified on Windows only; the POSIX spawn/cancel paths and a real SDK client's handshake are untested.
+- Detached jobs and the MCP server are verified on Windows and on Ubuntu CI (the 0.21.2 diag run, then the full matrix); a real SDK client's handshake and a kill during a real Blender step remain untested.
 
 ## Not checked
-- Bakes at 4096 on production-size meshes, morph playback and baked materials rendered in an engine, a real MOSS stall on a busy GPU, Roblox/Unity import, POSIX detached jobs, a real MCP SDK client.
+- Bakes at 4096 on production-size meshes, morph playback and baked materials rendered in an engine, a real MOSS stall on a busy GPU, Roblox/Unity import, a real MCP SDK client.
 
 ## Next to raise the score
 - Build and score one organic hero end to end with `organic-hero`; render a baked GLB in Godot and compare with Cycles; compare print-qa against a slicer's report.

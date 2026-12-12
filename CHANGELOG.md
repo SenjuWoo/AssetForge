@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.2 — 2026-12-12
+
+Fixes a POSIX-only hang in the 0.21.0 cancel path, found by the Ubuntu CI jobs sitting in the test suite until cancelled. (The `v0.21.1` tag points at an intermediate commit whose CI was superseded before it could pass; repository rules do not allow moving it, so this release ships as 0.21.2.)
+
+### Fixed
+
+- `cancel` on POSIX signalled the worker's whole process group. When a job record's pid belongs to the caller's own group (a reused pid, or a test child), that killed the caller too: the detached-job cancel test took the Linux test suite down with it. `kill_tree` now signals the group only when the worker leads it (`pgid == pid`, true for detached workers, which start their own session) and otherwise kills just the pid. The test's child now also starts its own session, like a real worker.
+
 ## 0.21.1 — 2026-12-11
 
 Agent contract: the shared conformance test now passes PYTHONPATH to the MCP bridge subprocess, and asserts the four core tools are present (richer servers may add more).
