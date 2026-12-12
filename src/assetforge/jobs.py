@@ -136,7 +136,14 @@ def kill_tree(pid: int) -> None:
                        capture_output=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return
     try:
-        os.killpg(os.getpgid(pid), 9)
+        # Only signal the group when the worker leads it (detached workers
+        # start their own session, so they do). Signalling a group the worker
+        # merely belongs to would kill the caller's own process group too -
+        # the test suite itself, when a record points at one of its children.
+        if os.getpgid(pid) == pid:
+            os.killpg(pid, 9)
+        else:
+            os.kill(pid, 9)
     except (ProcessLookupError, PermissionError, OSError):
         try:
             os.kill(pid, 9)

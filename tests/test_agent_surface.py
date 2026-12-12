@@ -101,7 +101,10 @@ class DetachedJobTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         folder = self.dir / ".assetforge" / "jobs" / job_id
         record = json.loads((folder / "job.json").read_text(encoding="utf-8"))
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        # Its own session, so it leads its own process group like a real
+        # detached worker; in the test runner's group, `cancel`'s group kill
+        # would take the suite with it (it did, on Linux CI).
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
         self.addCleanup(lambda: child.poll() is None and child.kill())
         record.update(status="RUNNING", pid=child.pid, host=socket.gethostname(),
                       finished=None, exit_code=None, current="image.convert")
