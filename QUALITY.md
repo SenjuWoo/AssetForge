@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.21.2
-Commit: 350f786
+Commit: 4608efe
 Date: 2026-12-12
 Assessor: owner session, from this release's command runs and inspected outputs, not from reading the code
 Verdict: usable-with-gaps
