@@ -8,7 +8,7 @@
     "schema": {"const": 1},
     "id": {"type": "string"},
     "recipe": {"type": "string"},
-    "status": {"enum": ["RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"]},
+    "status": {"enum": ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"]},
     "started": {"type": "string"},
     "finished": {"type": ["string", "null"]},
     "params": {"type": "object"},
@@ -21,13 +21,19 @@
         "required": ["name", "status"],
         "properties": {
           "name": {"type": "string"},
-          "status": {"enum": ["OK", "FAIL", "SKIP"]},
+          "status": {"enum": ["OK", "FAIL", "SKIP", "START", "RUNNING", "ERROR"]},
           "detail": {"type": "string"},
           "outcome": {"enum": ["PASS", "WARNING", "FAIL", "NOT_TESTED"]}
         }
       }
     },
     "error": {"type": ["string", "null"]},
+    "pid": {"type": ["integer", "null"]},
+    "host": {"type": ["string", "null"]},
+    "detached": {"type": "boolean"},
+    "command": {"type": ["string", "null"]},
+    "current": {"type": ["string", "null"]},
+    "exit_code": {"type": ["integer", "null"]},
     "created_ns": {"type": "integer"}
   }
 }

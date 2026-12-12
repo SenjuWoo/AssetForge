@@ -5,19 +5,19 @@ AssetForge turns source art into validated, engine-ready assets. It is a CLI. It
 ## Cold start
 
 ```text
-assetforge doctor --json          health by cause (toolchain, payload, project, providers); each problem carries a fix
+assetforge brief --json           the one small document: state, ready/missing providers, every recipe in one line, commands, exit codes, next step
 assetforge verify --quick --json  every self-check in under a second; ends with a `failures` list
-assetforge capabilities --json    what this version does, its commands, and which providers are present
+assetforge doctor --json          health by cause (toolchain, payload, project, providers); each problem carries a fix
 assetforge probe PATH --json      what a file or folder is, and the recipe commands that fit
-assetforge recipes --json         every recipe with inputs and parameters (`recipes show ID` for one)
-assetforge providers --json       each external tool: version, path, and a `use` line
 ```
 
-Route with `probe` before choosing a recipe: its `recommend` list holds complete commands.
+`brief` replaces the old six-command discovery (it carries what `capabilities`, `providers` and `recipes` said, in about 13 KB instead of 183 KB); use those when you need the full detail, and `plan "<plain-language request>"` to route a goal to recipes. Discovery commands (`brief`, `capabilities`, `providers`) reuse provider detection for two minutes; `--refresh` re-detects, and `doctor` always detects fresh. Route with `probe` before choosing a recipe: its `recommend` list holds complete commands.
+
+Over MCP (`assetforge mcp`, or `python forge_mcp.py`): start with the `brief`, `plan` and `probe` tools; `run_recipe` starts a detached job and waits a bounded time, `job` polls it, `cancel` stops it. `assetforge mcp --print-config` prints host registration snippets. Details: `docs/AGENT-SURFACE.md`.
 
 ## Contract
 
-- Every command takes `--json` (except `gimp-mcp`, a stdio server). Success: one JSON document on stdout, stderr empty. A command that cannot do its job: one `{"error": {"message", "code", "kind"}}` object on stdout (plus `hint` when there is a fix to name) and the plain line on stderr. A report command (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`, `blender-skills`) that finds a problem prints its normal report with the FAIL status or `available: false` and exits `5` (or `4`): read the exit code first, then `error` or the report.
+- Every command takes `--json` (except `gimp-mcp` and `mcp`, stdio servers). Success: one JSON document on stdout, stderr empty. A command that cannot do its job: one `{"error": {"message", "code", "kind"}}` object on stdout (plus `hint` when there is a fix to name) and the plain line on stderr. A report command (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`, `blender-skills`) that finds a problem prints its normal report with the FAIL status or `available: false` and exits `5` (or `4`): read the exit code first, then `error` or the report.
 - Exit codes: `0` ok, `2` usage or recipe error, `3` missing project/asset/job, `4` provider unavailable, `5` validation or budget failure, `6` run failure.
 - A run can exit `5` with its job `SUCCEEDED`: the output exists but one of its checks is FAIL (a batch that lost an item). Read the checks before using it.
 - Do not report a `WARNING` or `NOT_TESTED` check as passed. Generated results carry a `*-VISUAL` `NOT_TESTED` check: render a preview and look before shipping.
@@ -25,9 +25,9 @@ Route with `probe` before choosing a recipe: its `recommend` list holds complete
 ## The loop
 
 1. `assetforge init <folder>` once. All writes go under that project; a source file is never modified.
-2. `assetforge run <recipe> --input <path> [--input name=path] [--set key=value] --json`. `--dry-run` shows the steps and missing providers first.
+2. `assetforge run <recipe> --input <path> [--input name=path] [--set key=value] --json`. `--dry-run` shows the steps and missing providers first. Prefer `--detach` for anything that can take minutes: it returns the job id at once, `status <id> --wait <seconds>` polls it (and exits with the job's own exit code once finished; `0` while still running, with `"done": false`), `cancel <id>` stops it and its tools, `jobs --active` lists what is running. A detached worker's own `--json` answer is kept at `.assetforge/jobs/<id>/result.json`.
 3. `assetforge validate <asset> --json` (or `validate path/to/file.glb` for a loose file, no project), then `assetforge export <asset> --target roblox|godot|generic|minecraft --dry-run --json`.
-4. On a failure read `assetforge status --last --json`: the failed step carries the tool's own message.
+4. On a failure read `assetforge status --last --json`: the failed step carries the tool's own message. `status <id> --summary` prints the compact job view (current step, step outcomes, validation counts, outputs, next commands) instead of the full record; `--tail N` adds run-log lines. A job whose worker died without finishing is closed as `FAILED` by `status` itself, with the reason named.
 
 ## What you cannot draw, AssetForge makes
 
@@ -62,7 +62,7 @@ No project needed: `assetforge audio info|trim|loop|muffle|fade`, `assetforge vi
 - Node tools: `Install.ps1 -WithNodeTools` installs the pinned glTF-Transform and validator.
 - GPU work (audio models, comfy-forge images, music, 3D) queues on one lock across every AssetForge process; a second job waits instead of starting a second backend. Other programs on the GPU (ComfyUI, llama-server, games) do not take that lock: a GPU job records a `GPU-TENANTS` check naming them (WARNING when the card is busy or short on memory; `ASSETFORGE_GPU_PREFLIGHT=0` turns the reading off).
 
-Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES-SPRITES.md`, `docs/GAME-READY.md`, `docs/AUDIO.md`, `docs/VIDEO.md`, `docs/IMAGE-FINISHING.md`, `docs/LATTICE.md`, `docs/SCULPT.md`.
+Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES-SPRITES.md`, `docs/GAME-READY.md`, `docs/AUDIO.md`, `docs/VIDEO.md`, `docs/IMAGE-FINISHING.md`, `docs/LATTICE.md`, `docs/SCULPT.md`, `docs/AGENT-SURFACE.md` (brief, detached jobs, MCP).
 
 ## Boundaries
 
@@ -72,7 +72,8 @@ Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES
 ## Sources of truth
 
 - Version: `VERSION`; `pyproject.toml`, `src/assetforge/__init__.py`, `WORKSPACE_OWNERSHIP.md` and the top `CHANGELOG.md` entry are checked against it by tests.
-- Recipes: `src/assetforge/data/recipes/*.json`. A recipe may only name steps in `recipes.STEP_NAMES`; the handlers are in `runner.py`. Self-checks: `selfcheck.py`.
+- Recipes: `src/assetforge/data/recipes/*.json`. A recipe may only name steps in `recipes.STEP_NAMES`; the handlers are in `src/assetforge/steps/` (one module per domain), dispatched by `runner.HANDLERS` in `runner.py`. Self-checks: `selfcheck.py`.
+- Agent surface: `brief` and the compact job views in `cli.py`/`jobs.py`; the MCP server in `src/assetforge/mcp.py` (`forge_mcp.py` at the root is its launcher), routing in `agent.py`. Jobs: `jobs.py` (spawn, wait, cancel, reconcile), records in `store.py`.
 - Export budgets: `src/assetforge/data/profiles/*.json`. Game-ready caps: `gameready.py`. Check IDs (`GLB-0xx`): `glb.py`. Contracts: `schemas/`.
 - Process handling (timeouts, job objects, `.cmd` launching): `proc.py`, `util.py`. Detection: `providers.py`, one detector per provider.
 - Node tool pins: `node-tools/package-lock.json`. Release payload: `scripts/build_release.py`.

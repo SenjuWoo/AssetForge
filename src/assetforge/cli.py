@@ -243,11 +243,11 @@ def cmd_verify(args) -> int:
     return EXIT_OK if not payload["failures"] else EXIT_VALIDATION
 
 
-def capabilities_payload(project=None) -> dict:
+def capabilities_payload(project=None, refresh: bool = False) -> dict:
     from . import providers
     from . import probe as probe_lib
 
-    now = {item["id"]: item for item in providers.detect(project)}
+    now = {item["id"]: item for item in providers.detect_cached(project, refresh=refresh)}
     capabilities = [
         {"id": "image-processing", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"]},
         {"id": "texture-tileable", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"], "note": "seamless repeat with a measured seam; no AI model"},
@@ -309,14 +309,15 @@ def capabilities_payload(project=None) -> dict:
         {"id": "motion-retarget", "status": "IMPLEMENTED", "provider": "blender-skills", "available": now["blender"]["available"] and now["blender-skills"]["available"], "note": "a BVH onto a rigged character as an animated GLB; rest aligned, limbs matched by structure, drift measured"},
         {"id": "rig-deformation-preview", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "posed-mesh frame strips from mesh-jiggle and motion-retarget, sprite-render per animation; judging them stays a person's job (*-VISUAL NOT_TESTED)"},
         {"id": "graphite-integration", "status": "PLANNED"},
-        {"id": "mcp-server", "status": "PLANNED", "note": "AssetForge's own MCP server; `assetforge gimp-mcp` serves GIMP only"},
+        {"id": "mcp-server", "status": "IMPLEMENTED", "provider": "python", "available": True, "note": "opt-in stdio MCP server: `assetforge mcp` or `python forge_mcp.py` (plan, brief, capabilities, doctor, probe, recipe, run_recipe, job, cancel, validate, export, run); `assetforge gimp-mcp` serves GIMP"},
+        {"id": "detached-jobs", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`run --detach` starts a job in its own process and returns its id; `status --wait` polls it (and exits with its code), `cancel` stops it and its tools, `jobs --active` lists what is running"},
     ]
     return {"schema": 1, "version": __version__, "capabilities": capabilities, "commands": command_list()}
 
 
 def cmd_capabilities(args) -> int:
     project, _ = _soft_project()
-    payload = capabilities_payload(project)
+    payload = capabilities_payload(project, refresh=getattr(args, "refresh", False))
     if args.json:
         print(json.dumps(payload, indent=2))
     else:
@@ -326,11 +327,29 @@ def cmd_capabilities(args) -> int:
     return 0
 
 
+def cmd_plan(args) -> int:
+    """Route a plain-language request to the recipes and commands that fit. Always one JSON object."""
+    from . import agent
+    from . import recipes as recipe_lib
+
+    project, _ = _soft_project()
+    request = " ".join(args.request)
+    extra = []
+    for item in recipe_lib.load_all(project, []).values():
+        text = " ".join(str(item.get(k) or "") for k in ("id", "title", "description", "summary", "kind", "category"))
+        extra.append({"kind": "recipe", "id": item["id"], "help": item.get("title", ""), "text": text,
+                      "next": f"assetforge recipes show {item['id']} --json"})
+    result = agent.plan(request, build_parser(), "assetforge", extra, limit=6)
+    result["start"] = "assetforge probe <file-or-folder> names the recipes for an existing file"
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def cmd_providers(args) -> int:
     from . import providers
 
     project, _ = _soft_project()
-    items = providers.detect(project)
+    items = providers.detect_cached(project, refresh=getattr(args, "refresh", False))
     if args.json:
         print(json.dumps({"schema": 1, "providers": items}, indent=2))
     else:
@@ -499,6 +518,130 @@ def cmd_probe(args) -> int:
     else:
         print(probe_lib.render(report))
     return EXIT_VALIDATION if any(item["status"] == "FAIL" for item in report["findings"]) else 0
+
+
+def _recipe_row(recipe: dict, available: dict | None = None) -> dict:
+    """One recipe in one line: what it is called, what it eats, whether it can
+    run here. The compact index `brief` and `recipes --compact` share, so an
+    agent can scan all 44 recipes for the cost of a paragraph."""
+    from . import runner
+
+    spec = recipe.get("input") or {}
+    kind = spec.get("kind")
+    if not kind:
+        others = [item.get("kind") for item in (recipe.get("inputs") or {}).values()]
+        kind = next((item for item in others if item), None)
+    row = {"id": recipe["id"], "title": recipe.get("title", ""), "input": kind}
+    if available is not None:
+        # Params stay out of this index: `recipes --compact` carries them, and
+        # one recipe's contract is read with `recipes show <id>` when chosen.
+        row["n_params"] = len(recipe.get("params") or {})
+    if available is not None:
+        required, _optional = runner.needs(recipe, {})
+        missing = [name for name in required if not (available.get(name) or {}).get("available")]
+        row["ready"] = not missing
+        if missing:
+            row["needs"] = missing
+    return row
+
+
+def brief_payload(project=None, problem: str | None = None, refresh: bool = False) -> dict:
+    """The one small document an agent reads first: is this machine able to run
+    what, and what is the next command. A few KB by design (the recipes are one
+    line each, providers are ready/missing lists), so cold-start discovery
+    costs tokens once instead of on every command's full report."""
+    from . import agent, providers
+    from . import recipes as recipe_lib
+
+    items = providers.detect_cached(project, refresh=refresh)
+    available = {item["id"]: item for item in items}
+    rows = [_recipe_row(recipe, available)
+            for recipe in sorted(recipe_lib.load_all(project, []).values(), key=lambda item: item["id"])]
+    ready = all(item.get("available") for item in items if item["id"] in ("pillow",)) and project is not None and not problem
+    state = "BLOCKED" if problem or sys.version_info < (3, 11) else "READY" if ready else "DEGRADED"
+    if problem:
+        following = f"repair or remove the project file ({problem}); `assetforge doctor --json` says which"
+    elif project is None:
+        following = "assetforge init . --json   (then: assetforge probe <file> --json)"
+    elif not available["pillow"]["available"]:
+        following = available["pillow"].get("reason") or "install Pillow, then `assetforge verify --quick --json`"
+    else:
+        following = "assetforge probe <file> --json, then assetforge run <recipe> --detach --json"
+    return {
+        "schema": 1,
+        "tool": "assetforge",
+        "version": __version__,
+        "state": state,
+        "project": str(project.root) if project else None,
+        "project_error": problem,
+        "providers": {
+            "ready": sorted(item["id"] for item in items if item.get("available")),
+            "missing": [{"id": item["id"], "reason": item.get("reason") or "not available"}
+                        for item in items if not item.get("available")],
+        },
+        "recipes": rows,
+        "commands": agent.brief(build_parser()),
+        "targets": _profile_ids(),
+        "exit_codes": {"0": "success", "2": "usage or recipe error", "3": "missing project, asset or job",
+                       "4": "provider unavailable", "5": "validation or budget failed", "6": "run failed"},
+        "workflow": [
+            "assetforge brief --json                 this document (start here)",
+            "assetforge probe <file> --json          which recipes fit a file you have",
+            "assetforge recipes --search <words>     find a recipe by what it does",
+            "assetforge run <recipe> --detach --json start a job; returns its id at once",
+            "assetforge status <job> --wait 30 --json poll (exits with the job's code once done)",
+            "assetforge cancel <job> --json          stop a running job and its tools",
+            "assetforge validate <asset> --json      re-check a result; assetforge export packages it",
+        ],
+        "next": following,
+    }
+
+
+def cmd_brief(args) -> int:
+    project, problem = _soft_project()
+    payload = brief_payload(project, problem, refresh=args.refresh)
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"AssetForge {payload['version']}  {payload['state']}")
+        print(f"project: {payload['project'] or '(none; assetforge init . )'}")
+        print(f"providers ready: {', '.join(payload['providers']['ready'])}")
+        missing = payload["providers"]["missing"]
+        if missing:
+            print(f"providers missing: {', '.join(item['id'] for item in missing)} (assetforge doctor --json says why)")
+        for row in payload["recipes"]:
+            state = "ready" if row["ready"] else f"needs {', '.join(row['needs'])}"
+            print(f"  {row['id']:<24} [{state}] {row['title']}")
+        print(f"next: {payload['next']}")
+    return 0
+
+
+def cmd_mcp(args) -> int:
+    """This tool's own MCP server (`forge_mcp.py` at the repo root is the same
+    server for hosts that register a file). `--print-config` emits the
+    registration snippets instead of serving, so wiring a host up is one copy."""
+    if args.print_config:
+        import shutil
+
+        forge_root = Path(__file__).resolve().parents[2]
+        entry = shutil.which("assetforge")
+        if entry:
+            command, mcp_args = "assetforge", ["mcp"]
+        else:
+            command, mcp_args = sys.executable, ["-m", "assetforge", "mcp"]
+        print(json.dumps({"mcpServers": {"assetforge": {
+            "command": command, "args": mcp_args,
+            "env": {"ASSETFORGE_PROJECT": "<folder with assetforge.json, optional>"}}}}, indent=2))
+        print("\n# Codex (~/.codex/config.toml)\n[mcp_servers.assetforge]\n"
+              f"command = {json.dumps(command)}\nargs = {json.dumps(mcp_args)}\n")
+        print(f"# Claude Code\nclaude mcp add assetforge -- {command} {' '.join(mcp_args)}\n")
+        print("# Hermes (config.yaml)\nmcp_servers:\n  assetforge:\n"
+              f"    command: {command}\n    args: {json.dumps(mcp_args)}\n")
+        print(f"# Or the standalone bridge in a source checkout:\n#   command: {sys.executable}\n#   args: [\"{forge_root / 'forge_mcp.py'}\"]")
+        return 0
+    from . import mcp as mcp_server
+
+    return mcp_server.serve()
 
 
 def cmd_gimp_mcp(args) -> int:
@@ -775,9 +918,38 @@ def cmd_recipes(args) -> int:
         return 0
     broken: list[dict] = []
     items = list(recipe_lib.load_all(project, broken).values())
+    if getattr(args, "search", ""):
+        # Every word must appear somewhere in the recipe (id, title, steps,
+        # params): a filter, unlike `plan`'s ranking, so what it returns is
+        # exactly what matched.
+        terms = args.search.lower().split()
+
+        def matches(recipe: dict) -> bool:
+            haystack = " ".join([recipe["id"], recipe.get("title", ""), recipe.get("description", ""),
+                                 recipe.get("kind", ""), " ".join(recipe.get("steps") or []),
+                                 " ".join(recipe.get("params") or {})]).lower()
+            return all(term in haystack for term in terms)
+
+        items = [item for item in items if matches(item)]
     if args.json:
-        # A bare list, as always; broken project recipes are reported by doctor and verify.
-        print(json.dumps(items, indent=2))
+        if args.compact:
+            rows = []
+            for item in sorted(items, key=lambda row: row["id"]):
+                row = _recipe_row(item)
+                row["params"] = sorted(item.get("params") or {})
+                rows.append(row)
+            print(json.dumps(rows, indent=2))
+        else:
+            # A bare list, as always; broken project recipes are reported by doctor and verify.
+            print(json.dumps(items, indent=2))
+    elif args.compact:
+        for item in sorted(items, key=lambda row: row["id"]):
+            row = _recipe_row(item)
+            kinds = f" [{row['input']}]" if row["input"] else ""
+            params = f"  ({', '.join(sorted(item.get('params') or {}))})" if item.get("params") else ""
+            print(f"{item['id']:<24} {item['title']}{kinds}{params}")
+        for item in broken:
+            print(f"warning: skipped {item['file']}: {item['error']}", file=sys.stderr)
     else:
         for item in items:
             print(f"{item['id']:<24} {item['title']}")
@@ -791,8 +963,11 @@ def _validation_failures(asset) -> list[dict]:
 
 
 def cmd_run(args) -> int:
+    from . import jobs as job_lib
     from . import recipes as recipe_lib
+    from . import runner as runner_lib
     from .runner import ProviderMissing, ValidationFailed, execute
+    from .store import Job
 
     project = _project()
     recipe = recipe_lib.get(args.recipe, project)
@@ -812,25 +987,84 @@ def cmd_run(args) -> int:
                 print(f"  provider {name}: {state}{' (optional)' if name in optional else ''}")
         return 0
 
+    # A detached worker runs this same command with --job <id> against the
+    # QUEUED record its starter wrote, and its --json answer lands in the job
+    # folder's result.json.
+    existing = Job.load(project, args.job) if getattr(args, "job", None) else None
+
+    def record_exit(code: int) -> None:
+        # The job record carries the process's own exit code (0.21.0), so
+        # `status --wait` can hand it back without re-deriving it.
+        if existing is not None:
+            existing.data["exit_code"] = code
+            try:
+                existing.save()
+            except Exception:  # noqa: BLE001 - the record is already written; never mask the result
+                pass
+
+    if args.detach and existing is None:
+        # Fail here, with this command's exit codes, before anything is queued:
+        # a bad input or a missing provider must not become a zombie job.
+        try:
+            runner_lib._check_inputs(recipe, inputs)
+            runner_lib._check_params(recipe, params)
+            runner_lib._check_providers(recipe, params, project)
+        except ProviderMissing as exc:
+            return _fail(str(exc), EXIT_PROVIDER, hint="assetforge doctor --json")
+        except recipe_lib.RecipeError as exc:
+            return _fail(str(exc), EXIT_USAGE, hint=f"assetforge recipes show {recipe['id']} --json")
+        argv = ["run", recipe["id"], "--json"]
+        for name, path in inputs.items():
+            argv += ["--input", f"{name}={path}"]
+        argv += [item for pair in (["--set", value] for value in args.set) for item in pair]
+        if args.asset:
+            argv += ["--asset", args.asset]
+        sources = {name: {"original": str(Path(path).resolve())} for name, path in inputs.items()}
+        job, pid = job_lib.spawn(project, recipe["id"], params, argv, sources=sources)
+        view = job_lib.summarize(project, job)
+        if args.json:
+            print(json.dumps({"schema": 1, "job": view,
+                              "next": [f"assetforge status {job.id} --wait 30 --json"]}, indent=2))
+        else:
+            print(f"job {job.id} QUEUED (worker pid {pid})")
+            print(f"poll: assetforge status {job.id} --wait 30")
+        return 0
+
     def job_of(exc):
         job = getattr(exc, "job", None)
         return job.data if job is not None else None
 
     try:
-        job, asset, _ = execute(project, recipe, inputs, params, args.asset, dry_run=False)
+        job, asset, _ = execute(project, recipe, inputs, params, args.asset, dry_run=False, job=existing)
     except ProviderMissing as exc:
+        record_exit(EXIT_PROVIDER)
         return _fail(str(exc), EXIT_PROVIDER, hint="assetforge doctor --json", job=job_of(exc))
     except recipe_lib.RecipeError as exc:
         # A missing or wrong input is a usage error (exit 2), as documented.
+        record_exit(EXIT_USAGE)
         return _fail(str(exc), EXIT_USAGE, hint=f"assetforge recipes show {recipe['id']} --json", job=job_of(exc))
     except ValidationFailed as exc:
+        record_exit(EXIT_VALIDATION)
         return _fail(str(exc), EXIT_VALIDATION, job=job_of(exc))
     except Exception as exc:
         # RunFailed, StoreError, a tool's own error, OSError: the run broke.
+        record_exit(EXIT_RUN)
         return _fail(str(exc) or type(exc).__name__, EXIT_RUN, hint="assetforge status --last --json", job=job_of(exc))
     failures = _validation_failures(asset)
+    if job.data["status"] != "SUCCEEDED":
+        code = EXIT_RUN
+    elif failures:
+        # The job finished, but part of what it made failed a check (an audio
+        # batch with a lost item): the asset is not clean, so exit 5.
+        code = EXIT_VALIDATION
+    else:
+        code = EXIT_OK
+    if existing is not None:
+        existing.data["exit_code"] = code
+        existing.save()
     if args.json:
-        print(json.dumps({"job": job.data, "asset": asset.manifest}, indent=2))
+        print(json.dumps({"job": job.data, "asset": asset.manifest,
+                          "summary": job_lib.summarize(project, job, asset)}, indent=2))
     else:
         print(f"job {job.id} {job.data['status']}")
         print(f"asset {asset.id}")
@@ -838,29 +1072,106 @@ def cmd_run(args) -> int:
             print(f"  {step['status']:<4} {step['name']:<20} {step.get('detail', '')}")
         if failures:
             print(f"validation: {len(failures)} FAIL check(s) in the asset; see `assetforge validate {asset.id}`", file=sys.stderr)
-    if job.data["status"] != "SUCCEEDED":
-        return EXIT_RUN
-    # The job finished, but part of what it made failed a check (an audio
-    # batch with a lost item): the asset is not clean, so exit 5.
-    return EXIT_VALIDATION if failures else EXIT_OK
+    return code
 
 
 def cmd_status(args) -> int:
+    from . import jobs as job_lib
+    from .store import Job, StoreError
+
+    project = _project()
+    try:
+        if getattr(args, "wait", 0):
+            # --last with --wait polls the newest job; without an id it is the
+            # only sensible target, and it is also how a detached starter's
+            # caller follows work it did not start itself.
+            if args.last or not args.job_id:
+                latest = Job.latest(project)
+                if latest is None:
+                    return _fail("no jobs yet", EXIT_NOT_FOUND)
+                job = job_lib.wait(project, latest.id, args.wait)
+            else:
+                job = job_lib.wait(project, args.job_id, args.wait)
+        else:
+            loaded = Job.latest(project) if args.last or not args.job_id else Job.load(project, args.job_id)
+            job = job_lib.reconcile(project, loaded) if loaded is not None else None
+    except StoreError as exc:
+        return _fail(str(exc), EXIT_NOT_FOUND)
+    if job is None:
+        return _fail("no jobs yet", EXIT_NOT_FOUND)
+    if args.summary or getattr(args, "tail", 0):
+        view = job_lib.summarize(project, job, tail_lines=args.tail)
+        print(json.dumps(view, indent=2) if args.json or args.summary else _status_text(job, view))
+    elif args.json:
+        data = dict(job.data)
+        data["done"] = job.data.get("status") in job_lib.TERMINAL
+        data["alive"] = job_lib.alive(job)
+        print(json.dumps(data, indent=2))
+    else:
+        print(_status_text(job, job_lib.summarize(project, job)))
+    if getattr(args, "wait", 0) and job.data.get("status") in job_lib.TERMINAL:
+        return job_lib.exit_code(job)
+    return 0
+
+
+def _status_text(job, view: dict) -> str:
+    lines = [f"{job.id}  {job.data['recipe']}  {job.data['status']}"]
+    if job.data.get("current"):
+        lines.append(f"  running: {job.data['current']}")
+    for step in job.data["steps"]:
+        lines.append(f"  {step['status']:<4} {step['name']:<20} {step.get('detail', '')}")
+    if job.data.get("error"):
+        lines.append(f"error: {job.data['error']}")
+    return "\n".join(lines)
+
+
+def cmd_jobs(args) -> int:
+    from . import jobs as job_lib
     from .store import Job
 
     project = _project()
-    job = Job.latest(project) if args.last or not args.job_id else Job.load(project, args.job_id)
-    if job is None:
-        return _fail("no jobs yet", EXIT_NOT_FOUND)
+    rows = []
+    for job in Job.all(project)[: args.limit]:
+        job = job_lib.reconcile(project, job)
+        if args.active and job.data.get("status") not in job_lib.ACTIVE:
+            continue
+        rows.append(job_lib.summarize(project, job))
     if args.json:
-        print(json.dumps(job.data, indent=2))
+        print(json.dumps({"schema": 1, "jobs": rows,
+                          "active": sum(1 for row in rows if not row["done"])}, indent=2))
     else:
-        print(f"{job.id}  {job.data['recipe']}  {job.data['status']}")
-        for step in job.data["steps"]:
-            print(f"  {step['status']:<4} {step['name']:<20} {step.get('detail', '')}")
-        if job.data.get("error"):
-            print(f"error: {job.data['error']}")
+        for row in rows:
+            current = f"  ({row['current']})" if row.get("current") else ""
+            print(f"{row['id']}  {row['recipe']:<22} {row['status']:<10}{current}")
+        if not rows:
+            print("no jobs yet" if not args.active else "no active jobs")
     return 0
+
+
+def cmd_cancel(args) -> int:
+    from . import jobs as job_lib
+    from .store import Job, StoreError
+
+    project = _project()
+    try:
+        job = Job.load(project, args.job_id)
+    except StoreError as exc:
+        return _fail(str(exc), EXIT_NOT_FOUND)
+    cancelled, message = job_lib.cancel(project, job)
+    job = job_lib.reconcile(project, Job.load(project, job.id))
+    if job.data.get("status") == "CANCELLED" and not isinstance(job.data.get("exit_code"), int):
+        job.data["exit_code"] = job_lib.exit_code(job)
+        job.save()
+    if args.json:
+        if cancelled or job.data.get("status") in job_lib.TERMINAL:
+            print(json.dumps({"schema": 1, "cancelled": cancelled, "message": message,
+                              "job": job_lib.summarize(project, job)}, indent=2))
+            return 0
+        return _fail(message, EXIT_RUN, hint=f"assetforge status {job.id} --json")
+    if cancelled or job.data.get("status") in job_lib.TERMINAL:
+        print(message)
+        return 0
+    return _fail(message, EXIT_RUN, hint=f"assetforge status {job.id} --json")
 
 
 def cmd_inspect(args) -> int:
@@ -1028,8 +1339,19 @@ def build_parser():
     verify = command("verify", "run every self-check (tables, recipes, dry runs, an end-to-end smoke) and list failures", cmd_verify)
     verify.add_argument("--quick", action="store_true", help="skip provider probes and external tools (about 3 s)")
 
-    command("capabilities", "list implemented and planned capabilities, and every command", cmd_capabilities)
-    command("providers", "detect external providers", cmd_providers)
+    caps = command("capabilities", "list implemented and planned capabilities, and every command", cmd_capabilities)
+    caps.add_argument("--refresh", action="store_true", help="re-detect providers instead of using the 2-minute discovery cache")
+    prov = command("providers", "detect external providers", cmd_providers)
+    prov.add_argument("--refresh", action="store_true", help="re-detect instead of using the 2-minute discovery cache")
+    plan = command("plan", "route a plain-language request to the recipes and commands that fit (always JSON)", cmd_plan)
+    plan.add_argument("request", nargs="+", help='what you want, e.g. "game-ready mesh from a photo"')
+
+    brief = command("brief", "the small cold-start document: state, providers, every recipe in one line, next command", cmd_brief)
+    brief.add_argument("--refresh", action="store_true", help="re-detect providers instead of using the 2-minute discovery cache")
+
+    mcp = command("mcp", "run AssetForge's own stdio MCP server (no --json; --print-config prints host snippets)",
+                  cmd_mcp, json_flag=False)
+    mcp.add_argument("--print-config", action="store_true", help="print MCP host registration snippets and exit")
 
     bskills = command("blender-skills", "list or route blender-skills workflows", cmd_blender_skills)
     bskills.add_argument("--route", help="a route name; `blender-skills --json` lists them")
@@ -1165,6 +1487,8 @@ def build_parser():
     rec = command("recipes", "list recipes (`recipes`, `recipes list`) or show one (`recipes ID`, `recipes show ID`)", cmd_recipes)
     rec.add_argument("recipe", nargs="?", help="list, show, or a recipe id")
     rec.add_argument("name", nargs="?", help="the recipe id after `show`")
+    rec.add_argument("--search", default="", help="keep only recipes whose id, title, description, steps or params contain every word")
+    rec.add_argument("--compact", action="store_true", help="one line per recipe (id, title, input kind, params) instead of the full JSON")
 
     run = command("run", "run a recipe", cmd_run)
     run.add_argument("recipe")
@@ -1172,10 +1496,24 @@ def build_parser():
     run.add_argument("--set", action="append", default=[], help="parameter override key=value")
     run.add_argument("--asset", help="asset name override")
     run.add_argument("--dry-run", action="store_true")
+    run.add_argument("--detach", action="store_true",
+                     help="start the job in its own process and return its id at once (poll with `assetforge status ID --wait`)")
+    run.add_argument("--job", metavar="ID", help="run against an existing job record (the detached worker's form; `run --detach` writes it)")
 
     status = command("status", "show a job", cmd_status)
     status.add_argument("job_id", nargs="?")
     status.add_argument("--last", action="store_true")
+    status.add_argument("--wait", type=float, default=0.0, metavar="SECONDS",
+                        help="poll until the job finishes or SECONDS pass; exits with the job's exit code once finished")
+    status.add_argument("--summary", action="store_true", help="print the compact job view (always JSON) instead of the full record")
+    status.add_argument("--tail", type=int, default=0, metavar="N", help="add the last N lines of the job's run log (implies --summary)")
+
+    jobs = command("jobs", "list recent jobs", cmd_jobs)
+    jobs.add_argument("--active", action="store_true", help="only jobs that have not finished")
+    jobs.add_argument("--limit", type=int, default=20)
+
+    cancel = command("cancel", "stop a running job and the tools it started", cmd_cancel)
+    cancel.add_argument("job_id")
 
     inspect = command("inspect", "show an asset manifest", cmd_inspect)
     inspect.add_argument("asset")

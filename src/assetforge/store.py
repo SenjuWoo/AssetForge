@@ -311,7 +311,8 @@ class Job:
         self.folder = project.jobs_dir / job_id
 
     @classmethod
-    def create(cls, project: Project, recipe: str, params: dict, asset_id: str | None = None, sources: dict | None = None) -> "Job":
+    def create(cls, project: Project, recipe: str, params: dict, asset_id: str | None = None, sources: dict | None = None,
+               status: str = "RUNNING") -> "Job":
         stamp = now_iso().replace("-", "").replace(":", "").replace("+00:00", "Z")[:15]
         job_id = f"{stamp}-{uuid.uuid4().hex[:6]}"
         folder = project.jobs_dir / job_id
@@ -320,7 +321,7 @@ class Job:
             "schema": 1,
             "id": job_id,
             "recipe": recipe,
-            "status": "RUNNING",
+            "status": status,
             "started": now_iso(),
             "finished": None,
             "params": params,
@@ -328,6 +329,16 @@ class Job:
             "sources": sources or {},
             "steps": [],
             "error": None,
+            # The process running the recipe (0.21.0): pid and host say whether
+            # `status` may judge it alive, `current` is the step in flight and
+            # `exit_code` is what the CLI process returned. Old job files keep
+            # working: every reader treats a missing key as "unknown".
+            "pid": None,
+            "host": None,
+            "detached": False,
+            "command": None,
+            "current": None,
+            "exit_code": None,
             # Orders jobs started within the same second; the id has 1 s resolution.
             "created_ns": _creation_ns(),
         }
@@ -357,12 +368,35 @@ class Job:
         folder, data = max(records, key=lambda pair: (int(pair[1].get("created_ns") or 0), pair[0].name))
         return cls(project, folder.name, data)
 
+    @classmethod
+    def all(cls, project: Project) -> list["Job"]:
+        """Every job record, newest first (the id's timestamp orders them)."""
+        if not project.jobs_dir.exists():
+            return []
+        folders = sorted((item for item in project.jobs_dir.iterdir() if (item / "job.json").exists()),
+                         key=lambda item: item.name, reverse=True)
+        return [cls(project, folder.name, read_json(folder / "job.json")) for folder in folders]
+
     def save(self) -> None:
         write_json(self.folder / "job.json", self.data)
 
     def log(self, line: str) -> None:
         with open(self.folder / "run.log", "a", encoding="utf-8") as fh:
             fh.write(f"{now_iso()} {line}\n")
+
+    def begin(self, name: str) -> None:
+        """Mark a step as the one running, before it starts. A reader polling
+        the job file sees where a long step (a render, a generation) is stuck
+        instead of only the steps already finished."""
+        self.data["current"] = name
+        self.log(f"[START] {name}")
+        self.save()
+
+    def finish_step(self, name: str, status: str, detail: str = "", **extra) -> None:
+        """Record a finished step and clear `current` when it was this step's."""
+        if self.data.get("current") == name:
+            self.data["current"] = None
+        self.step(name, status, detail, **extra)
 
     def step(self, name: str, status: str, detail: str = "", **extra) -> None:
         record = {"name": name, "status": status, "detail": detail, **extra}
@@ -374,6 +408,7 @@ class Job:
         self.data["status"] = status
         self.data["finished"] = now_iso()
         self.data["error"] = error
+        self.data["current"] = None
         self.save()
 
 

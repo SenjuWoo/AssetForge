@@ -138,18 +138,22 @@ Guides: [game-ready meshes](docs/GAME-READY.md) · [textures and sprites](docs/T
 
 ```text
 assetforge --version
+assetforge brief [--refresh] [--json]          cold start: state, providers, every recipe in one line, next command
 assetforge doctor [--json]
 assetforge verify [--quick] [--json]
-assetforge capabilities [--json]
-assetforge providers [--json]
+assetforge capabilities [--refresh] [--json]
+assetforge providers [--refresh] [--json]
+assetforge plan REQUEST...                      route a plain-language goal to recipes and commands (always JSON)
 assetforge blender-skills [--route NAME] [--json]
 assetforge probe PATH [--json]
 assetforge audio info|trim|loop|muffle|fade SRC [OUT] [options] [--json]
 assetforge video info|edit|loop|retime|timecode|timecode-read|frames SRC [OUT] [options] [--json]
 assetforge init [path] [--name NAME] [--json]
-assetforge recipes [list | RECIPE | show RECIPE] [--json]
-assetforge run RECIPE [--input PATH | NAME=PATH] [--set KEY=VALUE] [--asset NAME] [--dry-run] [--json]
-assetforge status [JOB_ID | --last] [--json]
+assetforge recipes [list | RECIPE | show RECIPE] [--search WORDS] [--compact] [--json]
+assetforge run RECIPE [--input PATH | NAME=PATH] [--set KEY=VALUE] [--asset NAME] [--dry-run] [--detach] [--json]
+assetforge status [JOB_ID | --last] [--wait SECONDS] [--summary] [--tail N] [--json]
+assetforge jobs [--active] [--limit N] [--json]
+assetforge cancel JOB_ID [--json]
 assetforge inspect ASSET [--json]
 assetforge validate ASSET|FILE.glb [--expect-genus N] [--json]
 assetforge measure-profile PHOTO --scale M_PER_PX [--rows A:B] [--mode red|dark|light|alpha] [--out FILE] [--json]
@@ -157,8 +161,11 @@ assetforge fidelity FILE.glb --profile FILE [--overlay PNG] [--json]
 assetforge export ASSET --target roblox|godot|generic|minecraft [--namespace NS] [--dry-run] [--json]
 assetforge audio-setup [speech|sfx|kokoro ...] [--list] [--link] [--device auto|cuda|cpu] [--json]
 assetforge engine-check FILE.glb [--engine godot] [--timeout S] [--json]
+assetforge mcp [--print-config]                 AssetForge's MCP server on stdio (print-config: host snippets)
 assetforge gimp-mcp [--root GIMP_MCP_CHECKOUT]        # MCP server on stdio, headless GIMP behind it
 ```
+
+Long runs detach: `run --detach` returns the job id at once, `status <id> --wait N` polls it (exiting with the job's own code), `cancel` stops it and its tools. The agent surface (brief, detached jobs, the MCP tools) is documented in [docs/AGENT-SURFACE.md](docs/AGENT-SURFACE.md); the runbook is [AGENTS.md](AGENTS.md).
 
 On Windows without an activated environment and without `-AddToPath`, call `assetforge.cmd` from the AssetForge folder. `--set` values are typed by the recipe: a boolean takes `true/false`, `yes/no`, `on/off` or `1/0`, and anything else (such as `ture`) is a usage error, not `false`.
 
@@ -194,7 +201,7 @@ AssetForge stands alone. It can also be registered as a companion of the Ultimat
 
 ## Documentation
 
-- [Capabilities, providers and workflows](docs/CAPABILITIES.md) · [Architecture](docs/ARCHITECTURE.md) · [Providers](docs/PROVIDERS.md) · [Recipes](docs/RECIPES.md)
+- [Capabilities, providers and workflows](docs/CAPABILITIES.md) · [Architecture](docs/ARCHITECTURE.md) · [Providers](docs/PROVIDERS.md) · [Recipes](docs/RECIPES.md) · [Agent surface: brief, detached jobs, MCP](docs/AGENT-SURFACE.md)
 - [Game-ready meshes](docs/GAME-READY.md) · [Textures and sprites](docs/TEXTURES-SPRITES.md) · [Audio](docs/AUDIO.md)
 - [Upstream evaluations](docs/UPSTREAM-EVALUATIONS.md) · [Bundle integration](docs/UABS-INTEGRATION.md) · [Third-party notices](docs/THIRD-PARTY-NOTICES.md)
 - [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Decisions](https://github.com/SenjuWoo/AssetForge/blob/main/DECISIONS.md) · [State](https://github.com/SenjuWoo/AssetForge/blob/main/STATE.md) · [Validation evidence](https://github.com/SenjuWoo/AssetForge/blob/main/VALIDATION.md) · [Release process](https://github.com/SenjuWoo/AssetForge/blob/main/RELEASE.md)

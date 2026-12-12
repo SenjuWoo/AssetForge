@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.0 — 2026-12-12
+
+The agent surface, rebuilt around how an AI session actually drives the tool: one small cold-start document instead of six discovery dumps, jobs that run in the background and can be waited on or cancelled instead of blocking a tool call for minutes, and AssetForge's own MCP server over the same CLI. The runner's step handlers moved into per-domain modules (behaviour unchanged).
+
+### Added
+
+- `assetforge brief --json`: state, ready/missing providers, every recipe in one line (ready or what it needs), every command, targets, exit codes, workflow and the next command — about 13 KB where the old cold start (doctor + capabilities + providers + recipes + probe) was about 183 KB.
+- Detached jobs: `run --detach` preflights, writes a `QUEUED` record and returns the job id at once; the worker runs the recipe in its own process and keeps the job's `current` step, pid, host and final `exit_code` in the record. `status <id> --wait N` polls and exits with the job's code once finished (0 while running), `--summary` prints the compact job view (current step, step outcomes, validation counts, outputs, next commands), `--tail N` adds run-log lines; `jobs --active` lists running work; `cancel <id>` stops the worker and its whole tool tree. A record whose worker died unfinished is closed `FAILED` by `status`, with the reason named. The worker's own `--json` answer is kept at `.assetforge/jobs/<id>/result.json`. Foreground `run --json` keeps its shape and gains the same `summary`.
+- `assetforge mcp`: AssetForge's own stdio MCP server (standard library only), also launched by the repo-root `forge_mcp.py`. Tools: `brief`, `plan`, `probe`, `recipe`, `run_recipe` (detached, bounded wait), `job`, `cancel`, `validate`, `export`, `doctor`, `capabilities`, and `run` as the generic escape hatch — all with an optional `project`. Both protocol eras are served: modern stateless clients (2026-07-28 `server/discover`) and legacy `initialize` clients. Requests run concurrently, so a long recipe does not block `ping`. `assetforge mcp --print-config` prints registration snippets for generic JSON, Codex, Claude Code and Hermes.
+- `assetforge plan "<request>"`: routes a plain-language goal to the recipes and commands that fit (keyword ranking generated from the parser and the recipe table).
+- `recipes --search WORDS` (every word must match) and `recipes --compact` (one line per recipe).
+- Job records carry `pid`, `host`, `detached`, `command`, `current` and `exit_code` (schema updated; old records still read).
+
+### Changed
+
+- Discovery commands (`brief`, `capabilities`, `providers`) reuse provider detection for two minutes, keyed on the environment detection reads; `--refresh` re-detects. `doctor` and recipe runs always detect fresh.
+- `runner.py` shrank from 3,245 lines to the dispatch tables, pre-run checks and `execute()`; every step handler now lives in `src/assetforge/steps/` (image, glb, blender, blender-skills, comfy, web, audio, motion, base), re-exported from `runner` so `runner.<name>` and patch targets like `assetforge.runner.comfybackend.swarm` resolve as before.
+
 ## 0.20.0 — 2026-12-11
 
 Organic hero assets end to end: procedural looks baked into maps, shape keys and animation kept through every export, measured outlines and region masks in sculpts, and checks for morphs, flat animations and unintended tunnels. Blender runs no longer touch your extensions, and `assetforge` can go on the PATH.

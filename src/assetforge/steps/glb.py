@@ -97,7 +97,7 @@ def _glb_optimize(ctx: Context) -> dict:
         "--weld",
         "true",
     ]
-    from .util import run
+    from ..util import run
 
     result = run(command, timeout=float(ctx.params.get("timeout") or 300), cwd=ctx.project.root)
     ctx.job.log("gltf-transform: " + " ".join(command))
