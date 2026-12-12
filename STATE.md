@@ -2,17 +2,16 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.21.0 (committed locally, push pending — see below)
-- **Last known-good:** tag `v0.20.0` (`54e9e4c`); rollback `v0.19.1`
-- **Active task:** ship 0.21.0
-- **NEXT ACTION:** `git push origin main` (blocked once because the session was unattended); wait for CI green on that SHA and re-check alerts; tag `v0.21.0` and push; verify the published zip (bytes, attestation, extracted install) per `RELEASE.md`; then move the record below and prune `release/` to current + previous
+- **Version:** 0.21.2
+- **Last known-good:** tag `v0.21.2` (`acd9481`); rollback `v0.20.0`
+- **Active task:** none
+- **NEXT ACTION:** build and score one organic hero with `organic-hero` (QUALITY.md "Next"), or pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, M6 retarget onto Rigify/VRM)
 
-## Pending push (0.21.0, local evidence 2026-12-12)
+## Known good (0.21.2, 2026-12-12)
 
-- Commits over `7c7177c`: `3815dab` runner split into `steps/`; `5e5870f` agent surface (brief, detached jobs, MCP, plan, recipes --search/--compact) + version 0.21.0; `9e3d0ec` QUALITY.md assesses 0.21.0 (`quality_record.py check` current).
-- Verified on this tree: full suite 712 OK / 5 skipped (304 s); `assetforge verify --json` full, 20 checks, failures [] (429 s); `scripts/build_release.py HEAD` built `AssetForge-0.21.0.zip` twice identical, 171 files, sha256 `f9466407558b7c8903b72b799b1bcc62c377042f0e5533c4de6d55b4446c5fa3`. Remote at last check: 0 open issues/PRs, alerts 0/0/0.
-- Mid-session a bundle-wide rollout landed (`agent.py`, `plan`, `forge_mcp.py` template, `tests/test_agent_contract.py`); kept and built on. `forge_mcp.py` is now a launcher for `src/assetforge/mcp.py` (the template owner session should fold the modern-era + threaded dispatch back if it re-rolls the file). The shared contract test's tool list was extended to AssetForge's 12 tools.
-- Live checks behind the numbers: detached image-prep QUEUED -> SUCCEEDED (exit_code 0, `result.json` kept); detach preflight refuses a missing input with exit 2 and queues nothing; cancel kills the worker tree and lands CANCELLED; a dead worker's record reconciles to FAILED; MCP raw stdio drive (legacy initialize, modern server/discover, -32022 on a bad version, run_recipe end to end). NOT_TESTED: a real SDK client, POSIX spawn/cancel, cancel during a real Blender step.
+- Release: full suite 712 OK / 5 skipped on the 0.21.0 tree (304 s); `verify --json` full, 20 checks, failures [] (429 s); CI 12/12 green on `acd9481` (Windows 3.11-3.15, Ubuntu 3.11-3.15, wheel/archive, installer) after one Ubuntu hang was found and fixed (below); alerts 0/0/0; release run 48928700102 green; `AssetForge-0.21.2.zip` sha256 `420f8350…8aeee` (3,568,165 B) byte-identical to the local rebuild from `v0.21.2`, `sha256sum -c` 3/3, attestation verify exit 0; published zip `Install.ps1 -WithImages` exit 0, `--version` 0.21.2, doctor exit 0 (DEGRADED outside a project), `verify --quick` failures [], `brief` 45 recipes.
+- The Ubuntu hang: `cancel`'s POSIX `killpg` signalled the worker's whole process group; the cancel test's child shared the suite's group, so cancel killed the suite itself and all five Ubuntu jobs sat in "Test suite" until cancelled. Fixed in `ca35efd` (group signal only when the worker leads it; test child gets its own session), proven by a temporary verbose diag workflow on Ubuntu, then the full matrix green. The diag workflow and branch are removed.
+- Tag note: `v0.21.1` points at `ed84b1f`, an intermediate commit whose CI was superseded by the fix commits before it could pass; its release run failed at the CI gate (nothing published). Repository rules reject moving or deleting the tag, so the release shipped as 0.21.2. `ed84b1f` also missed the `WORKSPACE_OWNERSHIP.md` version mirror; fixed in `350f786`.
 
 ## Known good (0.20.0, 2026-12-11)
 
@@ -88,4 +87,4 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 
 ## Handoff
 
-0.20.0 released 2026-12-11 (0.19.1 before it). One unexplained test flake (0.18.0, not seen since): `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
+0.21.2 released 2026-12-12 (0.21.0/0.21.1 never shipped as tags-to-release; 0.20.0 before them). The agent surface (brief, detached jobs, MCP) was built in one session; a bundle-wide rollout landed mid-session (`agent.py`, `plan`, the `forge_mcp.py` template, `tests/test_agent_contract.py`) and was kept and built on — `forge_mcp.py` is now a launcher for `src/assetforge/mcp.py`, and the shared contract test asserts the four core tools rather than an exact list. If the template owner session re-rolls `forge_mcp.py`, fold `mcp.py`'s modern-era + threaded dispatch back instead of overwriting. One unexplained test flake (0.18.0, not seen since): `test_lattice.BlenderLatticeTests.test_bone_anchor_uses_the_skeleton` exited 6 once under load (message not captured); it passed in every later run (alone, the class, and three full gates). If it recurs, read the job's step message.
