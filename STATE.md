@@ -2,10 +2,17 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.20.0
+- **Version:** 0.21.0 (committed locally, push pending — see below)
 - **Last known-good:** tag `v0.20.0` (`54e9e4c`); rollback `v0.19.1`
-- **Active task:** none
-- **NEXT ACTION:** build and score one organic hero with `organic-hero` (QUALITY.md "Next"), or pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, M6 retarget onto Rigify/VRM)
+- **Active task:** ship 0.21.0
+- **NEXT ACTION:** `git push origin main` (blocked once because the session was unattended); wait for CI green on that SHA and re-check alerts; tag `v0.21.0` and push; verify the published zip (bytes, attestation, extracted install) per `RELEASE.md`; then move the record below and prune `release/` to current + previous
+
+## Pending push (0.21.0, local evidence 2026-12-12)
+
+- Commits over `7c7177c`: `3815dab` runner split into `steps/`; `5e5870f` agent surface (brief, detached jobs, MCP, plan, recipes --search/--compact) + version 0.21.0; `9e3d0ec` QUALITY.md assesses 0.21.0 (`quality_record.py check` current).
+- Verified on this tree: full suite 712 OK / 5 skipped (304 s); `assetforge verify --json` full, 20 checks, failures [] (429 s); `scripts/build_release.py HEAD` built `AssetForge-0.21.0.zip` twice identical, 171 files, sha256 `f9466407558b7c8903b72b799b1bcc62c377042f0e5533c4de6d55b4446c5fa3`. Remote at last check: 0 open issues/PRs, alerts 0/0/0.
+- Mid-session a bundle-wide rollout landed (`agent.py`, `plan`, `forge_mcp.py` template, `tests/test_agent_contract.py`); kept and built on. `forge_mcp.py` is now a launcher for `src/assetforge/mcp.py` (the template owner session should fold the modern-era + threaded dispatch back if it re-rolls the file). The shared contract test's tool list was extended to AssetForge's 12 tools.
+- Live checks behind the numbers: detached image-prep QUEUED -> SUCCEEDED (exit_code 0, `result.json` kept); detach preflight refuses a missing input with exit 2 and queues nothing; cancel kills the worker tree and lands CANCELLED; a dead worker's record reconciles to FAILED; MCP raw stdio drive (legacy initialize, modern server/discover, -32022 on a bad version, run_recipe end to end). NOT_TESTED: a real SDK client, POSIX spawn/cancel, cancel during a real Blender step.
 
 ## Known good (0.20.0, 2026-12-11)
 
@@ -20,7 +27,8 @@ Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work
 
 ## Map
 
-- CLI entry `src/assetforge/cli.py`; recipes `src/assetforge/data/recipes/*.json` (44); step handlers `runner.py` (`HANDLERS`, `STEP_PROVIDERS`), step names `recipes.STEP_NAMES` and the enum in `schemas/recipe.schema.json` (all four must agree).
+- CLI entry `src/assetforge/cli.py`; recipes `src/assetforge/data/recipes/*.json` (44); step handlers `src/assetforge/steps/` by domain, dispatched by `runner.py` (`HANDLERS`, `STEP_PROVIDERS`, checks, `execute()`), step names `recipes.STEP_NAMES` and the enum in `schemas/recipe.schema.json` (all four must agree).
+- Agent surface (0.21.0): `brief` in `cli.py`; detached jobs `jobs.py` (spawn/wait/cancel/reconcile over `store.Job` records: pid/host/current/exit_code); MCP server `src/assetforge/mcp.py` with `forge_mcp.py` as launcher; routing `agent.py` (`plan`, `brief` command table).
 - External tools: `adapters.py` (argument lists only), detection `providers.py` (one detector per provider), processes `proc.py`/`util.py` (job objects, kill-tree, `child_env`/`isolate_python`).
 - Blender scripts `src/assetforge/data/blender/*.py`: read `ASSETFORGE_SRC`, last stdout line `PREFIX {json}`. Retarget `retarget.py`, lattice `lattice.py`, jiggle `jiggle.py`, game-ready `gameready.py`; sculpt `sdf_field.py` (pure numpy field) + `sdf_sculpt.py`, mesh/print checks `meshkit.py` + `print_qa.py`, clay `claykit.py` + `clay_sheet.py`, `flatten.py`. Shared runner: `adapters.blender_script`.
 - 2D: `images.py`, `texture.py`, `lattice.py` (shared preset table + 2D cage), `gimp.py`; audio `audio.py`/`audioedit.py`/`audio_worker.py`; video `video.py`; motion `motion.py` (Kimodo).
