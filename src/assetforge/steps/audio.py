@@ -1,0 +1,539 @@
+"""Audio steps: voice lines, sound effects, existing audio, finishing and measurement, and music through comfy-forge.
+
+Moved out of runner.py unchanged; runner.HANDLERS maps step names to these functions.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+
+from pathlib import Path
+
+from .. import adapters, audio, comfybackend, providers
+from .base import _provider, Context, ProviderMissing, RunFailed
+
+
+# --------------------------------------------------------------------- audio
+# CLAP cosine between the prompt and the sound. Calibrated 2026-11-13 on six
+# MOSS takes: their own prompts scored 0.29-0.49, four unrelated prompts at
+# most 0.26 and mostly under 0.18; see docs/AUDIO.md.
+CLAP_PASS = 0.30
+CLAP_WARN = 0.20
+
+
+def _audio_runtime(ctx: Context, engine: str) -> str:
+    runtime = audio.ENGINE_RUNTIME[engine]
+    _provider(ctx, f"audio-{runtime}")
+    return runtime
+
+
+def _audio_work(ctx: Context, name: str) -> Path:
+    work = ctx.asset.path("work", name).resolve()
+    try:
+        work.relative_to(ctx.project.root.resolve())
+    except ValueError as exc:
+        raise RunFailed("refusing to write audio work outside the project") from exc
+    return work
+
+
+# Seconds of worker time allowed per take when the timeout is left at its
+# default. MOSS made 117 takes in about 30 minutes (15 s each); model loading
+# and the checks come on top.
+SECONDS_PER_TAKE = 120
+
+
+def _worker_timeout(ctx: Context, takes_total: int) -> float:
+    """The worker runs the whole batch in one process. A timeout the caller
+    set is kept; the recipe default grows with the batch, so a long prompt
+    list is not killed at the hour mark after most of it was made."""
+    given = float(ctx.params.get("timeout") or 3600)
+    default = float((ctx.recipe.get("params", {}).get("timeout") or {}).get("default") or 3600)
+    return max(given, float(SECONDS_PER_TAKE * takes_total)) if given == default else given
+
+
+def _audio_lines(ctx: Context, input_name: str, text_param: str) -> list[dict]:
+    path = ctx.copied.get(input_name)
+    try:
+        return audio.load_lines(path, str(ctx.params.get(text_param) or ""), str(ctx.params.get("name") or ""))
+    except (audio.AudioError, ValueError) as exc:
+        raise RunFailed(str(exc)) from exc
+
+
+def _repeats(heard) -> bool:
+    """Whisper's tell for a take with no speech in it (a drone, a hum, a loop):
+    one short phrase heard over and over ('Thank you. Thank you. Thank you.')."""
+    words = re.findall(r"[a-z']+", str(heard or "").lower())
+    for size in (1, 2, 3):
+        for start in range(0, max(0, len(words) - size * 3) + 1):
+            phrase = words[start:start + size]
+            if phrase and all(words[start + size * k:start + size * (k + 1)] == phrase for k in range(1, 3)):
+                return True
+    return False
+
+
+def _asr_check(name: str, similarity, heard) -> dict:
+    if similarity is None:
+        return {"artifact": name, "id": "AUDIO-ASR", "status": "NOT_TESTED", "detail": "nonverbal line: no words to compare"}
+    status = "PASS" if similarity >= 0.85 else "WARNING" if similarity >= 0.6 else "FAIL"
+    detail = f"Whisper heard {heard!r} ({similarity:.0%} word match)"
+    if status != "PASS" and _repeats(heard):
+        detail += "; a phrase repeated like this usually means the take holds no speech (a drone or a loop)"
+    return {"artifact": name, "id": "AUDIO-ASR", "status": status, "detail": detail}
+
+
+def _clap_check(name: str, score: float, takes: int, what: str = "prompt match") -> dict:
+    status = "PASS" if score >= CLAP_PASS else "WARNING" if score >= CLAP_WARN else "FAIL"
+    return {"artifact": name, "id": "AUDIO-CLAP", "status": status,
+            "detail": f"CLAP {what} {score:.2f} (pass >= {CLAP_PASS}, best of {takes})"}
+
+
+def _take_rank(take: dict) -> tuple:
+    return (take.get("usable", True), take.get("score") if take.get("score") is not None else -1.0)
+
+
+def _alternates(item: dict, best: str, check=None) -> list[dict]:
+    """The other takes of one item, best first, for audio.finish to use when
+    the chosen take cannot be finished (silent after trimming, or FFmpeg
+    refuses it). Each carries its own score and evidence."""
+    out = []
+    for take in sorted((t for t in item.get("takes") or [] if t.get("path") and t["path"] != best), key=_take_rank, reverse=True):
+        entry = {"path": take["path"], "seed": take.get("seed"), "score": take.get("score")}
+        entry.update(check(take) if check else {})
+        out.append(entry)
+    return out
+
+
+def _record_takes(ctx: Context, result: dict, work: Path) -> None:
+    try:
+        for item in result.get("items", []):
+            for take in item.get("takes", []):
+                path = Path(take["path"])
+                if path.is_file():
+                    ctx.artifact(path, "audio-take", f"takes/{path.name}", save=False)
+        for audition in result.get("auditions") or []:
+            path = Path(audition["path"])
+            if path.is_file():
+                ctx.artifact(path, "audio-take", f"takes/{path.name}", save=False)
+        reference = result.get("reference_audio")
+        if reference and Path(reference).is_file() and Path(reference).resolve().is_relative_to(work):
+            ctx.artifact(Path(reference), "audio-reference", "reference voice", save=False)
+    finally:
+        ctx.asset.save()
+    ctx.report("audio-generation.json", {k: v for k, v in result.items() if k != "traceback"})
+
+
+def _audio_voice(ctx: Context) -> dict:
+    engine = str(ctx.params.get("engine") or "qwen3-tts")
+    if engine not in audio.SPEECH_ENGINES:
+        raise RunFailed(f"engine must be one of {', '.join(audio.SPEECH_ENGINES)}")
+    runtime = _audio_runtime(ctx, engine)
+    lines = _audio_lines(ctx, "lines", "text")
+    reference = ctx.copied.get("reference")
+    ref_text = str(ctx.params.get("ref_text") or "").strip()
+    if reference is not None and engine == "kokoro":
+        raise RunFailed("kokoro speaks with preset voices; use engine=qwen3-tts or dia to clone a reference")
+    if reference is not None and not ref_text:
+        raise RunFailed("set ref_text to the exact words spoken in the reference recording")
+    if engine == "qwen3-tts" and reference is None and not str(ctx.params.get("voice") or "").strip():
+        raise RunFailed('describe the voice with --set voice="..." (Qwen3-TTS designs it), or pass --input reference=<wav> with ref_text')
+    check = bool(ctx.params.get("check", True))
+    work = _audio_work(ctx, "voice")
+    takes = int(ctx.params.get("takes") or 0) or (1 if engine == "kokoro" else 3)
+    request = {
+        "job": "speech", "engine": engine, "out_dir": str(work), "items": lines,
+        "voice": str(ctx.params.get("voice") or ("af_heart" if engine == "kokoro" else "")),
+        "language": str(ctx.params.get("language") or "English"),
+        "reference_text": str(ctx.params.get("reference_text") or ""),
+        "ref_audio": str(reference) if reference is not None else "", "ref_text": ref_text,
+        "takes": takes, "seed": int(ctx.params.get("seed") or 0), "speed": str(ctx.params.get("speed") or "1.0"),
+        "asr": check and runtime == "speech",
+    }
+    try:
+        result = audio.run_worker(runtime, request, work, timeout=_worker_timeout(ctx, len(lines) * takes))
+        if check and runtime != "speech" and providers.get("audio-speech", ctx.project).get("available"):
+            # Kokoro has its own runtime; Whisper lives in the speech runtime.
+            heard = audio.run_worker("speech", {"job": "transcribe", "engine": "asr", "language": request["language"],
+                                                "items": [{"name": i["name"], "text": i["text"], "path": i["best"]} for i in result["items"]]},
+                                     work / "asr", timeout=1800)
+            by_name = {i["name"]: i for i in heard["items"]}
+            for item in result["items"]:
+                item.update({k: by_name[item["name"]][k] for k in ("asr_text", "asr_similarity")})
+            result["asr"] = True
+    except audio.AudioError as exc:
+        raise RunFailed(str(exc)) from exc
+    _record_takes(ctx, result, work)
+    _worker_warnings(ctx, result)
+    items = []
+    for item in result["items"]:
+        entry = {"name": item["name"], "source": Path(item["best"]), "text": item["text"], "kind": "speech",
+                 "seed": item["seed"], "score": item["score"]}
+        asr = result.get("asr")
+        if asr:
+            entry["asr"] = _asr_check(item["name"], item.get("asr_similarity"), item.get("asr_text"))
+        # Kokoro is transcribed afterwards from its best take only, so its other takes carry no ASR evidence.
+        entry["alternates"] = _alternates(item, item["best"], lambda t, n=item["name"], asr=asr: (
+            {"asr": _asr_check(n, t.get("asr_similarity"), t.get("asr_text"))} if asr and "asr_text" in t else {}))
+        items.append(entry)
+    ctx.outputs["audio_items"] = items
+    ctx.outputs["audio_kind"] = "speech"
+    if not result.get("asr"):
+        ctx.validation.append({"artifact": None, "id": "AUDIO-ASR", "status": "NOT_TESTED",
+                               "detail": "transcript check off or the speech runtime is missing"
+                                         + (f": {result.get('asr_error')}" if result.get("asr_error") else "")})
+    ref = result.get("reference") or {}
+    detail = f"{len(items)} line(s) with {engine}, {takes} take(s) each"
+    if ref.get("designed"):
+        detail += f"; voice designed from the description (reference seed {ref.get('seed')})"
+    return {"status": "PASS", "detail": detail}
+
+
+def _worker_warnings(ctx: Context, result: dict) -> None:
+    for note in result.get("warnings") or []:
+        ctx.validation.append({"artifact": None, "id": "AUDIO-VRAM", "status": "WARNING", "detail": str(note)})
+
+
+def _audio_sfx(ctx: Context) -> dict:
+    runtime = _audio_runtime(ctx, "moss-sfx")
+    lines = _audio_lines(ctx, "prompts", "prompt")
+    work = _audio_work(ctx, "sfx")
+    takes = int(ctx.params.get("takes") or 3)
+    request = {
+        "job": "sfx", "engine": "moss-sfx", "out_dir": str(work), "items": lines, "takes": takes,
+        "seed": int(ctx.params.get("seed") or 0), "seconds": str(ctx.params.get("seconds") or "3"),
+        "steps": int(ctx.params.get("steps") or 100), "cfg": str(ctx.params.get("cfg") or "4.0"),
+        "clap": bool(ctx.params.get("check", True)),
+    }
+    try:
+        result = audio.run_worker(runtime, request, work, timeout=_worker_timeout(ctx, len(lines) * takes))
+    except audio.AudioError as exc:
+        raise RunFailed(str(exc)) from exc
+    _record_takes(ctx, result, work)
+    _worker_warnings(ctx, result)
+    items = []
+    for item in result["items"]:
+        entry = {"name": item["name"], "source": Path(item["best"]), "text": item["text"], "kind": "sfx",
+                 "seed": item["seed"], "score": item["score"]}
+        if item.get("clap") is not None:
+            entry["clap"] = _clap_check(item["name"], item["clap"], takes)
+        entry["alternates"] = _alternates(item, item["best"], lambda t, n=item["name"]: (
+            {"clap": _clap_check(n, t["clap"], takes)} if t.get("clap") is not None else {}))
+        items.append(entry)
+    ctx.outputs["audio_items"] = items
+    ctx.outputs["audio_kind"] = "sfx"
+    if not result.get("clap"):
+        ctx.validation.append({"artifact": None, "id": "AUDIO-CLAP", "status": "NOT_TESTED",
+                               "detail": "prompt match off" + (f": {result.get('clap_error')}" if result.get("clap_error") else "")})
+    return {"status": "PASS", "detail": f"{len(items)} sound(s), {takes} take(s) each, {request['seconds']} s, {request['steps']} steps"}
+
+
+def _report_items(report: Path) -> list[dict]:
+    """Items from an AssetForge generation report (audio-generation.json or
+    music-generation.json), so a failed or changed finish runs again from the
+    takes already made instead of generating them again."""
+    try:
+        data = json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RunFailed(f"{report.name} is not readable JSON: {exc}") from exc
+    music = isinstance(data, dict) and bool(data.get("best")) and isinstance(data.get("takes"), list)
+    if music:
+        best_take = next((t for t in data["takes"] if isinstance(t, dict) and t.get("path") == data["best"]), {})
+        data = {"items": [{"name": "music", "text": data.get("tags", ""), "best": data["best"], "takes": data["takes"],
+                           "seed": best_take.get("seed"), "score": best_take.get("clap"), "clap": best_take.get("clap")}]}
+    raw = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(raw, list) or not raw or not all(isinstance(i, dict) and i.get("best") and i.get("name") for i in raw):
+        raise RunFailed(f"{report.name} is not an AssetForge generation report (audio-generation.json or music-generation.json)")
+    items = []
+    for item in raw:
+        best = str(item["best"])
+        name = audio._item_name(str(item["name"]))
+        takes = len(item.get("takes") or []) or 1
+        # Carry the evidence the generation recorded for each take.
+        def evidence(take: dict, name=name, takes=takes) -> dict:
+            if "asr_text" in take:
+                return {"asr": _asr_check(name, take.get("asr_similarity"), take.get("asr_text"))}
+            if take.get("clap") is not None:
+                return {"clap": _clap_check(name, float(take["clap"]), takes)}
+            return {}
+        kind = "music" if music else "speech" if "asr_text" in item else "sfx" if "clap" in item else "source"
+        entry = {"name": name, "source": Path(best), "text": item.get("text"), "kind": kind,
+                 "seed": item.get("seed"), "score": item.get("score"), "alternates": _alternates(item, best, evidence), **evidence(item)}
+        found = [t for t in entry["alternates"] if Path(t["path"]).is_file()]
+        if not Path(best).is_file():
+            if not found:
+                raise RunFailed(f"{entry['name']}: none of its takes exist any more ({Path(best).name} and {len(entry['alternates'])} other(s))")
+            entry.pop("asr", None)
+            entry.pop("clap", None)
+            entry.update({k: v for k, v in found[0].items() if k != "path"}, source=Path(found[0]["path"]))
+            found = found[1:]
+        entry["alternates"] = found
+        items.append(entry)
+    return items
+
+
+def _audio_source(ctx: Context) -> dict:
+    source = ctx.input("source")
+    if source.is_file() and source.suffix.lower() == ".json":
+        items = _report_items(source)
+        if len({i["name"] for i in items}) != len(items):
+            raise RunFailed("two items in the report share a name; the outputs would collide")
+        ctx.outputs["audio_items"] = items
+        ctx.outputs["audio_kind"] = "source"
+        return {"status": "PASS", "detail": f"{len(items)} item(s) from the takes listed in {source.name}"}
+    if source.is_dir():
+        files = sorted(p for p in source.iterdir() if p.is_file() and p.suffix.lower() in audio.AUDIO_SUFFIXES)
+        if not files:
+            raise RunFailed(f"no audio files ({', '.join(sorted(audio.AUDIO_SUFFIXES))}) directly in {source}")
+        if len(files) > 200:
+            raise RunFailed("at most 200 audio files per run")
+        copies = []
+        try:
+            for path in files:
+                record = ctx.asset.add_input(path, "audio", save=False)
+                copies.append(ctx.project.root / record["path"])
+        finally:
+            ctx.asset.save()
+    else:
+        if source.suffix.lower() not in audio.AUDIO_SUFFIXES:
+            raise RunFailed(f"{source.name} is not an audio file AssetForge finishes")
+        copies = [source]
+    names = [audio._item_name(p.stem) for p in copies]
+    if len(set(names)) != len(names):
+        raise RunFailed("two input files share a name; rename one so the outputs do not collide")
+    ctx.outputs["audio_items"] = [{"name": name, "source": p, "kind": "source"} for name, p in zip(names, copies)]
+    ctx.outputs["audio_kind"] = "source"
+    return {"status": "PASS", "detail": f"{len(copies)} audio file(s)"}
+
+
+def _audio_finish(ctx: Context) -> dict:
+    items = ctx.outputs.get("audio_items")
+    if not items:
+        raise RunFailed("audio.finish needs audio.voice, audio.sfx or audio.source first")
+    ffmpeg = _provider(ctx, "ffmpeg")["path"]
+    fmt = str(ctx.params.get("format") or "ogg")
+    loudness = str(ctx.params.get("loudness") or "peak").strip()
+    if loudness != "peak":
+        try:
+            float(loudness)
+        except ValueError as exc:
+            raise RunFailed("loudness must be a LUFS number such as -18, or peak") from exc
+    try:
+        true_peak = float(ctx.params.get("true_peak") or "-1")
+    except ValueError as exc:
+        raise RunFailed("true_peak must be a number of dBTP such as -1") from exc
+    sample_rate = int(ctx.params.get("sample_rate") or 44100)
+    channels = int(ctx.params.get("channels") or 1)
+    if sample_rate not in (22050, 24000, 32000, 44100, 48000) or channels not in (1, 2):
+        raise RunFailed("sample_rate must be 22050, 24000, 32000, 44100 or 48000 and channels 1 or 2")
+    trim = bool(ctx.params.get("trim", True))
+    work = _audio_work(ctx, "finish")
+    summary, failed, first, lost = [], 0, None, []
+    asr_checked = asr_failed = 0
+    for item in items:
+        target = ctx.asset.path("outputs", f"{item['name']}.{fmt}")
+        # One take that cannot be finished must not cost the batch: try the
+        # item's other takes in score order, and when none works record the
+        # item as failed and go on with the rest.
+        chosen = {"path": str(item["source"]), "seed": item.get("seed"), "score": item.get("score"),
+                  **{k: item[k] for k in ("asr", "clap") if item.get(k)}}
+        used, errors = None, []
+        for take in [chosen, *(item.get("alternates") or [])]:
+            source = Path(take["path"])
+            try:
+                applied = audio.finish(ffmpeg, source, target, fmt=fmt, loudness=loudness, true_peak=true_peak,
+                                       sample_rate=sample_rate, channels=channels, trim=trim,
+                                       highpass=int(ctx.params.get("highpass") or 0), work=work,
+                                       loop_bar=float(item.get("loop_bar") or 0.0))
+                found, info = audio.checks(ffmpeg, target, loudness=loudness, true_peak=true_peak, sample_rate=sample_rate, channels=channels)
+                used = take
+                break
+            except audio.AudioError as exc:
+                errors.append(f"{source.name}: {exc}")
+                target.unlink(missing_ok=True)
+        if used is None:
+            lost.append(item["name"])
+            ctx.validation.append({"artifact": item["name"], "id": "AUDIO-FINISH", "status": "FAIL",
+                                   "detail": f"no take could be finished: {'; '.join(errors)}"})
+            summary.append({"name": item["name"], "file": None, "kind": item.get("kind"), "text": item.get("text"), "error": "; ".join(errors)})
+            continue
+        if used is not chosen:
+            found.append({"artifact": target.name, "id": "AUDIO-TAKE", "status": "WARNING",
+                          "detail": f"used {Path(used['path']).name} (score {used.get('score')}) because a better-scored take could not be finished: {'; '.join(errors)}"})
+        for extra, check_id in (("asr", "AUDIO-ASR"), ("clap", "AUDIO-CLAP")):
+            if used.get(extra):
+                found.append(dict(used[extra], artifact=target.name))
+            elif chosen.get(extra):
+                # Kokoro's transcript covers its best take only; never pass that evidence on to another take.
+                found.append({"artifact": target.name, "id": check_id, "status": "NOT_TESTED",
+                              "detail": f"{Path(used['path']).name} was not checked; only the take that could not be finished was"})
+        if item.get("lyrics"):
+            found.append(dict(item["lyrics"], artifact=target.name))
+        if applied.get("loop"):
+            loop = applied["loop"]
+            trimmed = loop["source_bars"] - (loop["last_bar"] - loop["first_bar"] + 1)
+            quiet = loop["quiet_inside"]
+            found.append({"artifact": target.name, "id": "AUDIO-LOOP", "status": "WARNING" if quiet else "PASS",
+                          "detail": f"{loop['bars']} bars of {loop['bar_seconds']} s ({loop['seconds']} s) from bars {loop['first_bar'] + 1}-{loop['last_bar'] + 1}"
+                                    f" of {loop['source_bars']}, last bar crossfaded into the first"
+                                    + (f"; {trimmed} quiet intro/outro bar(s) left out" if trimmed else "")
+                                    + (f"; bars {', '.join(str(b + 1) for b in quiet)} inside the loop are quiet" if quiet else "")})
+        elif item.get("requested_seconds") and info.get("seconds"):
+            # ACE-Step can end a song early and pad the rest with silence,
+            # which trimming removes; a game cue may need the full length.
+            asked, got = float(item["requested_seconds"]), float(info["seconds"])
+            found.append({"artifact": target.name, "id": "AUDIO-LENGTH", "status": "PASS" if got >= 0.9 * asked else "WARNING",
+                          "detail": f"{got:.1f} s of {asked:g} s asked" + ("" if got >= 0.9 * asked else
+                                    "; the take ended early and the trailing silence was trimmed (another seed, or trim=false to keep the silence)")})
+        ctx.validation.extend(found)
+        failed += sum(1 for check in found if check["status"] == "FAIL")
+        transcript = [check["status"] for check in found if check["id"] == "AUDIO-ASR" and check["status"] != "NOT_TESTED"]
+        if transcript:
+            asr_checked += 1
+            asr_failed += transcript[-1] == "FAIL"
+        ctx.artifact(target, "audio", item["name"])
+        first = first or target
+        summary.append({"name": item["name"], "file": target.name, "kind": item.get("kind"), "text": item.get("text"),
+                        "source": Path(used["path"]).name, "seed": used.get("seed"), "score": used.get("score"), "seconds": info.get("seconds"), "lufs": info.get("lufs"),
+                        "true_peak": info.get("true_peak"), "gain_db": applied["gain_db"], "mode": applied["mode"],
+                        "checks": {check["id"]: check["status"] for check in found},
+                        "usable": not any(check["status"] == "FAIL" for check in found)})
+    shutil.rmtree(work, ignore_errors=True)
+    if first is None:
+        raise RunFailed("no sound could be finished: " + "; ".join(f"{s['name']}: {s['error']}" for s in summary))
+    ctx.asset.set_primary("audio", first)
+    ctx.outputs["audio"] = first
+    ctx.report("audio.json", {"format": fmt, "loudness": loudness, "true_peak": true_peak, "sample_rate": sample_rate,
+                              "channels": channels, "items": summary})
+    ctx.validation.append({"artifact": first.name, "id": "AUDIO-LISTEN", "status": "NOT_TESTED",
+                           "detail": "checks measure levels, format and transcript or prompt match; nobody listened to the sound"})
+    failed += len(lost)
+    status = "WARNING" if failed else "PASS"
+    made = len(summary) - len(lost)
+    if asr_checked and asr_failed == asr_checked:
+        # Every line failed its transcript: the files exist but none says its
+        # line, so the job must not report success (a drone batch from Dia did).
+        return {"status": "FAIL", "detail": f"every one of {asr_checked} line(s) failed its transcript check (AUDIO-ASR), "
+                                            "so no file says its line; the files are kept for inspection. Try more takes, "
+                                            "another seed, or engine=qwen3-tts with a voice description"}
+    return {"status": status, "detail": f"{made} {fmt} file(s)" + (f"; not finished: {', '.join(lost)}" if lost else "")
+            + (f"; {failed} failed check(s), see validation" if failed else "")}
+
+
+MUSIC_KEY = re.compile(r"^[A-G](?:#|b)? (?:major|minor)$")
+
+
+def _clap_scores(ctx: Context, items: list[dict], work: Path) -> dict[str, float] | None:
+    """CLAP similarity for files made outside the sfx runtime (music). None
+    when the check is off or the runtime is missing."""
+    if not bool(ctx.params.get("check", True)) or not providers.get("audio-sfx", ctx.project).get("available"):
+        return None
+    try:
+        result = audio.run_worker("sfx", {"job": "clap", "engine": "clap", "items": items}, work, timeout=1800)
+    except audio.AudioError as exc:
+        ctx.validation.append({"artifact": None, "id": "AUDIO-CLAP", "status": "NOT_TESTED", "detail": f"prompt match failed to run: {exc}"})
+        return {}
+    return {item["path"]: item["clap"] for item in result.get("items", [])}
+
+
+def _comfyforge_music(ctx: Context) -> dict:
+    provider = _provider(ctx, "comfy-forge")
+    root = Path(provider["path"])
+    if not (root / "TOOLS" / "music.py").is_file():
+        raise ProviderMissing(f"comfy-forge {provider.get('version') or ''} has no TOOLS/music.py; update comfy-forge to 0.8.0 or later")
+    tags = str(ctx.params.get("tags") or "").strip()
+    if not tags:
+        raise RunFailed('describe the music with --set "tags=genre, mood, instruments, production"')
+    lyrics_file = ctx.copied.get("lyrics")
+    lyrics = str(ctx.params.get("lyrics") or "").strip()
+    instrumental = bool(ctx.params.get("instrumental")) or (not lyrics and lyrics_file is None)
+    try:
+        seconds = float(ctx.params.get("seconds") or 60)
+    except ValueError as exc:
+        raise RunFailed("seconds must be a number") from exc
+    if not 1 <= seconds <= 600:
+        raise RunFailed("seconds must be 1-600")
+    bpm = int(ctx.params.get("bpm") or 120)
+    if not 30 <= bpm <= 300:
+        raise RunFailed("bpm must be 30-300")
+    key = str(ctx.params.get("key") or "C major").strip()
+    if not MUSIC_KEY.match(key):
+        raise RunFailed("key must read like 'C major', 'F# minor' or 'Bb major'")
+    takes = max(1, min(int(ctx.params.get("takes") or 2), 8))
+    name = audio._item_name(str(ctx.params.get("name") or "track"))
+    work = _audio_work(ctx, "music")
+    args = ["--tags", tags, "--duration", f"{seconds:g}", "--bpm", str(bpm), "--key", key,
+            "--time-signature", str(ctx.params.get("time_signature") or "4"),
+            "--language", str(ctx.params.get("language") or "en"),
+            "--variant", str(ctx.params.get("variant") or "aio"), "--format", "flac"]
+    if instrumental:
+        args.append("--instrumental")
+    elif lyrics_file is not None:
+        args += ["--lyrics-file", str(lyrics_file)]
+    else:
+        args += ["--lyrics", lyrics]
+    for param, flag in (("steps", "--steps"), ("cfg", "--cfg")):
+        if str(ctx.params.get(param) or "").strip():
+            args += [flag, str(ctx.params[param])]
+    base_seed = int(ctx.params.get("seed") or 0)
+    timeout = float(ctx.params.get("timeout") or 1800)
+    takes_made: list[dict] = []
+    try:
+        with comfybackend.backend(root, str(ctx.params.get("backend") or "auto"), work / "comfyui.log",
+                                  explicit=str(ctx.params.get("url") or "")) as (url, how):
+            for k in range(takes):
+                seed = base_seed + 17 * k + 1
+                out = work / f"take{k + 1}"
+                result = adapters.comfy_music(root, url, args + ["--seed", str(seed)], out, timeout=timeout)
+                for path in result["files"]:
+                    takes_made.append({"seed": seed, "path": str(path), "variant": result.get("variant")})
+    except comfybackend.BackendError as exc:
+        raise ProviderMissing(str(exc)) from exc
+    except adapters.AdapterError as exc:
+        raise RunFailed(str(exc)) from exc
+    if not takes_made:
+        raise RunFailed("comfy-forge reported success but wrote no audio")
+    scores = _clap_scores(ctx, [{"name": name, "text": tags, "path": take["path"]} for take in takes_made], work / "clap")
+    ffmpeg = providers.get("ffmpeg", ctx.project).get("path")
+    for take in takes_made:
+        take["clap"] = (scores or {}).get(take["path"])
+        # Where the music stops: ACE-Step sometimes ends early and pads with silence.
+        take["music_seconds"] = None
+        if ffmpeg:
+            try:
+                level = audio.measure(ffmpeg, Path(take["path"]))
+                tail = [start for start, end in level["silence"] if end is None or end >= seconds - 0.05]
+                take["music_seconds"] = round(min(tail), 2) if tail else seconds
+            except audio.AudioError:
+                pass
+        ctx.artifact(Path(take["path"]), "audio-take", f"takes/{Path(take['path']).parent.name}-{Path(take['path']).name}", save=False)
+    ctx.asset.save()
+
+    def rank(take: dict) -> tuple:
+        full = take["music_seconds"] is None or take["music_seconds"] >= 0.9 * seconds
+        return (full, take["clap"] if take["clap"] is not None else -1.0)
+
+    # A take that fills the asked length wins over one that stops early; CLAP decides among equals.
+    best = max(takes_made, key=rank)
+    entry = {"name": name, "source": Path(best["path"]), "text": tags, "kind": "music", "seed": best["seed"], "score": best["clap"],
+             "requested_seconds": seconds}
+    if bool(ctx.params.get("loop")):
+        beats = int(str(ctx.params.get("time_signature") or "4"))
+        entry["loop_bar"] = beats * 60.0 / bpm
+    if best["clap"] is not None:
+        entry["clap"] = _clap_check(name, best["clap"], len(takes_made), "match to the tags")
+    elif scores is None:
+        ctx.validation.append({"artifact": None, "id": "AUDIO-CLAP", "status": "NOT_TESTED",
+                               "detail": "tag match off, or the sfx runtime (CLAP) is not installed"})
+    entry["alternates"] = [
+        dict({"path": t["path"], "seed": t["seed"], "score": t["clap"]},
+             **({"clap": _clap_check(name, t["clap"], len(takes_made), "match to the tags")} if t["clap"] is not None else {}))
+        for t in sorted((t for t in takes_made if t is not best), key=rank, reverse=True)]
+    if not instrumental:
+        entry["lyrics"] = {"artifact": name, "id": "AUDIO-LYRICS", "status": "NOT_TESTED",
+                           "detail": "sung words are not checked; speech recognition is unreliable on singing"}
+    ctx.report("music-generation.json", {"backend": how, "tags": tags, "instrumental": instrumental, "seconds": seconds,
+                                          "bpm": bpm, "key": key, "takes": takes_made, "best": best["path"]})
+    ctx.outputs["audio_items"] = [entry]
+    ctx.outputs["audio_kind"] = "music"
+    return {"status": "PASS", "detail": f"{len(takes_made)} take(s) of {seconds:g} s through {how}"}
