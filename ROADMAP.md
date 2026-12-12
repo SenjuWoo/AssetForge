@@ -45,13 +45,13 @@ AssetForge is built around one priority: a genuine reference-image → 3D → en
 ## Priority 5 — distribution and agent surface
 
 - Additional export profiles (Unity, Unreal, web, Skyrim) through the exporter contract.
-- Optional MCP server over the same service layer.
+- **Done (0.21.0):** AssetForge's own MCP server (`assetforge mcp` / `forge_mcp.py`, stdio, both protocol eras) over the same CLI, with `brief` cold-start discovery and detached jobs (`run --detach`, `status --wait`, `cancel`) so long runs fit inside an agent's tool call. See `docs/AGENT-SURFACE.md`.
 - Optional remote GPU execution; never a core requirement.
 
 ## Explicitly not done
 
 - img2threejs image-to-spec reconstruction and visual approval.
 - Graphite automation and Roblox/Unity engine imports.
-- Rigging, MCP and batch/remote GPU support. (Image to 3D runs through comfy-forge since 0.9.0.)
+- Rigging and batch/remote GPU support. (Image to 3D runs through comfy-forge since 0.9.0; MCP and detached jobs since 0.21.0.)
 
 Those items stay marked as planned or unverified until executed with recorded evidence.

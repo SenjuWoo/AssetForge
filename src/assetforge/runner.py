@@ -11,6 +11,7 @@ patching e.g. `assetforge.runner.comfybackend.swarm`) keep working.
 
 from __future__ import annotations
 
+import os
 import shutil
 
 from pathlib import Path
@@ -359,13 +360,31 @@ def _check_providers(recipe: dict, params: dict, project: Project) -> None:
         raise ProviderMissing(f"recipe {recipe['id']} cannot run: " + "; ".join(missing))
 
 
-def execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dict, name: str | None = None, dry_run: bool = False):
+def execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dict, name: str | None = None, dry_run: bool = False,
+            job: Job | None = None):
     # Every step and asset.record see the same provider facts, probed once.
-    with providers.snapshot():
-        return _execute(project, recipe, inputs, params, name, dry_run)
+    # `job` is a record the caller already wrote (a detached run's QUEUED
+    # record, so the caller had an id to poll before this process started).
+    if job is not None and job.data.get("status") in ("QUEUED", "RUNNING"):
+        job.data["status"] = "RUNNING"
+        job.data["pid"] = os.getpid()
+        job.save()
+    try:
+        with providers.snapshot():
+            return _execute(project, recipe, inputs, params, name, dry_run, job)
+    except KeyboardInterrupt:
+        if job is not None and job.data.get("status") in ("QUEUED", "RUNNING"):
+            job.finish("CANCELLED", "interrupted by the user")
+        raise
+    except Exception:
+        # A failure before _execute's own handling (input/parameter/provider
+        # checks) must still close a job the caller is waiting on.
+        if job is not None and job.data.get("status") in ("QUEUED", "RUNNING"):
+            job.finish("FAILED", "the run stopped before its first step (see `status` and the run log)")
+        raise
 
 
-def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dict, name: str | None, dry_run: bool):
+def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dict, name: str | None, dry_run: bool, job: Job | None = None):
     _check_inputs(recipe, inputs)
     _check_params(recipe, params)
     if dry_run:
@@ -384,13 +403,18 @@ def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: di
     for input_name, path in inputs.items():
         kind = "directory" if Path(path).is_dir() else "image" if Path(path).suffix.lower() in IMAGE_SUFFIXES else "mesh" if Path(path).suffix.lower() in MESH_SUFFIXES else "file"
         sources[input_name] = {"original": str(Path(path).resolve()), "kind": kind}
-    try:
-        job = Job.create(project, recipe["id"], params, asset.id, sources)
-    except Exception:
-        # The folder was just created by this call; remove it rather than leave
-        # an asset with no job.
-        shutil.rmtree(asset.folder, ignore_errors=True)
-        raise
+    if job is None:
+        try:
+            job = Job.create(project, recipe["id"], params, asset.id, sources)
+        except Exception:
+            # The folder was just created by this call; remove it rather than leave
+            # an asset with no job.
+            shutil.rmtree(asset.folder, ignore_errors=True)
+            raise
+    else:
+        job.data["asset"] = asset.id
+        job.data["sources"] = sources
+        job.save()
     ctx = Context(project, asset, job, recipe, inputs, params, copied)
     try:
         for input_name, path in inputs.items():
@@ -403,13 +427,14 @@ def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: di
             if handler is None:
                 raise RunFailed(f"no handler for {step}")
             gpuwatch.take()
+            job.begin(step)
             try:
                 result = handler(ctx)
             finally:
                 # Recorded on a failed step too: a stall is when it matters most.
                 _gpu_tenants(ctx)
             status = result.get("status", "PASS")
-            job.step(step, "OK" if status in ("PASS", "WARNING", "NOT_TESTED") else "FAIL", result.get("detail", ""), outcome=status)
+            job.finish_step(step, "OK" if status in ("PASS", "WARNING", "NOT_TESTED") else "FAIL", result.get("detail", ""), outcome=status)
             if status == "FAIL":
                 # The step ran and what it made failed its checks: exit 5, not 6.
                 raise ValidationFailed(f"{step} failed: {result.get('detail', '')}")

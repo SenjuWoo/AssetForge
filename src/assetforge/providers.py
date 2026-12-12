@@ -571,6 +571,80 @@ def detect(project=None) -> list[dict]:
     return copy.deepcopy(entry["full"])
 
 
+# --- short-lived on-disk cache for discovery commands -----------------------
+# Detection probes a dozen tools (most of the time is --version waits), which
+# is wasted on every `brief`/`capabilities`/`providers` call when nothing was
+# installed in between. The cache is keyed on everything detection reads that
+# can change without a version bump, lives at most DETECT_TTL seconds, and is
+# only for read-only discovery: `doctor` and recipe runs always detect fresh
+# (inside `snapshot()`), and `--refresh` bypasses it.
+DETECT_TTL = 120.0
+
+
+def _detect_cache_key(project) -> str:
+    import hashlib
+
+    def stamp(path: Path) -> float:
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    profile = Path.home() / ".uabs" / "profile" / "TOOL-ROOTS.txt"
+    material = [
+        sys.executable,
+        sys.version,
+        os.environ.get("PATH", ""),
+        os.environ.get("ASSETFORGE_ROOTS", ""),
+        os.environ.get("LOCALAPPDATA", ""),
+        str(stamp(profile)),
+        str(project.root) if project is not None else "",
+        str(stamp(project.file)) if project is not None else "",
+        # The *_ROOT variables detectors honour (explicit_problem names them).
+        *[f"{key}={os.environ[key]}" for key in sorted(os.environ)
+          if key.endswith("_ROOT") and key.isupper()],
+    ]
+    return hashlib.sha256("\x00".join(material).encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def _detect_cache_file() -> Path | None:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".cache")
+    try:
+        folder = Path(base) / "assetforge" / "cache"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder / "providers.json"
+    except OSError:
+        return None
+
+
+def detect_cached(project=None, refresh: bool = False) -> list[dict]:
+    """`detect()` with the short-lived disk cache above (discovery only). Any
+    cache problem (unwritable folder, stale key, expired stamp) is a miss,
+    never an error: discovery must not fail because tidiness did."""
+    import time
+
+    if refresh or os.environ.get("ASSETFORGE_NO_CACHE") == "1":
+        return detect(project)
+    path = _detect_cache_file()
+    key = _detect_cache_key(project)
+    if path is not None and path.is_file():
+        try:
+            cached = read_json(path)
+            if cached.get("key") == key and time.time() - float(cached.get("stamp") or 0) < DETECT_TTL:
+                return copy.deepcopy(cached["items"])
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+    items = detect(project)
+    if path is not None:
+        try:
+            from .util import write_json
+
+            write_json(path, {"key": key, "stamp": time.time(), "items": items})
+        except OSError:
+            pass
+    return items
+
+
 class _Context:
     """What several detectors share, computed once per sweep without running
     anything: the home folders and the node on PATH."""

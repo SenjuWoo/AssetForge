@@ -9,7 +9,9 @@ AssetForge is a small orchestration core with optional adapters. The core must s
 | CLI | `src/assetforge/cli.py` | Argument parsing, stable exit codes, human/JSON output. No business logic beyond validation and routing. |
 | Projects | `src/assetforge/store.py` | Project records, asset manifests, job records, relative-path resolution. |
 | Recipes | `src/assetforge/recipes.py` | Loads declarative JSON recipes and resolves typed parameters. Recipes may only name implemented steps. |
-| Runner | `src/assetforge/runner.py` | Executes steps against project-owned inputs, records evidence, finalizes every job. |
+| Runner | `src/assetforge/runner.py` + `src/assetforge/steps/` | Executes steps against project-owned inputs, records evidence, finalizes every job. Step handlers live in `steps/` (one module per domain); `runner.py` keeps the tables and `execute()`. |
+| Jobs | `src/assetforge/jobs.py` | Detached runs: spawn a worker process per job, poll/cancel it, reconcile records whose worker died. Reads and writes the same job records as the runner. |
+| Agent surface | `src/assetforge/mcp.py`, `forge_mcp.py` | The stdio MCP server (both protocol eras) over the CLI, plus the `brief` cold-start document in `cli.py`. |
 | Container | `src/assetforge/glb.py` | GLB parsing, statistics, structural checks. No third-party dependency. |
 | Images | `src/assetforge/images.py` | Pillow operations with a clear error when Pillow is absent. |
 | Providers | `src/assetforge/providers.py` | Read-only detection of external tools and owner folders. |
@@ -98,7 +100,7 @@ Profiles are JSON files in `src/assetforge/data/profiles/`. Adding an exporter r
 
 ## Extension points
 
-- **New recipe:** JSON file naming only existing steps, plus implementation in `runner.HANDLERS`.
+- **New recipe:** JSON file naming only existing steps, plus implementation in `runner.HANDLERS` (the handler itself goes in the matching `steps/` module).
 - **New provider:** detection in `providers.py`, an adapter with argument-list execution and output verification, and capability reporting.
 - **New exporter:** profile JSON plus, only when needed, target-specific validation.
 - **New artifact type:** media-type mapping in `store.py` and a validator.
