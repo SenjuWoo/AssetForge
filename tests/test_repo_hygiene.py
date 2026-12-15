@@ -1,6 +1,7 @@
 """Repository contracts no single module owns: public text, pins, the companion entry."""
 
 import json
+import os
 import re
 import subprocess
 import unittest
@@ -12,6 +13,10 @@ TEXT = {".md", ".json", ".py", ".ps1", ".bat", ".cmd", ".yml", ".yaml", ".toml",
 # A home folder or a drive-rooted backup path, with either slash. `C:\Users\<name>` in a
 # generic example is fine when <name> is a placeholder in angle brackets or a variable.
 MACHINE_PATH = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(?![<%$\{]|you\b|name\b|USER)[A-Za-z0-9._-]+|\bZ:[\\/]+Backup", re.I)
+# Docs, manifests and CI text: no drive other than C: (an engine or backup drive is
+# the operator's PC layout). Code comments may use a generic example drive.
+DOC_TEXT = {".md", ".json", ".yml", ".yaml", ".toml", ".txt"}
+OTHER_DRIVE = re.compile(r"(?<![A-Za-z0-9])[D-Zd-z]:[\\/]+[A-Za-z0-9_.-]")
 
 
 def tracked() -> list[Path]:
@@ -41,6 +46,23 @@ class HygieneTests(unittest.TestCase):
                 if len(home) > 8:
                     self.assertNotIn(home, text)
                     self.assertNotIn(home.replace("\\", "/"), text)
+                if path.suffix.lower() in DOC_TEXT:
+                    drive = OTHER_DRIVE.search(text)
+                    self.assertIsNone(drive, drive.group(0) if drive else "")
+
+    def test_no_tracked_text_names_the_windows_user(self):
+        # Public text names only the project's GitHub owner: not the account this
+        # checkout lives under (a bare user name, not just a home path).
+        user = (os.environ.get("USERNAME") or os.environ.get("USER") or "").strip()
+        if len(user) < 4 or user.lower() == "senjuwoo" or user.lower() in {"runner", "runneradmin", "root"}:
+            self.skipTest("no distinctive local user name to guard")
+        word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(user)}(?![A-Za-z0-9])", re.I)
+        files = [path for path in tracked() if path.suffix.lower() in TEXT and path.is_file()]
+        if not files:
+            self.skipTest("not a Git checkout")
+        for path in files:
+            with self.subTest(file=str(path.relative_to(ROOT))):
+                self.assertIsNone(word.search(path.read_text(encoding="utf-8", errors="replace")))
 
     def test_node_tools_are_pinned_with_integrity(self):
         package = json.loads((ROOT / "node-tools" / "package.json").read_text(encoding="utf-8"))

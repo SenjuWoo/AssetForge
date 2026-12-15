@@ -29,7 +29,7 @@
       "cli": "assetforge",
       "list": ["assetforge", "capabilities", "--json"],
       "route": ["assetforge", "probe", "<path>", "--json"],
-      "mcp": false,
+      "mcp": "assetforge mcp",
       "skills": [],
       "gui": false
     },

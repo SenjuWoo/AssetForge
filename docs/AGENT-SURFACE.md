@@ -12,11 +12,17 @@ assetforge probe <file> --json  (when you already have a file)
 assetforge plan "<plain-language goal>"
 ```
 
-`brief` answers, in about 13 KB: the tool `state` (`READY`, `DEGRADED`, `BLOCKED`), the project folder (or that there is none), which providers are ready and which are missing (with the reason), every recipe in one line (`id`, title, input kind, whether it can run here and what it needs), every command with its help, the export targets, the `engines` list (Unreal 5.9, Unity 6, Godot 4 with each live-MCP route), the exit codes, the workflow, and `next` — the first command to run. It replaces reading `doctor` + `capabilities` + `providers` + `recipes` (about 183 KB) at the start of every session; those commands still exist for full detail.
+`brief` answers, in under 8 KB: the tool `state` (`READY`, `DEGRADED`, `BLOCKED`), the project folder (or that there is none), which providers are ready and which are missing (ids; `doctor --json` names each fix), every recipe in one line (`id`, title, whether it can run here and what it needs), the command names, the export targets, the `engines` list (Unreal 5.9, Unity 6, Godot 4 with each live-MCP route), the exit codes, the workflow, and `next` — the first command to run. It replaces reading `doctor` + `capabilities` + `providers` + `recipes` at the start of every session; those commands still exist.
+
+## Output size and shape
+
+- JSON is compact when stdout is not a terminal (agents, pipes, files) and indented at a terminal; `ASSETFORGE_PRETTY=1` forces indentation, `ASSETFORGE_PRETTY=0` compaction.
+- Listings stay under 8 KB by default and take `--full` for everything: `doctor` (checks plus provider ids; `--full` adds every provider record), `capabilities` (one row per capability plus command names; `--full` adds notes and every command's flags), `providers` (id, version, path or reason; `--full` adds capabilities and details), `recipes --json` (one row per recipe; `--full` gives every contract), `blender-skills` (name, version, one-line summary; `--full` gives every record). A test asserts the ceiling, including on a machine where every optional tool is missing.
+- An error under `--json` is one envelope on stdout with stderr empty: `{"schema": 1, "error": {"message", "code", "kind", "hint"?}, "fix": "...", "next": "<exact command>"}`. A usage error exits `2` and its `next` is that sub-command's `--help` (or the closest command to a mistyped one).
 
 Provider detection probes about a dozen tools and mostly waits on their `--version` answers. The discovery commands (`brief`, `capabilities`, `providers`) reuse the result for two minutes, keyed on the environment detection reads (PATH, tool roots, `*_ROOT` variables, the project file). `--refresh` re-detects; `doctor` and recipe runs always detect fresh, so a tool installed a minute ago is never hidden from the command that matters.
 
-`recipes --search "<words>"` filters recipes by every word appearing in the id, title, description, steps or params; `--compact` prints one line per recipe (with params) instead of the full JSON. `recipes show <id>` stays the full contract.
+`recipes --search "<words>"` filters recipes by every word appearing in the id, title, description, steps or params; `recipes --json` prints one row per recipe (id, title, input kind); `--compact` adds the parameter names; `--full` prints every contract. `recipes show <id>` is one full contract.
 
 ## Detached jobs
 

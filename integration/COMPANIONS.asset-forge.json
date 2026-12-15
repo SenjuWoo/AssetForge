@@ -55,7 +55,7 @@
         "<path>",
         "--json"
       ],
-      "mcp": false,
+      "mcp": "assetforge mcp",
       "skills": [],
       "gui": false
     },
