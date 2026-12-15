@@ -3,15 +3,15 @@
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 Test counts: see the gate's own output.
 
-- **Version:** 0.23.0 (committed locally, not yet pushed or tagged)
-- **Last known-good:** tag `v0.22.0` (`0822687`); rollback `v0.21.2`
+- **Version:** 0.23.0 (released)
+- **Last known-good:** tag `v0.23.0` (`0cf6440`); rollback `v0.22.0`
 - **Active task:** none
-- **NEXT ACTION:** release 0.23.0 by `RELEASE.md` (push, CI + CodeQL green on the exact SHA, tag, verify the published zip, install on this PC); then PLAN.md Q1 (build and score one organic hero) or P1/M6/U1
+- **NEXT ACTION:** PLAN.md Q1 (build and score one organic hero) or G2 (buildable now), then P1/M6/U1
 
-## Known good (0.22.0, 2026-12-14)
+## Known good (0.23.0, 2026-12-15)
 
-- Local: full suite OK (system Python 3.14.11), `verify --json` full failures [], ruff F/E9 clean. CI green on `0822687` (Windows and Ubuntu 3.11-3.15, wheel and release archive, installer and updater); CodeQL success; alerts 0/0/0. Release run success; `AssetForge-0.22.0.zip` sha256 `aafecfff…32d38` byte-identical to the local rebuild from `v0.22.0`, `sha256sum -c` 3/3, `gh attestation verify` exit 0; published zip `Install.ps1 -WithImages` exit 0, `--version` 0.22.0, `doctor` exit 0 (DEGRADED outside a project), `verify --quick` failures [].
-- Live engines: Unreal 5.9.0 (changelist 61469031) `engine-check examples/assets/triangle.glb --engine unreal --json` PASS in 10.4 s (StaticMesh, MaterialInstanceConstant saved; `engine_errors` []); a garbage `.glb` FAILs (exit 5); Godot 4.7.2 engine-check PASS. Unity 6000.6.8f1 detected; batchmode `-createProject` exited 198 (no licence), so no Unity import is claimed. `engines --print-config` emits mcpServers JSON, Codex/Grok TOML, Claude CLI and Hermes YAML.
+- Local, on the release tree: full suite OK (`.venv` on the system Python 3.14.11; Blender/GIMP/FFmpeg/audio tests ran, the log holds no stray job output), `verify --json` full failures [], `Install.ps1 -DryRun` under Windows PowerShell 5.1 (PSModulePath cleared) picks the base Python. CI green on `0cf6440` (Windows and Ubuntu 3.11-3.15, wheel and release archive, installer and updater); CodeQL success; alerts 0/0/0. Release run success; `AssetForge-0.23.0.zip` sha256 `81b0c3c1…9024ed` byte-identical to the local rebuild from `v0.23.0`, `sha256sum -c` 3/3, `gh attestation verify` exit 0; the published zip extracted: `Install.ps1` exit 0, `assetforge.cmd --version` 0.23.0, `doctor` exit 0. This PC: `Install.ps1` from PowerShell 5.1 exit 0 (`.venv` home is the system Python, path unchanged for Video-Forge), PATH `assetforge --version` 0.23.0, `doctor --json` exit 0, `install` PASS, DEGRADED only for no project in the folder and the missing Blender VRM add-on. No skill copies are installed.
+- Live engines (from 0.22.0, engine code unchanged): Unreal 5.9.0 (changelist 61469031) `engine-check examples/assets/triangle.glb --engine unreal --json` PASS in 10.4 s (StaticMesh, MaterialInstanceConstant saved; `engine_errors` []); a garbage `.glb` FAILs (exit 5); Godot 4.7.2 engine-check PASS. Unity 6000.6.8f1 detected; batchmode `-createProject` exited 198 (no licence), so no Unity import is claimed. `engines --print-config` emits mcpServers JSON, Codex/Grok TOML, Claude CLI and Hermes YAML.
 
 ## Open limits (evidence gaps, not known defects)
 
