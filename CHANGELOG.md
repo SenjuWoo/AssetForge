@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.23.0 — 2026-12-15
+
+The agent surface costs fewer tokens and says what to do next: listings stay under 8 KB unless asked for everything, JSON is compact when an agent reads it, and every `--json` error is one envelope naming the fix and the next command. The installer builds `.venv` from a base Python, never from another tool's private one.
+
+### Changed
+
+- JSON goes out compact when stdout is not a terminal and indented at a terminal; `ASSETFORGE_PRETTY=1` (or `0`) forces it.
+- Listings are bounded by default and take `--full` for everything: `doctor --json` (checks plus provider ids; was 31 KB), `capabilities --json` (one row per capability plus command names), `providers --json` (id, version, path or reason), `recipes --json` (one row per recipe; `--full` is the old list of whole contracts), `blender-skills --json` (name, version, one-line summary). `brief` drops to about 6 KB: missing providers as ids (doctor names each fix), command names only, recipe rows without the input kind.
+- Errors under `--json` keep stderr empty and add `fix` and `next` (the exact command to run next) beside `error`. A usage error's `next` is that sub-command's `--help`, or the closest command to a mistyped one. Without `--json` the plain `error:` line stays on stderr.
+- `assetforge --help` ends with the agent entry (`brief --json`, `plan`, `probe`, `verify --quick`) and the exit codes.
+- `doctor`: a missing provider's check reads `not available` with the reason as its fix (no duplicate text); a new `install` check reads `INSTALLATION.json` and warns when the recorded Python or the `.venv` base no longer exists.
+- The MCP `capabilities` tool's `full=true` passes `--full`.
+- The companion manifest advertises the MCP server (`capabilities.mcp: "assetforge mcp"`).
+- The release zip also ships `CLAUDE.md`, `DECISIONS.md`, `QUALITY.md`, `RELEASE.md`, `WORKSPACE_OWNERSHIP.md` and `scripts/` (every file the agent runbook and README name; a test checks it). `ROADMAP.md` no longer ships.
+
+### Fixed
+
+- `Install.ps1` took the first `python` on PATH and built `.venv` on it; inside an agent session that was a tool's private venv (Hermes), which later disappeared. It now probes every candidate, builds from its base interpreter (`sys._base_executable`), skips tool-private Pythons (Hermes, conda, other venvs) while another 3.11+ exists, prints the choice and records `python_path` in `INSTALLATION.json`. New `-Python PATH` and `-DryRun`; CI runs the dry run under Windows PowerShell 5.1 and checks that `.venv` is built from the base Python.
+- Public docs named the operator's engine drive; replaced with `<UE_5.9 root>`, and a test now rejects any non-C drive path in tracked docs and the local user name in tracked text.
+- Test runs no longer print stray job output (the GPU wait notice, audio take logs, a provider error document).
+
+### Removed
+
+- `VALIDATION.md` (evidence frozen at 0.12.1; release evidence lives in `STATE.md`, `QUALITY.md` and this changelog) and `ROADMAP.md` (its open items are `PLAN.md` rows). A Blender cache file that had been committed by accident (`.cache/compat.dat`).
+
+### Docs
+
+- `AGENTS.md` is the one home of the agent contract (under 6 KB) and `CLAUDE.md` points at it; `STATE.md` is current truth only; `RELEASE.md` is the one release path and ends with the install and doctor on this PC.
+
 ## 0.22.0 — 2026-12-14
 
 Unreal Engine 5.9, Unity 6 and Godot 4 as first-class engines: detection, a headless Unreal import check, `unreal` and `unity` export targets, and `assetforge engines` — the read-only map from each installed engine to its live MCP server, with the registration snippet for every agent host.
