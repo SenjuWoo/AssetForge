@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import sys
@@ -82,7 +84,9 @@ class EngineCheckCommand(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 glb = make_glb(Path(tmp) / "triangle.glb")
-                self.assertEqual(cli.main(["engine-check", str(glb)]), cli.EXIT_PROVIDER)
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    code = cli.main(["engine-check", str(glb)])
+                self.assertEqual(code, cli.EXIT_PROVIDER)
         finally:
             providers.get = original
 

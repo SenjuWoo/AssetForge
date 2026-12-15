@@ -2,6 +2,8 @@
 `engines` command with its per-agent MCP snippets, Unreal's headless
 engine-check, and the unreal/unity export targets."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -204,7 +206,11 @@ class UnrealEngineCheck(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 glb = make_glb(Path(tmp) / "triangle.glb")
-                self.assertEqual(cli.main(["engine-check", str(glb), "--engine", "unreal", "--json"]), cli.EXIT_PROVIDER)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    code = cli.main(["engine-check", str(glb), "--engine", "unreal", "--json"])
+                self.assertEqual(code, cli.EXIT_PROVIDER)
+                self.assertIn("Unreal Engine was not found", out.getvalue())
         finally:
             providers.get = original
 

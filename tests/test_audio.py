@@ -6,6 +6,8 @@ FFmpeg skip without it; the real-model tests run only where
 `assetforge audio-setup` has installed the runtimes.
 """
 
+import contextlib
+import io
 import json
 import math
 import os
@@ -226,7 +228,8 @@ class WorkerHelpers(unittest.TestCase):
             with mock.patch.object(audio_worker, "MossSFX", FakeMoss), \
                     mock.patch.object(audio_worker, "write_wav", fake_write), \
                     mock.patch.object(audio_worker, "signal_stats", lambda a, sr: {"peak": 0.5, "quiet": 0.1, "clipped": 0.0}), \
-                    mock.patch.object(audio_worker, "free", lambda *a: None):
+                    mock.patch.object(audio_worker, "free", lambda *a: None), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 audio_worker.sfx_job(request, result)
             seeds = [seed for _, seed in seen]
             self.assertEqual(len(seeds), 4)
@@ -328,11 +331,13 @@ class Runtimes(unittest.TestCase):
             except Exception as exc:  # surfaced below
                 errors.append(exc)
         try:
-            threads = [threading.Thread(target=job, args=(n,)) for n in (1, 2)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join(180)
+            # The second job's "waiting for the GPU" notice is expected; keep it out of the log.
+            with contextlib.redirect_stderr(io.StringIO()):
+                threads = [threading.Thread(target=job, args=(n,)) for n in (1, 2)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(180)
         finally:
             os.environ.pop("ASSETFORGE_AUDIO_WORKER", None)
         self.assertEqual(errors, [])
@@ -756,7 +761,8 @@ class Music(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_provider_is_comfy_forge_and_old_name_still_works(self):
-        result = run_cli(["providers", "--json"], self.root, self.env)
+        # The whole provider record (details, capabilities) is the --full listing.
+        result = run_cli(["providers", "--json", "--full"], self.root, self.env)
         items = {item["id"]: item for item in json.loads(result.stdout)["providers"]}
         self.assertTrue(items["comfy-forge"]["available"])
         self.assertTrue(items["comfy-forge"]["details"]["music"])

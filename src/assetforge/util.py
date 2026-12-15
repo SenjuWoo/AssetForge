@@ -291,7 +291,7 @@ def is_blender(executable) -> bool:
 
 
 def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | None = None,
-        isolate_python: bool = False) -> dict:
+        isolate_python: bool = False, end_tree: bool = False) -> dict:
     """Run a command with list arguments. Returns a result dict, never raises on
     a non-zero exit; callers decide what an exit code means.
 
@@ -303,7 +303,9 @@ def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | No
     in a kill-on-close job object (which also ends it if AssetForge itself is
     killed), POSIX gives it its own process group. Waiting is bounded even when
     a grandchild still holds the output pipes. A child that finishes normally
-    may leave a program it started on purpose running, as before."""
+    may leave a program it started on purpose running, as before, unless
+    `end_tree` is set: then what it left (a browser still closing) is ended and
+    waited for, so the caller can remove its working folder at once."""
     try:
         argv = _windows_shim(cmd)
     except ShimArgumentError as exc:
@@ -360,7 +362,10 @@ def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | No
         procs.kill_tree(child, job)
         raise
     finally:
-        if finished:
+        if finished and end_tree:
+            job.end_and_wait()
+            job.close()
+        elif finished:
             job.release()
         else:
             job.close()
