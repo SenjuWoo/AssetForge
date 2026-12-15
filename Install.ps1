@@ -11,6 +11,8 @@ previous environment if the new one fails its self-check.
                                Git Bash then find `assetforge`); kept by later installs, removed by -Uninstall
   Install.ps1 -Rollback        swap .venv with .venv.prev (the environment before the last install)
   Install.ps1 -Uninstall       remove what this installer created inside this folder (and its PATH entry)
+  Install.ps1 -Python PATH     build .venv from this interpreter's base Python instead of the one found on PATH
+  Install.ps1 -DryRun          print the interpreter and choices an install would use; change nothing
 #>
 [CmdletBinding()]
 param(
@@ -19,7 +21,9 @@ param(
     [switch]$WithNodeTools,
     [switch]$AddToPath,
     [switch]$Rollback,
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [string]$Python,
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
@@ -114,26 +118,54 @@ if (-not $WithImages -and (Test-Path -LiteralPath (Join-Path $venv 'Lib\site-pac
     $WithImages = $true
 }
 
-# Python 3.11+: `python`, then the `py` launcher. The Windows Store alias passes
-# Get-Command and then fails to run, so each candidate is run, not just found.
+# Python 3.11+: -Python, then `python`, the `py` launcher and `python3`. The Windows
+# Store alias passes Get-Command and then fails to run, so each candidate is run, not
+# just found. The venv is built from the candidate's BASE interpreter
+# (sys._base_executable), never from another tool's private venv: an agent session
+# (Hermes, a conda env, another forge's .venv) can put its own Python first on PATH,
+# and a .venv built on top of it breaks when that tool updates or prunes itself.
+# Such a private base is used only when no other 3.11+ Python is found.
 $minimum = '3.11'
-$launcher = $null
+$probeCode = "import os, sys; base = getattr(sys, '_base_executable', '') or sys.executable; base = base if os.path.isfile(base) else sys.executable; print('%d.%d.%d' % sys.version_info[:3]); print(base); print(sys.base_prefix); print(int(os.path.isdir(os.path.join(sys.base_prefix, 'conda-meta')))); raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"
+$privateMarkers = @('\hermes\', '\.venv', '\venv\', '\envs\', '\environments\', '\.tools\')
+$found = @()
 $tried = @()
-foreach ($candidate in @(@('python'), @('py', '-3'), @('python3'))) {
+$candidates = @()
+if ($Python) { $candidates += , @($Python) }
+$candidates += @(@('python'), @('py', '-3'), @('python3'))
+foreach ($candidate in $candidates) {
     if (-not (Get-Command $candidate[0] -ErrorAction SilentlyContinue)) { continue }
     $extra = @($candidate | Select-Object -Skip 1)
     $out = $null
     try {
-        $out = & $candidate[0] @extra -c "import sys; print('%d.%d.%d' % sys.version_info[:3]); raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+        $out = @(& $candidate[0] @extra -c $probeCode 2>$null)
     } catch { }
-    if ($LASTEXITCODE -eq 0 -and $out) { $launcher = $candidate; break }
-    $tried += ("{0}: {1}" -f ($candidate -join ' '), $(if ($out) { "Python $out is older than $minimum" } else { "did not run (exit $LASTEXITCODE)" }))
+    if ($LASTEXITCODE -eq 0 -and $out.Count -ge 4) {
+        $base = $out[1].Trim()
+        $prefix = $out[2].Trim() + '\'
+        $private = ($out[3].Trim() -eq '1') -or [bool]($privateMarkers | Where-Object { $prefix.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        $found += [pscustomobject]@{ Name = ($candidate -join ' '); Version = $out[0].Trim(); Base = $base; Private = $private; Explicit = [bool]($Python -and $candidate[0] -eq $Python) }
+        continue
+    }
+    $tried += ("{0}: {1}" -f ($candidate -join ' '), $(if ($out) { "Python $($out[0]) is older than $minimum" } else { "did not run (exit $LASTEXITCODE)" }))
 }
-if (-not $launcher) {
+if (-not $found) {
     $detail = if ($tried) { ' Tried: ' + ($tried -join '; ') + '.' } else { ' Neither python nor py is on PATH.' }
     throw "Python $minimum or newer is required.$detail Install it from https://www.python.org/downloads/ and run Install.ps1 again."
 }
-$launcherExtra = @($launcher | Select-Object -Skip 1)
+$chosen = @($found | Where-Object { $_.Explicit }) + @($found | Where-Object { -not $_.Explicit -and -not $_.Private }) + @($found | Where-Object { -not $_.Explicit -and $_.Private }) | Select-Object -First 1
+foreach ($item in $found) {
+    if ($item.Private -and $item -ne $chosen) { Write-Host ("skipped: {0} -> {1} (a tool's private Python)" -f $item.Name, $item.Base) }
+}
+if ($chosen.Private -and -not $chosen.Explicit) {
+    Write-Host ("note: the only Python 3.11+ found is a tool's private one ({0}); .venv breaks if that tool removes it. Install Python from python.org or pass -Python <path>." -f $chosen.Base)
+}
+Write-Host ("python: {0} {1} (from {2})" -f $chosen.Base, $chosen.Version, $chosen.Name)
+$basePython = $chosen.Base
+if ($DryRun) {
+    Write-Host ("dry run: would build {0} from {1} (images: {2}, node tools: {3}, PATH: {4}); nothing was changed." -f $venv, $basePython, [bool]$WithImages, [bool]$WithNodeTools, [bool]$AddToPath)
+    exit 0
+}
 
 if (Test-Path -LiteralPath $stage) {
     Remove-Item -LiteralPath $stage -Recurse -Force
@@ -142,7 +174,7 @@ if (Test-Path -LiteralPath $stage) {
 # No pip of its own: a venv's pip.exe records the folder it was made in, and
 # this one is made in .venv.new and renamed. pip still runs as `python -m pip`
 # through the system site packages.
-& $launcher[0] @launcherExtra -m venv $stage --system-site-packages --without-pip
+& $basePython -m venv $stage --system-site-packages --without-pip
 if ($LASTEXITCODE -ne 0) { throw 'Could not create the virtual environment.' }
 
 $stagePython = Join-Path $stage 'Scripts\python.exe'
@@ -227,6 +259,7 @@ if ($AddToPath) {
 $state = [ordered]@{
     version         = $Version
     python          = $pythonVersion
+    python_path     = $basePython
     installed       = (Get-Date).ToString('o')
     with_images     = [bool]$WithImages
     with_node_tools = [bool]$WithNodeTools

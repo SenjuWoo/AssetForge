@@ -111,7 +111,15 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dest
           $root = (Get-ChildItem -LiteralPath $dest -Directory | Select-Object -First 1).FullName
           function Step($label, $block) { Write-Host "== $label"; & $block; if ($LASTEXITCODE -ne 0) { throw "$label failed with exit $LASTEXITCODE" } }
+          Step 'dry run changes nothing' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" -DryRun }
+          if (Test-Path -LiteralPath "$root\.venv") { throw 'the dry run created .venv' }
           Step 'install with images and node tools' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" -WithImages -WithNodeTools }
+          # .venv is built from the base interpreter (here setup-python's), never from a venv on PATH.
+          $venvHome = ((Get-Content -LiteralPath "$root\.venv\pyvenv.cfg" | Where-Object { $_ -match '^home\s*=' }) -replace '^home\s*=\s*', '').Trim().TrimEnd('\')
+          $basePrefix = (& python -c "import sys; print(sys.base_prefix)").Trim().TrimEnd('\')
+          if (-not $venvHome.Equals($basePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw ".venv home $venvHome is not the base interpreter $basePrefix" }
+          $recorded = (Get-Content -LiteralPath "$root\INSTALLATION.json" -Raw | ConvertFrom-Json).python_path
+          if (-not $recorded) { throw 'INSTALLATION.json has no python_path' }
           Step 'second install keeps the choices' { powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Install.ps1" }
           $state = Get-Content -LiteralPath "$root\INSTALLATION.json" -Raw | ConvertFrom-Json
           if (-not $state.with_images -or -not $state.with_node_tools) { throw 'the second install dropped Pillow or the Node tools' }
