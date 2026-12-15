@@ -28,7 +28,7 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all.
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
 - **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot or Unreal to prove it.
-- **JSON everywhere.** Every command takes `--json` (`gimp-mcp` is the one exception: it is a stdio server). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}}` object with the message, the exit code and a hint; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
+- **JSON everywhere.** Every command takes `--json` (`mcp` and `gimp-mcp` are the exceptions: they are stdio servers). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}, "fix": ..., "next": ...}` envelope on stdout, stderr empty, with the message, the exit code, what to do and the exact command to run next; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
 - **One command proves it works.** `assetforge verify` runs every self-check (payload, recipe tables, a real end-to-end run in a temporary project, each provider's probe) and ends with a `failures` list; `--quick` is the few-second version for iterating.
 
 ![Terminal: assetforge doctor reports READY with Pillow 13, Node 26, glTF-Transform 4.5.1, the glTF validator, blender-skills 1.3.1, comfy-forge 0.11.0, img2threejs 2.0.1, ImageMagick 7.1.2, teardown 1.0.0 and the three audio runtimes all PASS; blender --version prints Blender 5.3.0; assetforge probe reads the showcase sword as 21,856 triangles over 61 meshes and 12 materials, validation PASS, fits generic, Godot and Minecraft but not Roblox, and names mesh-gameready as the next command](docs/presentation/screenshot-doctor-probe.png)
@@ -143,17 +143,17 @@ Guides: [game-ready meshes](docs/GAME-READY.md) · [textures and sprites](docs/T
 ```text
 assetforge --version
 assetforge brief [--refresh] [--json]          cold start: state, providers, every recipe in one line, next command
-assetforge doctor [--json]
+assetforge doctor [--full] [--json]
 assetforge verify [--quick] [--json]
-assetforge capabilities [--refresh] [--json]
-assetforge providers [--refresh] [--json]
+assetforge capabilities [--refresh] [--full] [--json]
+assetforge providers [--refresh] [--full] [--json]
 assetforge plan REQUEST...                      route a plain-language goal to recipes and commands (always JSON)
-assetforge blender-skills [--route NAME] [--json]
+assetforge blender-skills [--route NAME] [--full] [--json]
 assetforge probe PATH [--json]
 assetforge audio info|trim|loop|muffle|fade SRC [OUT] [options] [--json]
 assetforge video info|edit|loop|retime|timecode|timecode-read|frames SRC [OUT] [options] [--json]
 assetforge init [path] [--name NAME] [--json]
-assetforge recipes [list | RECIPE | show RECIPE] [--search WORDS] [--compact] [--json]
+assetforge recipes [list | RECIPE | show RECIPE] [--search WORDS] [--compact] [--full] [--json]
 assetforge run RECIPE [--input PATH | NAME=PATH] [--set KEY=VALUE] [--asset NAME] [--dry-run] [--detach] [--json]
 assetforge status [JOB_ID | --last] [--wait SECONDS] [--summary] [--tail N] [--json]
 assetforge jobs [--active] [--limit N] [--json]
@@ -170,7 +170,7 @@ assetforge mcp [--print-config]                 AssetForge's MCP server on stdio
 assetforge gimp-mcp [--root GIMP_MCP_CHECKOUT]        # MCP server on stdio, headless GIMP behind it
 ```
 
-Long runs detach: `run --detach` returns the job id at once, `status <id> --wait N` polls it (exiting with the job's own code), `cancel` stops it and its tools. The agent surface (brief, detached jobs, the MCP tools) is documented in [docs/AGENT-SURFACE.md](docs/AGENT-SURFACE.md); the runbook is [AGENTS.md](AGENTS.md).
+Listings (`doctor`, `capabilities`, `providers`, `recipes --json`, `blender-skills`) stay under 8 KB by default and print everything with `--full`; JSON is compact when piped. Long runs detach: `run --detach` returns the job id at once, `status <id> --wait N` polls it (exiting with the job's own code), `cancel` stops it and its tools. The agent surface (brief, detached jobs, the MCP tools) is documented in [docs/AGENT-SURFACE.md](docs/AGENT-SURFACE.md); the runbook is [AGENTS.md](AGENTS.md).
 
 `assetforge engines` reports the installed Unreal 5.9, Unity 6 and Godot 4 builds and their live-MCP routes — Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent), Unity-MCP per project and godot-mcp. `--print-config` prints the registration snippet for Claude Code, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON. It is read-only: nothing is registered or started until that engine is in use.
 
@@ -211,7 +211,7 @@ AssetForge stands alone. It can also be registered as a companion of the Ultimat
 - [Capabilities, providers and workflows](docs/CAPABILITIES.md) · [Architecture](docs/ARCHITECTURE.md) · [Providers](docs/PROVIDERS.md) · [Recipes](docs/RECIPES.md) · [Agent surface: brief, detached jobs, MCP](docs/AGENT-SURFACE.md)
 - [Game-ready meshes](docs/GAME-READY.md) · [Textures and sprites](docs/TEXTURES-SPRITES.md) · [Audio](docs/AUDIO.md)
 - [Upstream evaluations](docs/UPSTREAM-EVALUATIONS.md) · [Bundle integration](docs/UABS-INTEGRATION.md) · [Third-party notices](docs/THIRD-PARTY-NOTICES.md)
-- [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Decisions](https://github.com/SenjuWoo/AssetForge/blob/main/DECISIONS.md) · [State](https://github.com/SenjuWoo/AssetForge/blob/main/STATE.md) · [Validation evidence](https://github.com/SenjuWoo/AssetForge/blob/main/VALIDATION.md) · [Release process](https://github.com/SenjuWoo/AssetForge/blob/main/RELEASE.md)
+- [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Decisions](DECISIONS.md) · [Quality](QUALITY.md) · [Release process](RELEASE.md) · [State](https://github.com/SenjuWoo/AssetForge/blob/main/STATE.md) · [Open work](https://github.com/SenjuWoo/AssetForge/blob/main/PLAN.md)
 
 ## License
 

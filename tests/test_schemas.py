@@ -44,7 +44,7 @@ class SchemaTests(unittest.TestCase):
     def test_public_files_have_no_machine_paths(self):
         forbidden = [str(Path.home()).replace("\\", "/"), "C:/Users/", "Z:/Backup/"]
         for name in (
-            "README.md", "ROADMAP.md", "RELEASE.md", "RELEASE-NOTES.md",
+            "README.md", "RELEASE.md", "RELEASE-NOTES.md", "AGENTS.md", "QUALITY.md",
             "docs/ARCHITECTURE.md", "docs/PROVIDERS.md", "docs/RECIPES.md",
             "docs/THIRD-PARTY-NOTICES.md", "docs/UPSTREAM-EVALUATIONS.md",
             "docs/UABS-INTEGRATION.md", "docs/CAPABILITIES.md",

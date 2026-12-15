@@ -29,12 +29,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The runtime payload. State, plans, validation notes, tests, CI and lessons stay out.
+# The runtime payload plus every file AGENTS.md and README name (a test checks
+# that). STATE.md, PLAN.md, tests, CI and lessons are source-checkout only.
 PAYLOAD = [
-    "VERSION", "CHANGELOG.md", "LICENSE", "README.md", "ROADMAP.md", "SECURITY.md", "AGENTS.md",
+    "VERSION", "CHANGELOG.md", "LICENSE", "README.md", "SECURITY.md", "AGENTS.md", "CLAUDE.md",
+    "DECISIONS.md", "QUALITY.md", "RELEASE.md", "WORKSPACE_OWNERSHIP.md",
     "pyproject.toml", "uabs-companion.json",
     "START-HERE.bat", "Install.ps1", "Update.ps1", "assetforge.cmd", "assetforge", "forge_mcp.py",
-    "bin", "src", "schemas", "docs", "examples", "integration", "node-tools",
+    "bin", "src", "schemas", "docs", "examples", "integration", "node-tools", "scripts",
 ]
 
 
@@ -92,7 +94,7 @@ def build(ref: str, out: Path) -> dict:
     files = manifest(out / name)
     forbidden = [item["path"] for item in files
                  if item["path"].split("/", 1)[1].split("/")[0] in {"tests", "lesson-inbox", ".github", ".tools", ".venv"}
-                 or item["path"].split("/", 1)[1] in {"STATE.md", "PLAN.md", "VALIDATION.md", "INSTALLATION.json"}]
+                 or item["path"].split("/", 1)[1] in {"STATE.md", "PLAN.md", "INSTALLATION.json"}]
     if forbidden:
         raise BuildError(f"the archive holds files that must not ship: {', '.join(forbidden[:5])}")
     (out / "MANIFEST.json").write_text(
