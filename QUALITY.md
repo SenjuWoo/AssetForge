@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.23.0
-Commit: 670b189
+Commit: 0cf6440
 Date: 2026-12-15
 Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code
 Verdict: usable-with-gaps
@@ -18,7 +18,7 @@ Bar: glTF-Transform CLI and the Khronos validator for mesh checks; Substance/Ble
 | Robustness (errors, edge cases, bad input, other mods/apps) | 4 | cmd: every `--json` error is one envelope with `fix` and `next` and an empty stderr (tests for a missing argument, a mistyped command, a bad choice, a recipe error, a missing project); listings stay under 8 KB with every provider missing (mocked bare machine); `run(end_tree=True)` leaves no grandchild running (Windows job test), which fixes a teardown-film cleanup race seen once under load; `doctor`'s `install` check warns when the recorded Python or the `.venv` base is gone (unit tests). |
 | Code and data health (structure, no dead or copied leftovers) | 4 | cmd: `ruff check --select F,E9 src tests scripts forge_mcp.py` clean; one output helper (`_emit`/`_dumps`) replaces 36 indented dumps; stale `VALIDATION.md`, `ROADMAP.md` and a committed Blender cache file removed; the full gate's log holds no stray job output. |
 | Install, docs and packaging (a stranger can use it) | 4 | run: `Install.ps1` from Windows PowerShell 5.1 (PSModulePath cleared) rebuilt `.venv` from the base Python 3.14.11 instead of the Hermes-private one, Pillow/numpy and Node tools installed, PATH launcher reports 0.23.0; `-DryRun` with Hermes first on PATH skips it and picks the base Python; the built `AssetForge-0.23.0.zip` (180 files) holds every file AGENTS.md and README name and no STATE/PLAN/tests, and its `Install.ps1 -DryRun` runs. AGENTS.md is 5.8 KB with CLAUDE.md pointing at it. |
-| Evidence (what was really run or seen, not assumed) | 4 | run: full suite, full verify, byte sizes of every listing, the installer under PowerShell 5.1 with and without a tool-private Python first on PATH, the release archive built and scanned. NOT_TESTED: hosted CI and CodeQL on this commit (not pushed yet), rendering in an engine, Unity import, a real MCP SDK client. |
+| Evidence (what was really run or seen, not assumed) | 4 | run: full suite, full verify, byte sizes of every listing, the installer under PowerShell 5.1 with and without a tool-private Python first on PATH, the release archive built and scanned; the full suite re-run on the release tree (754 OK / 2 skipped); hosted CI (11 jobs) and CodeQL green on `0cf6440`, alerts 0/0/0; the published zip byte-identical to the local rebuild, attestation verified, installed from the extracted zip and on this PC with `doctor` exit 0. NOT_TESTED: rendering in an engine, Unity import, a real MCP SDK client. |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small
 gaps, 5 matches the bar. A 4 or 5 needs evidence from running, seeing or
@@ -33,7 +33,7 @@ than the lowest score allows.
 - `engine-check --engine unreal` proves import, not rendering; the Unreal MCP route is not handshaken against a running editor; Unity cannot be batch-launched without an activated licence.
 
 ## Not checked
-- Hosted CI, CodeQL and the published zip for 0.23.0 (release pending); bakes at 4096 on production-size meshes; morph playback and baked materials rendered in an engine; a real MOSS stall on a busy GPU; Roblox/Unity import; a real MCP SDK client.
+- Bakes at 4096 on production-size meshes; morph playback and baked materials rendered in an engine; a real MOSS stall on a busy GPU; Roblox/Unity import; a real MCP SDK client.
 
 ## Next to raise the score
 - Build and score one organic hero end to end with `organic-hero`; render a baked GLB in Godot and Unreal and compare with Cycles; handshake a real Unreal MCP client against an open editor; compare print-qa against a slicer's report.
