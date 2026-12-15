@@ -985,7 +985,9 @@ def teardown_capture(node: Path, root: Path, name: str, out_dir: Path, target: P
     if ffmpeg:
         env["FFMPEG"] = ffmpeg
     command = [str(node), str(script), name, "--out", str(target), *args]
-    result = run(command, timeout=timeout, cwd=out_dir, env=env)
+    # Nothing the capture starts is meant to outlive it: a headless Chromium
+    # still closing after node exits would keep out_dir busy.
+    result = run(command, timeout=timeout, cwd=out_dir, env=env, end_tree=True)
     result["command"] = command
     if result.get("timed_out"):
         raise AdapterError(f"teardown capture timed out after {timeout:g}s")

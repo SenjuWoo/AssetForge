@@ -2,6 +2,8 @@
 transparency, atlas limits before decoding, audio edits, the GPU lock, shared-file linking and offline retries.
 
 FFmpeg tests skip without FFmpeg; Pillow tests skip without Pillow. No model runs: stub workers stand in."""
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -337,14 +339,17 @@ class GpuLock(_Tmp):
         def waiter():
             with audio.gpu_lock(wait=30):
                 times["entered"] = time.monotonic()
-        with audio.gpu_lock(wait=0):
-            thread = threading.Thread(target=waiter)
-            thread.start()
-            time.sleep(0.6)
-            self.assertNotIn("entered", times)
-            times["released"] = time.monotonic()
-        thread.join(30)
+        notice = io.StringIO()
+        with mock.patch.dict(os.environ, {"ASSETFORGE_JSON": ""}), contextlib.redirect_stderr(notice):
+            with audio.gpu_lock(wait=0):
+                thread = threading.Thread(target=waiter)
+                thread.start()
+                time.sleep(0.6)
+                self.assertNotIn("entered", times)
+                times["released"] = time.monotonic()
+            thread.join(30)
         self.assertGreaterEqual(times["entered"], times["released"])
+        self.assertIn("waiting for the GPU", notice.getvalue())
 
 
 # ------------------------------------------------------------ shared files

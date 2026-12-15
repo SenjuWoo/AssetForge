@@ -1,6 +1,8 @@
 """0.19.0: loose-file validate, GPU tenant reading, the audio stall watchdog, the SDF sculpt,
 print-QA, clay-sheet and flatten routes."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -187,13 +189,16 @@ class AudioWatchdogTests(unittest.TestCase):
             os.environ.pop("ASSETFORGE_AUDIO_MIN_FREE_MIB", None)
             w.vram_free_mib = lambda: (8000, 16000)
             result = {}
-            w.check_vram(result, "MOSS", 10500)
-            self.assertIn("8000 of 16000", result["warnings"][0])
-            w.vram_free_mib = lambda: (2000, 16000)
-            with self.assertRaises(RuntimeError):
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                w.check_vram(result, "MOSS", 10500)
+                self.assertIn("8000 of 16000", result["warnings"][0])
+                w.vram_free_mib = lambda: (2000, 16000)
+                with self.assertRaises(RuntimeError):
+                    w.check_vram({}, "MOSS", 10500)
+                os.environ["ASSETFORGE_AUDIO_MIN_FREE_MIB"] = "0"
                 w.check_vram({}, "MOSS", 10500)
-            os.environ["ASSETFORGE_AUDIO_MIN_FREE_MIB"] = "0"
-            w.check_vram({}, "MOSS", 10500)
+            self.assertIn("warning: MOSS needs about 10500 MiB", said.getvalue())
             os.environ["ASSETFORGE_AUDIO_STALL_SECONDS"] = "12"
             self.assertEqual(w.stall_limit(300.0), 12.0)
             os.environ["ASSETFORGE_AUDIO_STALL_SECONDS"] = "nonsense"
@@ -232,7 +237,10 @@ class WhisperLongTakeTests(unittest.TestCase):
                 raise ValueError("more than 3000 mel input features")
 
         record = {}
-        w.listen(Broken(), record, [0.0] * 16000, 16000, "english", "hello")
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            w.listen(Broken(), record, [0.0] * 16000, 16000, "english", "hello")
+        self.assertIn("transcript check failed", said.getvalue())
         self.assertEqual(record["asr_text"], "")
         self.assertIn("3000 mel", record["asr_error"])
         self.assertEqual(record["asr_similarity"], 0.0)

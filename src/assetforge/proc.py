@@ -97,6 +97,42 @@ class KillOnClose:
             return False
         return bool(self._kernel32.TerminateJobObject(self.handle, code))
 
+    def active(self) -> int | None:
+        """How many processes in the job are still running (None when unknown)."""
+        if not self.handle:
+            return None
+        try:
+            from ctypes import wintypes
+
+            class _Accounting(self._ctypes.Structure):
+                _fields_ = [("TotalUserTime", self._ctypes.c_int64), ("TotalKernelTime", self._ctypes.c_int64),
+                            ("ThisPeriodTotalUserTime", self._ctypes.c_int64),
+                            ("ThisPeriodTotalKernelTime", self._ctypes.c_int64),
+                            ("TotalPageFaultCount", wintypes.DWORD), ("TotalProcesses", wintypes.DWORD),
+                            ("ActiveProcesses", wintypes.DWORD), ("TotalTerminatedProcesses", wintypes.DWORD)]
+
+            info = _Accounting()
+            query = self._kernel32.QueryInformationJobObject
+            query.argtypes = [wintypes.HANDLE, self._ctypes.c_int, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID]
+            if not query(self.handle, 1, self._ctypes.byref(info), self._ctypes.sizeof(info), None):
+                return None
+            return int(info.ActiveProcesses)
+        except (OSError, AttributeError, ValueError, TypeError):
+            return None
+
+    def end_and_wait(self, timeout: float = 10.0) -> None:
+        """End whatever is still in the job and wait (bounded) until it is gone,
+        so its open files and working folders are released when this returns."""
+        if not self.handle:
+            return
+        import time
+
+        if self.active():
+            self.terminate()
+            deadline = time.monotonic() + timeout
+            while (self.active() or 0) > 0 and time.monotonic() < deadline:
+                time.sleep(0.05)
+
     def release(self) -> None:
         """Close the job without ending what is still in it. Used after a
         child finished normally: a program it started on purpose to outlive
