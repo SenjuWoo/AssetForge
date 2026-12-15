@@ -13,7 +13,7 @@ assetforge probe PATH --json      what a file or folder is, and the recipe comma
 
 `brief` replaces the old six-command discovery (it carries what `capabilities`, `providers` and `recipes` said, in about 13 KB instead of 183 KB); use those when you need the full detail, and `plan "<plain-language request>"` to route a goal to recipes. Discovery commands (`brief`, `capabilities`, `providers`) reuse provider detection for two minutes; `--refresh` re-detects, and `doctor` always detects fresh. Route with `probe` before choosing a recipe: its `recommend` list holds complete commands.
 
-Over MCP (`assetforge mcp`, or `python forge_mcp.py`): start with the `brief`, `plan` and `probe` tools; `run_recipe` starts a detached job and waits a bounded time, `job` polls it, `cancel` stops it. `assetforge mcp --print-config` prints host registration snippets. Details: `docs/AGENT-SURFACE.md`.
+Over MCP (`assetforge mcp`, or `python forge_mcp.py`): start with the `brief`, `plan` and `probe` tools; `run_recipe` starts a detached job and waits a bounded time, `job` polls it, `cancel` stops it. `assetforge mcp --print-config` prints host registration snippets; `assetforge engines --print-config` does the same for each installed engine's live MCP (Unreal 5.9's built-in Unreal MCP, Unity-MCP, godot-mcp). Details: `docs/AGENT-SURFACE.md`.
 
 ## Contract
 
@@ -26,7 +26,7 @@ Over MCP (`assetforge mcp`, or `python forge_mcp.py`): start with the `brief`, `
 
 1. `assetforge init <folder>` once. All writes go under that project; a source file is never modified.
 2. `assetforge run <recipe> --input <path> [--input name=path] [--set key=value] --json`. `--dry-run` shows the steps and missing providers first. Prefer `--detach` for anything that can take minutes: it returns the job id at once, `status <id> --wait <seconds>` polls it (and exits with the job's own exit code once finished; `0` while still running, with `"done": false`), `cancel <id>` stops it and its tools, `jobs --active` lists what is running. A detached worker's own `--json` answer is kept at `.assetforge/jobs/<id>/result.json`.
-3. `assetforge validate <asset> --json` (or `validate path/to/file.glb` for a loose file, no project), then `assetforge export <asset> --target roblox|godot|generic|minecraft --dry-run --json`.
+3. `assetforge validate <asset> --json` (or `validate path/to/file.glb` for a loose file, no project), then `assetforge export <asset> --target roblox|godot|unreal|unity|generic|minecraft --dry-run --json`.
 4. On a failure read `assetforge status --last --json`: the failed step carries the tool's own message. `status <id> --summary` prints the compact job view (current step, step outcomes, validation counts, outputs, next commands) instead of the full record; `--tail N` adds run-log lines. A job whose worker died without finishing is closed as `FAILED` by `status` itself, with the reason named.
 
 ## What you cannot draw, AssetForge makes

@@ -18,7 +18,6 @@ Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work
 - Environment repaired before the gate: `.tools/node_modules` and `teardown/node_modules` were missing (git-ignored local state); restored with `npm ci` in each. The full suite's first run failed exactly those 5 tests; re-run 5 OK. A second full-suite run under Hermes' bundled python (no numpy) failed to import `test_lessons_0200`; the gate runs under the system Python 3.14.11 or `.venv`.
 - Facts behind the engine routes came from Epic's 5.9 docs (Unreal MCP page, Unreal Assistant/ACP page, glTF import page, audio import page) fetched 2026-12-14; Unity glTFast 6.22.0 from the Unity package registry; `@coding-solo/godot-mcp@0.1.1` and `unity-mcp-cli@2.0.1` from npm (bundle pins 1.11.1).
 - Bundle side (not edited): lesson/prompt handed to the bundle owner for an `engine-unreal` profile (HTTP `http://127.0.0.1:8000/mcp`), `game-unreal` recipe, `evaluated_not_shipped` note, `GODOT_PATH` setup, and the missing AssetForge route in `task-recipes.json`.
-- Left as-is: two AGENTS.md lines (16: `mcp --print-config` host list; 29: export target list) — the protected-file write approval timed out in this session.
 
 ## Known good (0.21.2, 2026-12-12)
 
