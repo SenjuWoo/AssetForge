@@ -36,24 +36,77 @@ ERROR_KINDS = {
     EXIT_RUN: "run",
 }
 
-# Set by main(): whether this invocation asked for JSON, and its argv (so an
-# argparse error, raised before the arguments exist, can still answer in JSON).
+# Set by main(): whether this invocation asked for JSON, its argv (so an
+# argparse error, raised before the arguments exist, can still answer in JSON)
+# and the sub-command it named (so an error can name the help to read next).
 _JSON = False
 _ARGV: list[str] = []
+_COMMAND = ""
+
+# What to do about an error of each kind when the error itself names no fix.
+FIXES = {
+    EXIT_USAGE: "correct the command line; `next` shows the arguments this command takes",
+    EXIT_NOT_FOUND: "check the name or path; `next` shows what exists here",
+    EXIT_PROVIDER: "install the missing tool or set the variable that selects it; `next` names it",
+    EXIT_VALIDATION: "read the failing checks and fix the input, the parameters or the budget",
+    EXIT_RUN: "read the failed step's message; `next` shows the job",
+}
 
 
-def _fail(message: str, code: int, hint: str | None = None, job: dict | None = None) -> int:
-    """Report an error and return its exit code. Plain text always goes to
-    stderr; with --json one error object also goes to stdout."""
-    print(f"error: {message}", file=sys.stderr)
-    if _JSON:
-        error = {"message": message, "code": code, "kind": ERROR_KINDS.get(code, "run")}
-        if hint:
-            error["hint"] = hint
-        payload: dict = {"schema": 1, "error": error}
-        if job is not None:
-            payload["job"] = job
-        print(json.dumps(payload, indent=2))
+def _pretty() -> bool:
+    """Indented JSON for a person at a terminal (or ASSETFORGE_PRETTY=1);
+    compact when stdout is a pipe or a file, which is how agents read it."""
+    flag = os.environ.get("ASSETFORGE_PRETTY", "").strip().lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    if flag in ("0", "false", "no"):
+        return False
+    try:
+        return bool(sys.stdout.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
+def _dumps(value) -> str:
+    return json.dumps(value, indent=2) if _pretty() else json.dumps(value, separators=(",", ":"))
+
+
+def _emit(value) -> None:
+    print(_dumps(value))
+
+
+def _default_next(code: int) -> str:
+    command = _COMMAND or ""
+    if code == EXIT_PROVIDER:
+        return "assetforge doctor --json"
+    if code == EXIT_NOT_FOUND and not command:
+        return "assetforge brief --json"
+    if code in (EXIT_VALIDATION, EXIT_RUN) and command in ("run", "status"):
+        return "assetforge status --last --summary"
+    return f"assetforge {command} --help" if command else "assetforge brief --json"
+
+
+def _fail(message: str, code: int, hint: str | None = None, job: dict | None = None,
+          next_command: str | None = None) -> int:
+    """Report an error and return its exit code. Without --json: one plain
+    `error:` line on stderr. With --json: one envelope on stdout and nothing on
+    stderr, carrying `error` (message, code, kind, hint), `fix` (what to do) and
+    `next` (the exact command to run next)."""
+    if not _JSON:
+        print(f"error: {message}", file=sys.stderr)
+        return code
+    error = {"message": message, "code": code, "kind": ERROR_KINDS.get(code, "run")}
+    if hint:
+        error["hint"] = hint
+    hint_is_command = bool(hint and hint.startswith("assetforge "))
+    follow = next_command or (hint.split("  ")[0].strip() if hint_is_command else _default_next(code))
+    payload: dict = {"schema": 1, "error": error,
+                     "fix": (f"run `{follow}`, then retry" if hint_is_command
+                             else hint or FIXES.get(code, FIXES[EXIT_RUN])),
+                     "next": follow}
+    if job is not None:
+        payload["job"] = job
+    _emit(payload)
     return code
 
 
@@ -152,6 +205,38 @@ def _parse_sets(values: list[str]) -> dict[str, str]:
 
 
 # ------------------------------------------------------------------ doctor
+def install_record_check(root: Path | None = None) -> dict | None:
+    """What Install.ps1 recorded, and whether the paths it configured still
+    exist (the base Python .venv was built from). None outside an installed
+    checkout (a wheel, CI)."""
+    root = root or Path(__file__).resolve().parents[2]
+    record = root / "INSTALLATION.json"
+    if not record.is_file():
+        return None
+    fix = "powershell -NoProfile -ExecutionPolicy Bypass -File Install.ps1 (rebuilds .venv from a base Python)"
+    try:
+        data = json.loads(record.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return {"id": "install", "group": "toolchain", "status": "WARNING",
+                "detail": f"INSTALLATION.json cannot be read: {exc}", "fix": fix}
+    gone = []
+    python_path = str(data.get("python_path") or "")
+    if python_path and not Path(python_path).is_file():
+        gone.append(f"python_path {python_path}")
+    cfg = root / ".venv" / "pyvenv.cfg"
+    if cfg.is_file():
+        for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "home" and value.strip() and not Path(value.strip()).is_dir():
+                gone.append(f".venv home {value.strip()}")
+    if gone:
+        return {"id": "install", "group": "toolchain", "status": "WARNING",
+                "detail": "configured path(s) no longer exist: " + "; ".join(gone), "fix": fix}
+    detail = f"installed {data.get('version')} with Python {data.get('python')}"
+    return {"id": "install", "group": "toolchain", "status": "PASS",
+            "detail": detail + (f" ({python_path})" if python_path else "")}
+
+
 def cmd_doctor(args) -> int:
     from . import providers, recipes, selfcheck
 
@@ -166,6 +251,9 @@ def cmd_doctor(args) -> int:
         **({} if python_ok else {"fix": "install Python 3.11 or newer and reinstall AssetForge with it"}),
     })
     checks.append({"id": "core", "group": "toolchain", "status": "PASS", "detail": f"assetforge {__version__} imports"})
+    install = install_record_check()
+    if install:
+        checks.append(install)
     for item in selfcheck.payload_checks():
         checks.append({key: value for key, value in item.items() if key in ("id", "status", "detail", "fix", "file")}
                       | {"group": "payload"})
@@ -189,9 +277,10 @@ def cmd_doctor(args) -> int:
             "status": "PASS" if item["available"] else "WARNING",
             "detail": (f"{item.get('version') or 'available'} {item.get('path') or ''}").strip()
             if item["available"]
-            else item.get("reason", "not available"),
+            else "not available",
         }
         if not item["available"]:
+            # The reason already says what to install or which variable to set.
             check["fix"] = item.get("reason") or f"install {item['id']} or set the variable that selects it"
         checks.append(check)
         if item.get("notice"):
@@ -207,11 +296,17 @@ def cmd_doctor(args) -> int:
         "platform": sys.platform,
         "project": str(project.root) if project else None,
         "checks": checks,
-        "providers": provider_list,
+        # The checks already carry each provider's version, path and fix; the
+        # full provider records (capabilities, details) come with --full.
+        "providers": provider_list if getattr(args, "full", False) else {
+            "available": [item["id"] for item in provider_list if item.get("available")],
+            "missing": [item["id"] for item in provider_list if not item.get("available")]},
         "state": "BLOCKED" if failed else ("DEGRADED" if degraded else "READY"),
     }
+    if not getattr(args, "full", False):
+        report["full"] = "assetforge doctor --json --full"
     if args.json:
-        print(json.dumps(report, indent=2))
+        _emit(report)
     else:
         print(f"AssetForge {__version__}  {report['state']}")
         for group in ("toolchain", "payload", "project", "providers"):
@@ -232,7 +327,7 @@ def cmd_verify(args) -> int:
     project, _ = _soft_project()
     payload = selfcheck.run(quick=args.quick, project=project)
     if args.json:
-        print(json.dumps(payload, indent=2))
+        _emit(payload)
     else:
         for item in payload["checks"]:
             print(f"{item['status']:<8} {item['id']:<28} {item['seconds']:>6.2f}s  {item['detail']}")
@@ -320,11 +415,26 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
     return {"schema": 1, "version": __version__, "capabilities": capabilities, "commands": command_list()}
 
 
+def _bounded_capabilities(payload: dict) -> dict:
+    """The default listing: one short row per capability and the command names.
+    Notes, providers and every command's flags come with --full."""
+    rows = []
+    for item in payload["capabilities"]:
+        row = {"id": item["id"], "status": item["status"]}
+        if "available" in item:
+            row["available"] = bool(item["available"])
+        rows.append(row)
+    return {"schema": payload["schema"], "version": payload["version"], "capabilities": rows,
+            "commands": [item["name"] for item in payload["commands"]],
+            "full": "assetforge capabilities --json --full",
+            "next": "assetforge <command> --help for one command's options"}
+
+
 def cmd_capabilities(args) -> int:
     project, _ = _soft_project()
     payload = capabilities_payload(project, refresh=getattr(args, "refresh", False))
     if args.json:
-        print(json.dumps(payload, indent=2))
+        _emit(payload if getattr(args, "full", False) else _bounded_capabilities(payload))
     else:
         for item in payload["capabilities"]:
             extra = " available" if item.get("available") else ""
@@ -346,7 +456,7 @@ def cmd_plan(args) -> int:
                       "next": f"assetforge recipes show {item['id']} --json"})
     result = agent.plan(request, build_parser(), "assetforge", extra, limit=6)
     result["start"] = "assetforge probe <file-or-folder> names the recipes for an existing file"
-    print(json.dumps(result, indent=2))
+    _emit(result)
     return 0
 
 
@@ -356,13 +466,34 @@ def cmd_providers(args) -> int:
     project, _ = _soft_project()
     items = providers.detect_cached(project, refresh=getattr(args, "refresh", False))
     if args.json:
-        print(json.dumps({"schema": 1, "providers": items}, indent=2))
+        if getattr(args, "full", False):
+            _emit({"schema": 1, "providers": items})
+        else:
+            _emit({"schema": 1, "providers": [_short_provider(item) for item in items],
+                   "full": "assetforge providers --json --full"})
     else:
         for item in items:
             state = "available" if item["available"] else "missing"
             version = f" {item['version']}" if item.get("version") else ""
             print(f"{item['id']:<16} {state:<9}{version}  {item.get('path') or item.get('reason', '')}")
     return 0
+
+
+def _clip(text: str, limit: int) -> str:
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return cut + "..."
+
+
+def _short_provider(item: dict) -> dict:
+    row = {"id": item.get("id"), "available": bool(item.get("available")), "version": item.get("version")}
+    if item.get("available"):
+        row["path"] = item.get("path")
+    else:
+        row["reason"] = item.get("reason") or "not available"
+    return row
 
 
 def cmd_blender_skills(args) -> int:
@@ -376,12 +507,12 @@ def cmd_blender_skills(args) -> int:
     provider = providers.get("blender-skills", project)
     if not provider.get("available"):
         if args.json:
-            print(json.dumps({
+            _emit({
                 "schema": 1,
-                "provider": provider,
+                "provider": provider if args.full else _short_provider(provider),
                 "skills": [],
                 "routes": blenderskills.ROUTES,
-            }, indent=2))
+            })
         else:
             print(f"blender-skills unavailable: {provider.get('reason')}", file=sys.stderr)
         return EXIT_PROVIDER
@@ -395,8 +526,15 @@ def cmd_blender_skills(args) -> int:
         "skills": selected,
         "routes": blenderskills.ROUTES,
     }
+    if not args.full:
+        # One short row per skill; each SKILL.md is <skills_dir>/<name>/SKILL.md.
+        payload["provider"] = _short_provider(provider)
+        payload["skills_dir"] = details.get("skills_dir")
+        payload["skills"] = [{"name": item["name"], "version": item.get("version"),
+                              "summary": _clip(item.get("description") or "", 100)} for item in selected]
+        payload["full"] = "assetforge blender-skills --json --full"
     if args.json:
-        print(json.dumps(payload, indent=2))
+        _emit(payload)
     else:
         for item in selected:
             version = f" {item['version']}" if item.get("version") else ""
@@ -436,7 +574,7 @@ def cmd_audio_setup(args) -> int:
         if progress is not None:
             payload["progress"] = progress
         if args.json:
-            print(json.dumps(payload, indent=2))
+            _emit(payload)
         else:
             print(f"linked {result['linked']} identical files; {_gib(before['disk_bytes'])} -> {_gib(after['disk_bytes'])} on disk"
                   + (f"; {result['failed']} could not be linked" if result["failed"] else ""))
@@ -445,7 +583,7 @@ def cmd_audio_setup(args) -> int:
         usage = {"runtimes": audio.disk_usage([audio.home() / "envs"]), "models": audio.disk_usage([audio.hf_home()])}
         payload = {"schema": 1, "home": str(audio.home()), "runtimes": [audio.runtime_state(name) for name in names], "disk": usage}
         if args.json:
-            print(json.dumps(payload, indent=2))
+            _emit(payload)
         else:
             print(f"audio home {payload['home']}")
             for item in payload["runtimes"]:
@@ -461,8 +599,8 @@ def cmd_audio_setup(args) -> int:
         return _fail(str(exc), EXIT_PROVIDER)
     ok = all(item["ok"] for item in results)
     if args.json:
-        print(json.dumps({"schema": 1, "home": str(audio.home()), "results": results, "ok": ok,
-                          "progress": progress}, indent=2))
+        _emit({"schema": 1, "home": str(audio.home()), "results": results, "ok": ok,
+               "progress": progress})
     else:
         for item in results:
             if item["ok"]:
@@ -485,7 +623,7 @@ def cmd_motion_setup(args) -> int:
         payload = {"schema": 1, "home": str(motion.home()), "runtimes": [state],
                    "disk": motion.audio.disk_usage([motion.home()])}
         if args.json:
-            print(json.dumps(payload, indent=2))
+            _emit(payload)
         else:
             print(f"motion home {payload['home']}")
             print(f"  {state['id']:<14} {'ready' if state['available'] else 'missing':<8} {state['details']['licenses']}  {state.get('reason') or ''}")
@@ -497,8 +635,8 @@ def cmd_motion_setup(args) -> int:
         return _fail(str(exc), EXIT_PROVIDER)
     ok = all(item["ok"] for item in results)
     if args.json:
-        print(json.dumps({"schema": 1, "home": str(motion.home()), "results": results, "ok": ok,
-                          "progress": progress}, indent=2))
+        _emit({"schema": 1, "home": str(motion.home()), "results": results, "ok": ok,
+               "progress": progress})
     else:
         for item in results:
             if item["ok"]:
@@ -519,7 +657,7 @@ def cmd_probe(args) -> int:
     except FileNotFoundError as exc:
         return _fail(f"no such file or folder: {exc}", EXIT_NOT_FOUND)
     if args.json:
-        print(json.dumps(report, indent=2))
+        _emit(report)
     else:
         print(probe_lib.render(report))
     return EXIT_VALIDATION if any(item["status"] == "FAIL" for item in report["findings"]) else 0
@@ -528,7 +666,7 @@ def cmd_probe(args) -> int:
 def _recipe_row(recipe: dict, available: dict | None = None) -> dict:
     """One recipe in one line: what it is called, what it eats, whether it can
     run here. The compact index `brief` and `recipes --compact` share, so an
-    agent can scan all 44 recipes for the cost of a paragraph."""
+    agent can scan every recipe for the cost of a paragraph."""
     from . import runner
 
     spec = recipe.get("input") or {}
@@ -537,10 +675,8 @@ def _recipe_row(recipe: dict, available: dict | None = None) -> dict:
         others = [item.get("kind") for item in (recipe.get("inputs") or {}).values()]
         kind = next((item for item in others if item), None)
     row = {"id": recipe["id"], "title": recipe.get("title", ""), "input": kind}
-    if available is not None:
-        # Params stay out of this index: `recipes --compact` carries them, and
-        # one recipe's contract is read with `recipes show <id>` when chosen.
-        row["n_params"] = len(recipe.get("params") or {})
+    # Params stay out of this index: `recipes --compact` carries their names, and
+    # one recipe's contract is read with `recipes show <id>` when chosen.
     if available is not None:
         required, _optional = runner.needs(recipe, {})
         missing = [name for name in required if not (available.get(name) or {}).get("available")]
@@ -564,7 +700,8 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
                     "version": available.get(name, {}).get("version"),
                     "mcp": engines.summary(name, available.get(name))}
                    for name in engines.ENGINES if name in available]
-    rows = [_recipe_row(recipe, available)
+    # The input kind stays in `recipes --json`; brief keeps id, title and readiness.
+    rows = [{key: value for key, value in _recipe_row(recipe, available).items() if key != "input"}
             for recipe in sorted(recipe_lib.load_all(project, []).values(), key=lambda item: item["id"])]
     ready = all(item.get("available") for item in items if item["id"] in ("pillow",)) and project is not None and not problem
     state = "BLOCKED" if problem or sys.version_info < (3, 11) else "READY" if ready else "DEGRADED"
@@ -585,12 +722,16 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
         "project_error": problem,
         "providers": {
             "ready": sorted(item["id"] for item in items if item.get("available")),
-            "missing": [{"id": item["id"], "reason": item.get("reason") or "not available"}
-                        for item in items if not item.get("available")],
+            # Ids only: `doctor --json` names each one's fix; brief stays small on
+            # a machine where most optional tools are absent.
+            "missing": sorted(item["id"] for item in items if not item.get("available")),
+            "why": "assetforge doctor --json",
         },
         "recipes": rows,
         "engines": engine_rows,
-        "commands": agent.brief(build_parser()),
+        # Top-level command names; `assetforge <command> --help` (or
+        # `capabilities --json --full`) has each one's help and flags.
+        "commands": [name for name in agent.brief(build_parser()) if " " not in name],
         "targets": _profile_ids(),
         "exit_codes": {"0": "success", "2": "usage or recipe error", "3": "missing project, asset or job",
                        "4": "provider unavailable", "5": "validation or budget failed", "6": "run failed"},
@@ -612,14 +753,14 @@ def cmd_brief(args) -> int:
     project, problem = _soft_project()
     payload = brief_payload(project, problem, refresh=args.refresh)
     if args.json:
-        print(json.dumps(payload, indent=2))
+        _emit(payload)
     else:
         print(f"AssetForge {payload['version']}  {payload['state']}")
         print(f"project: {payload['project'] or '(none; assetforge init . )'}")
         print(f"providers ready: {', '.join(payload['providers']['ready'])}")
         missing = payload["providers"]["missing"]
         if missing:
-            print(f"providers missing: {', '.join(item['id'] for item in missing)} (assetforge doctor --json says why)")
+            print(f"providers missing: {', '.join(missing)} (assetforge doctor --json says why)")
         for row in payload["recipes"]:
             state = "ready" if row["ready"] else f"needs {', '.join(row['needs'])}"
             print(f"  {row['id']:<24} [{state}] {row['title']}")
@@ -742,7 +883,7 @@ def cmd_video(args) -> int:
             result = video_lib.frames(ff, src, out, args.count, crop=args.crop, scale=args.scale, gray=args.gray)
     except video_lib.VideoError as exc:
         return _fail(str(exc), EXIT_RUN)
-    print(json.dumps({"schema": 1, **result}, indent=2))
+    _emit({"schema": 1, **result})
     return 0
 
 
@@ -774,7 +915,7 @@ def cmd_audio(args) -> int:
             result = audioedit.fade(ff, src, out, fade_in=args.fade_in, fade_out=args.fade_out)
     except audioedit.AudioEditError as exc:
         return _fail(str(exc), EXIT_RUN)
-    print(json.dumps({"schema": 1, **result}, indent=2))
+    _emit({"schema": 1, **result})
     return 0
 
 
@@ -805,7 +946,7 @@ def cmd_engine_check(args) -> int:
         report = {"schema": 1, "source": str(source), "engine": args.engine, "engine_version": provider.get("version"),
                   "status": "FAIL", "error": str(exc)}
         if args.json:
-            print(json.dumps(report, indent=2))
+            _emit(report)
         else:
             print(f"FAIL  {label} {provider.get('version')} could not use {source.name}: {exc}", file=sys.stderr)
         return EXIT_VALIDATION
@@ -814,7 +955,7 @@ def cmd_engine_check(args) -> int:
     report = {"schema": 1, "source": str(source), "status": status, "engine": args.engine,
               "evidence": evidence, "not_tested": ["rendering", "materials on screen", "animation playback", "physics"], **result}
     if args.json:
-        print(json.dumps(report, indent=2))
+        _emit(report)
     else:
         print(f"{status}  {label} {result['engine_version']} {verb} {source.name}")
         print(f"  meshes {result['meshes']}  skeletons {result['skeletons']}  animations {len(result['animations'])}")
@@ -837,9 +978,8 @@ def cmd_engines(args) -> int:
         by_id = {item["id"]: item for item in items}
         wanted = [args.engine] if args.engine else list(engine_lib.ENGINES)
         if args.json:
-            print(json.dumps({"schema": 1,
-                              "snippets": {name: engine_lib.snippets_for(name, by_id.get(name)) for name in wanted}},
-                             indent=2))
+            _emit({"schema": 1,
+                   "snippets": {name: engine_lib.snippets_for(name, by_id.get(name)) for name in wanted}})
         else:
             print("\n".join(engine_lib.render(name, by_id.get(name)) for name in wanted))
         return 0
@@ -848,7 +988,7 @@ def cmd_engines(args) -> int:
     except KeyError:
         return _fail(f"unknown engine {args.engine!r}", EXIT_USAGE, hint="engines are: unreal, unity, godot")
     if args.json:
-        print(json.dumps(payload, indent=2))
+        _emit(payload)
     else:
         for row in payload["engines"]:
             state = "ready" if row["available"] else "missing"
@@ -888,7 +1028,7 @@ def cmd_measure_profile(args) -> int:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
     if args.json:
-        print(json.dumps(table, indent=2))
+        _emit(table)
     else:
         print(f"{len(table['rows'])} rows, {table['height_m']:g} m tall, up to {table['max_width_m']:g} m wide"
               + (f" -> {args.out}" if args.out else ""))
@@ -921,7 +1061,7 @@ def cmd_fidelity(args) -> int:
         return _fail(str(exc), EXIT_USAGE)
     result["mesh"] = str(mesh)
     if args.json:
-        print(json.dumps(result, indent=2))
+        _emit(result)
     else:
         print(f"{result['status']}  {result['detail']}")
         if result.get("overlay"):
@@ -940,7 +1080,7 @@ def cmd_init(args) -> int:
                      hint=f"assetforge init {root.parent / (root.stem + '-assets')} --json")
     project = Project.init(root, args.name)
     if args.json:
-        print(json.dumps({"schema": 1, "project": project.data["name"], "root": str(project.root)}, indent=2))
+        _emit({"schema": 1, "project": project.data["name"], "root": str(project.root)})
     else:
         print(f"project {project.data['name']} at {project.root}")
     return 0
@@ -948,7 +1088,7 @@ def cmd_init(args) -> int:
 
 def _show_recipe(recipe: dict, as_json: bool) -> None:
     if as_json:
-        print(json.dumps(recipe, indent=2))
+        _emit(recipe)
         return
     print(f"{recipe['id']}  {recipe['title']}")
     print(recipe.get("description", ""))
@@ -995,10 +1135,13 @@ def cmd_recipes(args) -> int:
                 row = _recipe_row(item)
                 row["params"] = sorted(item.get("params") or {})
                 rows.append(row)
-            print(json.dumps(rows, indent=2))
+            _emit(rows)
+        elif args.full:
+            # Every recipe's whole contract; broken project recipes are reported by doctor and verify.
+            _emit(items)
         else:
-            # A bare list, as always; broken project recipes are reported by doctor and verify.
-            print(json.dumps(items, indent=2))
+            # A bare list of one-line rows; `recipes show ID` (or --full) is the contract.
+            _emit([_recipe_row(item) for item in sorted(items, key=lambda row: row["id"])])
     elif args.compact:
         for item in sorted(items, key=lambda row: row["id"]):
             row = _recipe_row(item)
@@ -1033,7 +1176,7 @@ def cmd_run(args) -> int:
     if args.dry_run:
         report, _, _ = execute(project, recipe, inputs, params, args.asset, dry_run=True)
         if args.json:
-            print(json.dumps(report, indent=2))
+            _emit(report)
         else:
             print(f"dry run: {recipe['id']}")
             for step in report["steps"]:
@@ -1080,8 +1223,8 @@ def cmd_run(args) -> int:
         job, pid = job_lib.spawn(project, recipe["id"], params, argv, sources=sources)
         view = job_lib.summarize(project, job)
         if args.json:
-            print(json.dumps({"schema": 1, "job": view,
-                              "next": [f"assetforge status {job.id} --wait 30 --json"]}, indent=2))
+            _emit({"schema": 1, "job": view,
+                   "next": [f"assetforge status {job.id} --wait 30 --json"]})
         else:
             print(f"job {job.id} QUEUED (worker pid {pid})")
             print(f"poll: assetforge status {job.id} --wait 30")
@@ -1120,8 +1263,8 @@ def cmd_run(args) -> int:
         existing.data["exit_code"] = code
         existing.save()
     if args.json:
-        print(json.dumps({"job": job.data, "asset": asset.manifest,
-                          "summary": job_lib.summarize(project, job, asset)}, indent=2))
+        _emit({"job": job.data, "asset": asset.manifest,
+               "summary": job_lib.summarize(project, job, asset)})
     else:
         print(f"job {job.id} {job.data['status']}")
         print(f"asset {asset.id}")
@@ -1158,12 +1301,12 @@ def cmd_status(args) -> int:
         return _fail("no jobs yet", EXIT_NOT_FOUND)
     if args.summary or getattr(args, "tail", 0):
         view = job_lib.summarize(project, job, tail_lines=args.tail)
-        print(json.dumps(view, indent=2) if args.json or args.summary else _status_text(job, view))
+        print(_dumps(view) if args.json or args.summary else _status_text(job, view))
     elif args.json:
         data = dict(job.data)
         data["done"] = job.data.get("status") in job_lib.TERMINAL
         data["alive"] = job_lib.alive(job)
-        print(json.dumps(data, indent=2))
+        _emit(data)
     else:
         print(_status_text(job, job_lib.summarize(project, job)))
     if getattr(args, "wait", 0) and job.data.get("status") in job_lib.TERMINAL:
@@ -1194,8 +1337,8 @@ def cmd_jobs(args) -> int:
             continue
         rows.append(job_lib.summarize(project, job))
     if args.json:
-        print(json.dumps({"schema": 1, "jobs": rows,
-                          "active": sum(1 for row in rows if not row["done"])}, indent=2))
+        _emit({"schema": 1, "jobs": rows,
+               "active": sum(1 for row in rows if not row["done"])})
     else:
         for row in rows:
             current = f"  ({row['current']})" if row.get("current") else ""
@@ -1221,8 +1364,8 @@ def cmd_cancel(args) -> int:
         job.save()
     if args.json:
         if cancelled or job.data.get("status") in job_lib.TERMINAL:
-            print(json.dumps({"schema": 1, "cancelled": cancelled, "message": message,
-                              "job": job_lib.summarize(project, job)}, indent=2))
+            _emit({"schema": 1, "cancelled": cancelled, "message": message,
+                   "job": job_lib.summarize(project, job)})
             return 0
         return _fail(message, EXIT_RUN, hint=f"assetforge status {job.id} --json")
     if cancelled or job.data.get("status") in job_lib.TERMINAL:
@@ -1241,7 +1384,7 @@ def cmd_inspect(args) -> int:
     except StoreError as exc:
         return _fail(str(exc), EXIT_NOT_FOUND)
     if args.json:
-        print(json.dumps(asset.manifest, indent=2))
+        _emit(asset.manifest)
     else:
         manifest = asset.manifest
         print(f"{manifest['id']}  {manifest['name']}  [{manifest.get('status', 'UNKNOWN')}]")
@@ -1308,7 +1451,7 @@ def cmd_validate(args) -> int:
         except (StoreError, exporters.ExportError) as exc:
             return _fail(str(exc), EXIT_NOT_FOUND)
     if args.json:
-        print(json.dumps(report, indent=2))
+        _emit(report)
     else:
         for item in report["checks"]:
             print(f"{item['status']:<10} {item['id']:<12} {item.get('artifact') or ''}  {item['detail']}")
@@ -1334,7 +1477,7 @@ def cmd_export(args) -> int:
     except (GlbError, OSError) as exc:
         return _fail(str(exc), EXIT_VALIDATION)
     if args.json:
-        print(json.dumps(result, indent=2))
+        _emit(result)
     else:
         print(f"{'dry run: ' if args.dry_run else ''}export {asset.id} -> {args.target}  {result['status']}")
         for item in result["checks"]:
@@ -1358,10 +1501,24 @@ def _parser_class():
         class AssetForgeParser(argparse.ArgumentParser):
             def error(self, message):
                 if "--json" in _ARGV:
-                    self.print_usage(sys.stderr)
+                    # One envelope on stdout, stderr empty; `next` names the
+                    # sub-command's own help (or the closest command to a typo),
+                    # never the whole listing.
                     global _JSON
                     _JSON = True
-                    self.exit(_fail(f"{self.prog}: {message}", EXIT_USAGE, hint=f"{self.prog} --help"))
+                    follow = f"{self.prog} --help"
+                    import re
+
+                    typo = re.search(r"invalid choice: '([^']*)'", message)
+                    choices = next((list(action.choices) for action in self._actions
+                                    if isinstance(action, argparse._SubParsersAction)), [])
+                    if typo and choices:
+                        import difflib
+
+                        close = difflib.get_close_matches(typo.group(1), choices, n=1, cutoff=0.5)
+                        follow = (f"{self.prog} {close[0]} --help" if close
+                                  else "assetforge brief --json" if self.prog == "assetforge" else follow)
+                    self.exit(_fail(f"{self.prog}: {message}", EXIT_USAGE, next_command=follow))
                 super().error(message)
 
         _PARSER_CLASS = AssetForgeParser
@@ -1379,7 +1536,15 @@ JSON_HELP = "print JSON; errors become one {\"schema\":1,\"error\":{...}} object
 
 
 def build_parser():
-    parser = _parser_class()(prog="assetforge", description="AI-assisted asset production, validation and export")
+    import argparse
+
+    parser = _parser_class()(
+        prog="assetforge", description="AI-assisted asset production, validation and export",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=("agents: start with `assetforge brief --json` (state, ready providers, every recipe, next command),\n"
+                "then `assetforge plan \"<goal>\"` or `assetforge probe PATH --json`; self-check `assetforge verify --quick --json`.\n"
+                "--json output is compact when piped (ASSETFORGE_PRETTY=1 indents); listings take --full.\n"
+                "exit codes: 0 ok, 2 usage, 3 missing, 4 provider unavailable, 5 validation, 6 run failed."))
     parser.add_argument("--version", action="version", version=f"assetforge {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1391,15 +1556,18 @@ def build_parser():
             item.set_defaults(func=func)
         return item
 
-    command("doctor", "report core, payload, project and provider status, grouped by cause", cmd_doctor)
+    doctor = command("doctor", "report core, payload, project and provider status, grouped by cause", cmd_doctor)
+    doctor.add_argument("--full", action="store_true", help="include every provider's full record (capabilities, details)")
 
     verify = command("verify", "run every self-check (tables, recipes, dry runs, an end-to-end smoke) and list failures", cmd_verify)
     verify.add_argument("--quick", action="store_true", help="skip provider probes and external tools (about 3 s)")
 
     caps = command("capabilities", "list implemented and planned capabilities, and every command", cmd_capabilities)
     caps.add_argument("--refresh", action="store_true", help="re-detect providers instead of using the 2-minute discovery cache")
+    caps.add_argument("--full", action="store_true", help="every capability's note and provider, and every command's flags")
     prov = command("providers", "detect external providers", cmd_providers)
     prov.add_argument("--refresh", action="store_true", help="re-detect instead of using the 2-minute discovery cache")
+    prov.add_argument("--full", action="store_true", help="every provider's full record (capabilities, details, use)")
     plan = command("plan", "route a plain-language request to the recipes and commands that fit (always JSON)", cmd_plan)
     plan.add_argument("request", nargs="+", help='what you want, e.g. "game-ready mesh from a photo"')
 
@@ -1412,6 +1580,7 @@ def build_parser():
 
     bskills = command("blender-skills", "list or route blender-skills workflows", cmd_blender_skills)
     bskills.add_argument("--route", help="a route name; `blender-skills --json` lists them")
+    bskills.add_argument("--full", action="store_true", help="every skill's whole record and the full provider record")
 
     probe = command("probe", "inspect a file or folder and name the recipes that fit (no project needed)", cmd_probe)
     probe.add_argument("path")
@@ -1550,7 +1719,8 @@ def build_parser():
     rec.add_argument("recipe", nargs="?", help="list, show, or a recipe id")
     rec.add_argument("name", nargs="?", help="the recipe id after `show`")
     rec.add_argument("--search", default="", help="keep only recipes whose id, title, description, steps or params contain every word")
-    rec.add_argument("--compact", action="store_true", help="one line per recipe (id, title, input kind, params) instead of the full JSON")
+    rec.add_argument("--compact", action="store_true", help="one line per recipe with its parameter names")
+    rec.add_argument("--full", action="store_true", help="with --json: every recipe's whole contract instead of one row each")
 
     run = command("run", "run a recipe", cmd_run)
     run.add_argument("recipe")
@@ -1622,13 +1792,15 @@ def command_list(parser=None) -> list[dict]:
 
 
 def main(argv=None) -> int:
-    global _JSON, _ARGV
+    global _JSON, _ARGV, _COMMAND
     _ARGV = list(sys.argv[1:] if argv is None else argv)
     # Set early so an error before parsing finishes can still answer in JSON.
     _JSON = "--json" in _ARGV
+    _COMMAND = ""
     parser = build_parser()
     args = parser.parse_args(_ARGV)
     _JSON = bool(getattr(args, "json", False))
+    _COMMAND = " ".join(str(part) for part in (getattr(args, "command", None), getattr(args, "op", None)) if part)
     if _JSON:
         # Library code that would print a notice (the GPU wait) records it instead:
         # a successful --json command keeps stderr empty.

@@ -202,7 +202,10 @@ class JsonErrors(Temp):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["schema"], 1)
         self.assertEqual(payload["error"]["code"], code)
-        self.assertIn("error:", result.stderr)
+        # --json: the envelope is the whole answer; stderr stays empty.
+        self.assertEqual(result.stderr, "")
+        self.assertTrue(payload["fix"])
+        self.assertTrue(payload["next"].startswith("assetforge "), payload["next"])
         return payload["error"]
 
     def test_unknown_recipe(self):

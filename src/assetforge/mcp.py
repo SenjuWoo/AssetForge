@@ -161,7 +161,7 @@ def tool_brief(a: dict) -> dict:
 def tool_capabilities(a: dict) -> dict:
     cmd = str(a.get("command") or "").strip()
     if a.get("full"):
-        return _with_project(a, ["capabilities", "--json"], timeout=120)
+        return _with_project(a, ["capabilities", "--json", "--full"], timeout=120)
     if cmd:
         return _with_project(a, [*cmd.split(), "--help"], timeout=60)
     result = _with_project(a, ["brief", "--json"], timeout=180)
