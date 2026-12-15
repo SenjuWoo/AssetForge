@@ -3,9 +3,13 @@
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
 - **Version:** 0.22.0
-- **Last known-good:** tag `v0.21.2` (`acd9481`); rollback `v0.20.0`
-- **Active task:** 0.22.0 release: push `main`, converge CI on the commit, tag `v0.22.0`, verify the release assets, then record the evidence below
-- **NEXT ACTION:** finish the 0.22.0 release; then build and score one organic hero with `organic-hero` (QUALITY.md "Next"), or pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, M6 retarget onto Rigify/VRM, U1 Unity import check once a license is activated)
+- **Last known-good:** tag `v0.22.0` (`0822687`); rollback `v0.21.2` (`acd9481`)
+- **Active task:** none
+- **NEXT ACTION:** build and score one organic hero with `organic-hero` (QUALITY.md "Next"), or pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, M6 retarget onto Rigify/VRM, U1 Unity import check once a license is activated); the bundle owner still has to add `engine-unreal` and the AssetForge route in its task recipes (prompt handed over 2026-12-14)
+
+## Known good (0.22.0, 2026-12-14)
+
+- Release: full suite 729 OK / 2 skipped on the 0.22.0 tree (436.7 s, system Python 3.14.11); `test_engines` (17) re-run OK after one unused-import removal; `verify --json` full, 20 checks, failures [] (3.3 s); ruff F/E9 clean. CI run 49460958781 green 12/12 on `0822687` (Windows and Ubuntu 3.11-3.15, wheel and release archive, installer and updater); CodeQL run 49460958550 success; alerts 0/0/0; release run 49461443470 success; `AssetForge-0.22.0.zip` sha256 `aafecfff…32d38` (3,584,498 B) byte-identical to the local rebuild from `v0.22.0`, `sha256sum -c` 3/3 OK, `gh attestation verify` exit 0; published zip `Install.ps1 -WithImages` exit 0 (known numba/numpy resolver notice), `assetforge.cmd --version` 0.22.0, `doctor` exit 0 stderr empty (DEGRADED outside a project, 31 checks, 0 failed), `verify --quick` failures [], `engines` from the installed copy: unreal 5.9.0, unity 6000.6.8f1, godot 4.7.2. Release body is the changelog entry.
 
 ## In 0.22.0 (local gate, 2026-12-14)
 

@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.22.0
-Commit: recorded in STATE.md (0.22.0 release row)
+Commit: 0822687 (tag `v0.22.0`)
 Date: 2026-12-14
 Assessor: owner session, from this release's command runs and inspected outputs, not from reading the code
 Verdict: usable-with-gaps
