@@ -27,7 +27,7 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle in 1 to 16 facings, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all.
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
-- **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot to prove it.
+- **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot or Unreal to prove it.
 - **JSON everywhere.** Every command takes `--json` (`gimp-mcp` is the one exception: it is a stdio server). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}}` object with the message, the exit code and a hint; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
 - **One command proves it works.** `assetforge verify` runs every self-check (payload, recipe tables, a real end-to-end run in a temporary project, each provider's probe) and ends with a `failures` list; `--quick` is the few-second version for iterating.
 
@@ -66,6 +66,8 @@ The installer needs Python 3.11 or newer (`python` or the `py` launcher) and wri
 | Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize` and official glTF conformance |
 | comfy-forge | `texture-generate`, `sprite-generate`, `comfy-generate`, `comfy-3d`, `audio-music` |
 | Godot 4 | `engine-check` (headless import and load) |
+| Unreal Engine 5.9 | `engine-check --engine unreal` (headless Interchange import); built-in Unreal MCP route reported by `engines` |
+| Unity 6 | `export --target unity` package; Unity-MCP route reported by `engines` |
 | GIMP 3 + [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) plug-in | `gimp-cutout` (fuzzy-select background removal) and `gimp-text` (text layers with drop shadow) |
 | FFmpeg | audio finishing and measurement, `teardown-film` video |
 | ImageMagick | DDS output with mipmaps |
@@ -86,6 +88,8 @@ assetforge run audio-sfx --set "prompt=a steel sword swinging through the air" -
 assetforge validate ASSET --json                    # or a loose .glb path, no project needed
 assetforge export ASSET --target godot --dry-run --json
 assetforge engine-check model-gameready.glb          # Godot 4 imports and loads it
+assetforge engine-check model-gameready.glb --engine unreal   # Unreal 5.9 imports it headlessly
+assetforge engines --print-config                   # each engine's live-MCP snippet for every agent host
 ```
 
 Add `--dry-run` to any `run` to see the steps and every provider it would call before anything happens. On a failure, `assetforge status --last --json` shows the failed step with the tool's own message.
@@ -158,14 +162,17 @@ assetforge inspect ASSET [--json]
 assetforge validate ASSET|FILE.glb [--expect-genus N] [--json]
 assetforge measure-profile PHOTO --scale M_PER_PX [--rows A:B] [--mode red|dark|light|alpha] [--out FILE] [--json]
 assetforge fidelity FILE.glb --profile FILE [--overlay PNG] [--json]
-assetforge export ASSET --target roblox|godot|generic|minecraft [--namespace NS] [--dry-run] [--json]
+assetforge export ASSET --target roblox|godot|unreal|unity|generic|minecraft [--namespace NS] [--dry-run] [--json]
 assetforge audio-setup [speech|sfx|kokoro ...] [--list] [--link] [--device auto|cuda|cpu] [--json]
-assetforge engine-check FILE.glb [--engine godot] [--timeout S] [--json]
+assetforge engine-check FILE.glb [--engine godot|unreal] [--timeout S] [--json]
+assetforge engines [--engine unreal|unity|godot] [--print-config] [--refresh] [--json]
 assetforge mcp [--print-config]                 AssetForge's MCP server on stdio (print-config: host snippets)
 assetforge gimp-mcp [--root GIMP_MCP_CHECKOUT]        # MCP server on stdio, headless GIMP behind it
 ```
 
 Long runs detach: `run --detach` returns the job id at once, `status <id> --wait N` polls it (exiting with the job's own code), `cancel` stops it and its tools. The agent surface (brief, detached jobs, the MCP tools) is documented in [docs/AGENT-SURFACE.md](docs/AGENT-SURFACE.md); the runbook is [AGENTS.md](AGENTS.md).
+
+`assetforge engines` reports the installed Unreal 5.9, Unity 6 and Godot 4 builds and their live-MCP routes — Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent), Unity-MCP per project and godot-mcp. `--print-config` prints the registration snippet for Claude Code, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON. It is read-only: nothing is registered or started until that engine is in use.
 
 On Windows without an activated environment and without `-AddToPath`, call `assetforge.cmd` from the AssetForge folder. `--set` values are typed by the recipe: a boolean takes `true/false`, `yes/no`, `on/off` or `1/0`, and anything else (such as `ture`) is a usage error, not `false`.
 
@@ -185,7 +192,7 @@ project/
 - **Recipes are data.** A recipe can only name implemented step kinds; it cannot run a shell string or an arbitrary script. External tools are called with argument lists, explicit working directories and timeouts.
 - **Paths stay inside the project.** Artifact paths are project-relative and rejected if absolute, missing or escaping the project (`..` and symlinks included).
 - **Evidence is tiered.** Every check is `PASS`, `WARNING`, `FAIL` or `NOT_TESTED`, and a `NOT_TESTED` check is never reported as passed. Generated pictures and sounds carry `GEN-VISUAL` / `AUDIO-LISTEN` `NOT_TESTED` until a person looks or listens.
-- **Nothing leaves the machine.** AssetForge never uploads to Roblox, Godot or any account and stores no credentials. Audio models run locally; their weights download from Hugging Face on first use.
+- **Nothing leaves the machine.** AssetForge never uploads to Roblox, Godot, Unreal, Unity or any account and stores no credentials. Audio models run locally; their weights download from Hugging Face on first use.
 
 Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Capability status, providers, the recommended Blender (blender-skills) and comfy-forge workflows, and the security boundaries: [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 

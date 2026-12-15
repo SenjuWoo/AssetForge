@@ -29,7 +29,7 @@ CHECKOUT = PACKAGE.parent.parent  # src/assetforge -> the repository root, when 
 
 # Packaged data the code loads by path (pyproject package-data); a wheel
 # that misses one of these installs but fails at the first use.
-DATA_GLOBS = ("recipes/*.json", "profiles/*.json", "*.mjs", "blender/*.py", "godot/*.gd", "audio/*.txt")
+DATA_GLOBS = ("recipes/*.json", "profiles/*.json", "*.mjs", "blender/*.py", "godot/*.gd", "unreal/*.py", "audio/*.txt")
 
 
 def _item(check_id: str, status: str, detail: str, fix: str | None = None, file: str | None = None) -> dict:

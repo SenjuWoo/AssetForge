@@ -442,6 +442,161 @@ def godot_candidates(project=None) -> list[Path]:
         extra)
 
 
+UNREAL_SEARCHED = ("Unreal Engine was not found (looked at UNREAL_ENGINE_ROOT, the Epic Games Launcher's "
+                   "LauncherInstalled.dat and manifests, %ProgramFiles%\\Epic Games\\UE_* and the declared tool "
+                   "roots); set UNREAL_ENGINE_ROOT to the engine folder (the one holding "
+                   "Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe)")
+
+
+def _epic_engine_roots() -> list[Path]:
+    """Engine folders the Epic Games Launcher records for its UE_* installs."""
+    roots: list[Path] = []
+    program_data = os.environ.get("PROGRAMDATA")
+    if not program_data:
+        return roots
+    epic = Path(program_data) / "Epic"
+    try:
+        installed = read_json(epic / "UnrealEngineLauncher" / "LauncherInstalled.dat")
+        for item in installed.get("InstallationList") or []:
+            where = str(item.get("InstallLocation") or "")
+            if where and re.match(r"^UE_\d", str(item.get("AppName") or "")):
+                roots.append(Path(where))
+    except (OSError, ValueError, AttributeError):
+        pass
+    for manifest in sorted((epic / "EpicGamesLauncher" / "Data" / "Manifests").glob("*.item")):
+        try:
+            data = read_json(manifest)
+        except (OSError, ValueError):
+            continue
+        where = str(data.get("InstallLocation") or "")
+        if where and re.match(r"^UE_\d", str(data.get("AppName") or "")):
+            roots.append(Path(where))
+    return roots
+
+
+def _unreal_root(value) -> Path | None:
+    """The engine folder from a folder or a file inside it; Build.version marks it."""
+    if not value:
+        return None
+    path = Path(value).expanduser()
+    if path.is_file():
+        path = path.parent
+    for parent in (path, *path.parents):
+        if (parent / "Engine" / "Build" / "Build.version").is_file():
+            return parent
+    return None
+
+
+def unreal_candidates(project=None) -> list[Path]:
+    """Where Unreal Engine may be, most explicit first. Nothing is run here."""
+    found: list[Path] = []
+
+    def add(value) -> None:
+        root = _unreal_root(value)
+        if root is not None and root not in found:
+            found.append(root)
+
+    add(_env_path("UNREAL_ENGINE_ROOT"))
+    add(_env_path("UE_ROOT"))
+    for variable in ("ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(variable)
+        if base:
+            for hit in sorted((Path(base) / "Epic Games").glob("UE_*"), reverse=True):
+                add(hit)
+    for hit in _epic_engine_roots():
+        add(hit)
+    for root in _declared_roots(project):
+        for pattern in ("UE_*/Engine/Build/Build.version", "*/UE_*/Engine/Build/Build.version",
+                        "*/*/UE_*/Engine/Build/Build.version", "Engine/Build/Build.version",
+                        "*/Engine/Build/Build.version"):
+            for hit in sorted(root.glob(pattern), reverse=True):
+                add(hit)
+    return found
+
+
+def _unreal_details(root: Path) -> tuple[str | None, str, dict]:
+    """Version and facts of one engine folder. Reads Build.version and plugin
+    files only; nothing is launched."""
+    build_file = root / "Engine" / "Build" / "Build.version"
+    try:
+        build = read_json(build_file)
+    except (OSError, ValueError) as exc:
+        return None, f"cannot read {build_file}: {exc}", {}
+    major, minor, patch = (build.get(key) for key in ("MajorVersion", "MinorVersion", "PatchVersion"))
+    if not isinstance(major, int) or not isinstance(minor, int):
+        return None, f"{build_file} has no MajorVersion/MinorVersion", {}
+    version = f"{major}.{minor}.{patch if isinstance(patch, int) else 0}"
+    bin64 = root / "Engine" / "Binaries" / "Win64"
+    editor_cmd, editor = bin64 / "UnrealEditor-Cmd.exe", bin64 / "UnrealEditor.exe"
+    if not editor_cmd.is_file():
+        if editor.is_file():
+            editor_cmd = editor
+        else:
+            return None, f"no UnrealEditor-Cmd.exe or UnrealEditor.exe in {bin64}", {}
+    plugins = root / "Engine" / "Plugins"
+
+    def plugin(*parts: str) -> bool:
+        return plugins.joinpath(*parts).is_file()
+
+    from .util import port_open
+
+    mcp_installed = plugin("Experimental", "ModelContextProtocol", "ModelContextProtocol.uplugin")
+    details = {
+        "root": str(root),
+        "editor_cmd": str(editor_cmd),
+        "editor": str(editor) if editor.is_file() else None,
+        "changelist": build.get("Changelist"),
+        "branch": build.get("BranchName"),
+        "mcp": {
+            "installed": mcp_installed,
+            "toolsets": plugin("Experimental", "Toolsets", "AllToolsets", "AllToolsets.uplugin"),
+            "endpoint": "http://127.0.0.1:8000/mcp",
+            "live": port_open("127.0.0.1", 8000) if mcp_installed else False,
+        },
+        "assistant": plugin("Experimental", "AIAssistant", "AIAssistant.uplugin"),
+        "python": plugin("Experimental", "PythonScriptPlugin", "PythonScriptPlugin.uplugin"),
+        "interchange": plugin("Interchange", "Runtime", "Interchange.uplugin"),
+    }
+    return version, "", details
+
+
+UNITY_SEARCHED = ("Unity was not found (looked at UNITY_EXE, %ProgramFiles%\\Unity\\Hub\\Editor\\*\\Editor\\Unity.exe, "
+                  "%ProgramFiles%\\Unity*\\Editor\\Unity.exe and the declared tool roots); set UNITY_EXE to Unity.exe")
+# Unity editor folders carry the release: 6000.6.8f1, 2022.3.62f1.
+UNITY_VERSION = re.compile(r"(\d{4}\.\d+\.\d+[a-z]\d+)")
+
+
+def _unity_version(path: Path) -> str | None:
+    match = UNITY_VERSION.search(str(path))
+    return match.group(1) if match else None
+
+
+def unity_candidates(project=None) -> list[Path]:
+    """Where Unity Editor may be, newest version first. Nothing is run here."""
+    found: list[Path] = []
+
+    def add(value) -> None:
+        if not value:
+            return
+        path = Path(value).expanduser()
+        if path not in found:
+            found.append(path)
+
+    add(_env_path("UNITY_EXE"))
+    for variable in ("ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(variable)
+        if not base:
+            continue
+        for pattern in ("Unity/Hub/Editor/*/Editor/Unity.exe", "Unity*/Editor/Unity.exe", "Unity/Editor/Unity.exe"):
+            for hit in sorted(Path(base).glob(pattern), reverse=True):
+                add(hit)
+    for root in _declared_roots(project):
+        for pattern in ("*/Editor/Unity.exe", "*/*/Editor/Unity.exe", "Unity*/Editor/Unity.exe"):
+            for hit in sorted(root.glob(pattern), reverse=True):
+                add(hit)
+    return sorted(found, key=lambda item: _version_key(_unity_version(item) or ""), reverse=True)
+
+
 def _blender_version(path: Path) -> tuple[str | None, str]:
     result = run([path, "--version"], timeout=25)
     combined = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
@@ -1319,8 +1474,105 @@ def _detect_godot(ctx: _Context) -> list[dict]:
         "reason": "" if godot_path else (failure or (
             "Godot 4 was not found (looked at GODOT_EXE, GODOT, PATH, the winget package folder, "
             "the Godot install folders, Steam and the declared tool roots); set GODOT_EXE")),
-        "capabilities": ["godot.import_check", "godot.headless"],
-        "use": "engine-check: import a GLB into a throwaway Godot project and load it",
+        "capabilities": ["godot.import_check", "godot.headless", "godot.mcp"],
+        "details": {"mcp": {"server": "godot-mcp", "package": "@coding-solo/godot-mcp@0.1.1",
+                            "env": "GODOT_PATH", "env_set": bool(os.environ.get("GODOT_PATH"))}},
+        "mcp": "godot-mcp (npx @coding-solo/godot-mcp@0.1.1; needs GODOT_PATH set to the Godot executable)",
+        "use": "engine-check: import a GLB into a throwaway Godot project and load it; live control is godot-mcp (npx, needs GODOT_PATH)",
+    }]
+
+
+def _detect_unreal(ctx: _Context) -> list[dict]:
+    explicit = _env_path("UNREAL_ENGINE_ROOT")
+    roots = unreal_candidates(ctx.project)
+    failure = ""
+    if explicit is not None:
+        root = _unreal_root(explicit)
+        if root is None:
+            failure = f"UNREAL_ENGINE_ROOT points at {explicit}: no Engine/Build/Build.version under it"
+            roots = []
+        else:
+            roots = [root]
+    best = None
+    for root in roots:
+        version, reason, details = _unreal_details(root)
+        if version is None:
+            failure = failure or f"{root}: {reason}"
+            continue
+        key = _version_key(version)
+        if best is None or key > best[0]:
+            best = (key, root, version, details)
+    root, version, details = (best[1], best[2], best[3]) if best else (None, None, {})
+    available = best is not None
+    return [{
+        "id": "unreal",
+        "title": "Unreal Engine 5 (headless, built-in Unreal MCP)",
+        "kind": "application",
+        "available": available,
+        "version": version,
+        "path": str(root) if root else None,
+        "reason": "" if available else (failure or UNREAL_SEARCHED),
+        "capabilities": ["unreal.import_check", "unreal.headless", "unreal.mcp"],
+        "details": details,
+        "mcp": details.get("mcp", {}).get("endpoint") if details else None,
+        "use": "engine-check --engine unreal: import a GLB into a throwaway Unreal project with UnrealEditor-Cmd and its "
+               "Python commandlet; live editor control is the built-in Unreal MCP (http://127.0.0.1:8000/mcp, starts "
+               "with the editor; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent)",
+    }]
+
+
+def _detect_unity(ctx: _Context) -> list[dict]:
+    explicit = _env_path("UNITY_EXE")
+    candidates = unity_candidates(ctx.project)
+    failure = ""
+    if explicit is not None:
+        if not explicit.is_file():
+            failure = f"UNITY_EXE points at {explicit}: no such file"
+            candidates = []
+        else:
+            candidates = [explicit]
+    unity_exe, unity_version = None, None
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        version = _unity_version(candidate)
+        if version:
+            unity_exe, unity_version = candidate, version
+            break
+        failure = failure or f"Unity was found at {candidate} but its release is not in the path (expected a folder like 6000.6.8f1)"
+    details = {}
+    if unity_exe:
+        editor = unity_exe.parent
+        server = config = None
+        if ctx.project is not None:
+            candidate = ctx.project.root / "Library" / "mcp-server" / "win-x64" / "gamedev-mcp-server.exe"
+            server = str(candidate) if candidate.is_file() else None
+            candidate = ctx.project.root / "UserSettings" / "AI-Game-Developer-Config.json"
+            config = str(candidate) if candidate.is_file() else None
+        details = {
+            "root": str(editor),
+            "mcp": {
+                "cli": shutil.which("unity-mcp-cli"),
+                "project_server": server,
+                "project_config": config,
+                "install": "npx -y unity-mcp-cli@1.11.1 install-plugin <project> --plugin-version 1.11.1",
+            },
+        }
+    available = unity_exe is not None
+    return [{
+        "id": "unity",
+        "title": "Unity 6 (editor, per-project Unity-MCP)",
+        "kind": "application",
+        "available": available,
+        "version": unity_version,
+        "path": str(unity_exe) if unity_exe else None,
+        "reason": "" if available else (failure or UNITY_SEARCHED),
+        "capabilities": ["unity.export_target", "unity.headless", "unity.mcp"],
+        "details": details,
+        "mcp": "Unity-MCP (per project: Library/mcp-server/win-x64/gamedev-mcp-server.exe)",
+        "use": "export --target unity packages a GLB with glTFast/UnityGLTF import steps; live editor control is "
+               "Unity-MCP, installed into one project (the bundle's engine-unity profile). Batchmode needs an "
+               "activated Unity license, so engine-check does not launch Unity",
     }]
 
 
@@ -1493,6 +1745,8 @@ DETECTORS = (
     (("comfy-forge",), _detect_comfy),
     (("img2threejs",), _detect_img2threejs),
     (("godot",), _detect_godot),
+    (("unreal",), _detect_unreal),
+    (("unity",), _detect_unity),
     (("gimp",), _detect_gimp),
     (("ffmpeg",), _detect_ffmpeg),
     (("imagemagick",), _detect_imagemagick),
@@ -1597,7 +1851,8 @@ def _teardown(project, home: Path, node: str | None) -> dict:
     }
 
 
-ALIASES = {"comfy-kit": "comfy-forge", "blender_mcp": "blender-mcp", "mcp-for-blender": "blender-mcp", "blender-lab": "blender-lab-mcp", "dcc-mcp": "dcc-mcp-blender"}
+ALIASES = {"comfy-kit": "comfy-forge", "blender_mcp": "blender-mcp", "mcp-for-blender": "blender-mcp", "blender-lab": "blender-lab-mcp", "dcc-mcp": "dcc-mcp-blender",
+           "ue": "unreal", "unreal-engine": "unreal", "unity-editor": "unity"}
 
 
 def _detector_index(provider_id: str) -> int | None:

@@ -14,7 +14,7 @@ AssetForge is built around one priority: a genuine reference-image → 3D → en
 2. **Spec-to-Three.js codegen**: implemented and verified. The TypeScript remains an editable intermediate.
 3. **Render/visual review**: compile and render the generated factory and capture comparison evidence. Status: planned.
 4. **GLB conversion**: convert the reviewed procedural result into a portable mesh, validate it and export. Status: planned; feature loss must be reported, not hidden.
-5. **Real engine import**: test the exported package in Roblox Studio and Godot, and record evidence. Status: Godot import and load is automated by `engine-check` (0.5.0); rendering in Godot and any Roblox Studio import are not tested.
+5. **Real engine import**: test the exported package in Roblox Studio, Godot and Unreal, and record evidence. Status: Godot import and load is automated by `engine-check` (0.5.0); Unreal 5.9 headless import by `engine-check --engine unreal` (0.22.0); rendering in any engine and any Roblox Studio or Unity import are not tested.
 
 ## Priority 2 — Blender integration
 
@@ -44,14 +44,14 @@ AssetForge is built around one priority: a genuine reference-image → 3D → en
 
 ## Priority 5 — distribution and agent surface
 
-- Additional export profiles (Unity, Unreal, web, Skyrim) through the exporter contract.
+- **Done (0.22.0):** Unity and Unreal export profiles; Unreal 5.9 and Unity 6 detection; `engine-check --engine unreal`; `engines` — read-only live-MCP routes (Unreal 5.9's built-in Unreal MCP + ACP note, Unity-MCP, godot-mcp) with per-agent snippets. Remaining: web and Skyrim profiles.
 - **Done (0.21.0):** AssetForge's own MCP server (`assetforge mcp` / `forge_mcp.py`, stdio, both protocol eras) over the same CLI, with `brief` cold-start discovery and detached jobs (`run --detach`, `status --wait`, `cancel`) so long runs fit inside an agent's tool call. See `docs/AGENT-SURFACE.md`.
 - Optional remote GPU execution; never a core requirement.
 
 ## Explicitly not done
 
 - img2threejs image-to-spec reconstruction and visual approval.
-- Graphite automation and Roblox/Unity engine imports.
+- Graphite automation, Roblox Studio import and a Unity batchmode import check (needs an activated Unity license).
 - Rigging and batch/remote GPU support. (Image to 3D runs through comfy-forge since 0.9.0; MCP and detached jobs since 0.21.0.)
 
 Those items stay marked as planned or unverified until executed with recorded evidence.

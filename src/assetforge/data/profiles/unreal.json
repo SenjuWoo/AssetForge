@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "unreal",
+  "title": "Unreal Engine 5",
+  "format": "glb",
+  "budgets": {},
+  "notes": "Unreal Engine 5 imports glTF (.glb) through the Interchange framework as static or skeletal meshes; `assetforge engine-check <file.glb> --engine unreal` proves the import headlessly with UnrealEditor-Cmd.",
+  "source": "https://dev.epicgames.com/documentation/unreal-engine/importing-gltf-files-into-unreal-engine",
+  "audio": {
+    "formats": [
+      "wav",
+      "ogg",
+      "flac",
+      "mp3"
+    ]
+  },
+  "audio_source": "https://dev.epicgames.com/documentation/unreal-engine/importing-audio-files (checked 2026-12-14: wav, ogg, flac, aif, opus, mp3; 16/24-bit)"
+}

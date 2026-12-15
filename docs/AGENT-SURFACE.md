@@ -12,7 +12,7 @@ assetforge probe <file> --json  (when you already have a file)
 assetforge plan "<plain-language goal>"
 ```
 
-`brief` answers, in about 13 KB: the tool `state` (`READY`, `DEGRADED`, `BLOCKED`), the project folder (or that there is none), which providers are ready and which are missing (with the reason), every recipe in one line (`id`, title, input kind, whether it can run here and what it needs), every command with its help, the export targets, the exit codes, the workflow, and `next` — the first command to run. It replaces reading `doctor` + `capabilities` + `providers` + `recipes` (about 183 KB) at the start of every session; those commands still exist for full detail.
+`brief` answers, in about 13 KB: the tool `state` (`READY`, `DEGRADED`, `BLOCKED`), the project folder (or that there is none), which providers are ready and which are missing (with the reason), every recipe in one line (`id`, title, input kind, whether it can run here and what it needs), every command with its help, the export targets, the `engines` list (Unreal 5.9, Unity 6, Godot 4 with each live-MCP route), the exit codes, the workflow, and `next` — the first command to run. It replaces reading `doctor` + `capabilities` + `providers` + `recipes` (about 183 KB) at the start of every session; those commands still exist for full detail.
 
 Provider detection probes about a dozen tools and mostly waits on their `--version` answers. The discovery commands (`brief`, `capabilities`, `providers`) reuse the result for two minutes, keyed on the environment detection reads (PATH, tool roots, `*_ROOT` variables, the project file). `--refresh` re-detects; `doctor` and recipe runs always detect fresh, so a tool installed a minute ago is never hidden from the command that matters.
 
@@ -39,7 +39,8 @@ The record (`<project>/.assetforge/jobs/<id>/job.json`, schema `schemas/job.sche
 
 ```text
 assetforge mcp                    serve on stdio
-assetforge mcp --print-config     host registration snippets (generic JSON, Codex, Claude Code, Hermes)
+assetforge mcp --print-config     host registration snippets (generic JSON, Codex, Claude Code, Antigravity, Hermes, Grok, Kimi)
+assetforge engines --print-config the same for each engine's live MCP (Unreal 5.9 built-in, Unity-MCP, godot-mcp)
 python forge_mcp.py               the same server, for hosts that register a file (source checkout)
 python forge_mcp.py --check       self-check without a host
 ```
@@ -59,6 +60,7 @@ Tools (all prefixed `assetforge_` by hosts):
 | `cancel` | Stop a running job and its tool tree. |
 | `validate` / `export` | Typed forms of the CLI commands. |
 | `doctor` / `capabilities` | Health by cause; the command list (full listing with `full=true`). |
+| `engines` | Installed game engines (Unreal 5.9, Unity 6, Godot 4) and their live-MCP routes; `print_config=true` returns the per-agent registration snippets. Read-only: registers nothing. |
 | `run` | Escape hatch: any CLI command by argv. Results carry `ok` and `exit_code`; exit 5 means the work finished but a check failed. |
 
 Every tool takes an optional `project` (the folder with `assetforge.json`); without it, `ASSETFORGE_PROJECT` is used, else the folder the server started in. `run_recipe` with a named `project` initialises that folder when it is not a project yet. A still-running job after `wait_s` is a successful call with a running answer, not an error.

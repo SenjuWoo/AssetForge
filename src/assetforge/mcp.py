@@ -29,7 +29,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SERVER_VERSION = "1.1.0"  # bridge version; bump when tools or protocol handling change
+SERVER_VERSION = "1.2.0"  # bridge version; bump when tools or protocol handling change
 T = "assetforge"
 OUTPUT_LIMIT = 60_000
 MODERN = "2026-07-28"
@@ -44,6 +44,8 @@ INSTRUCTIONS = (
     "assetforge_run_recipe runs in the background and returns when the job finishes or wait_s passes; poll with "
     "assetforge_job. Pass project=<folder> to work in one (created with init when missing); otherwise the server's "
     "ASSETFORGE_PROJECT folder, else the folder the server started in.\n"
+    "assetforge_engines lists installed game engines and prints the MCP registration snippet for each agent host "
+    "(Unreal 5.9's built-in Unreal MCP, Unity-MCP, godot-mcp); it is read-only and registers nothing.\n"
     "assetforge_run(args) is the escape hatch for every other CLI command. Results are JSON with ok and exit_code; "
     "exit 5 means the work finished but failed a check, not that the call broke."
 )
@@ -277,6 +279,16 @@ def tool_export(a: dict) -> dict:
     return _with_project(a, argv, timeout=600)
 
 
+def tool_engines(a: dict) -> dict:
+    engine = str(a.get("engine") or "").strip().lower()
+    argv = ["engines", "--json"]
+    if engine:
+        argv += ["--engine", engine]
+    if a.get("print_config"):
+        argv.append("--print-config")
+    return _with_project(a, argv, timeout=120)
+
+
 def tool_run(a: dict) -> dict:
     args = a.get("args")
     if isinstance(args, str):
@@ -371,6 +383,13 @@ TOOLS = {
             "dry_run": {"type": "boolean"}, "namespace": {"type": "string"}, **PROJECT_PROP},
             "required": ["asset", "target"]},
         "annotations": _annotations(False)}),
+    "engines": (tool_engines, {
+        "title": "Game engines and their MCP routes",
+        "description": "Installed game engines (Unreal 5.9, Unity 6, Godot 4) with version, path, and the live-MCP route for each (built-in Unreal MCP at http://127.0.0.1:8000/mcp, Unity-MCP per project, godot-mcp). Read-only: nothing is registered or started. print_config=true returns registration snippets for Claude, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON.",
+        "inputSchema": {"type": "object", "properties": {
+            "engine": {"type": "string", "enum": ["unreal", "unity", "godot"]},
+            "print_config": {"type": "boolean"}, **PROJECT_PROP}},
+        "annotations": _annotations(True)}),
     "run": (tool_run, {
         "title": "Run a CLI command",
         "description": "Run any AssetForge CLI command with an argument list (no shell). Returns exit_code and parsed JSON output. Commands that write, deploy or download do so; check plan/brief first. For recipes prefer run_recipe (it detaches and polls).",

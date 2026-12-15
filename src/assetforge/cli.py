@@ -280,7 +280,12 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "img2threejs-reconstruction", "status": "PLANNED", "provider": "img2threejs", "available": False},
         {"id": "export-roblox", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED"},
         {"id": "export-godot", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "run `assetforge engine-check <file.glb>` for a real Godot import"},
+        {"id": "export-unreal", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "run `assetforge engine-check <file.glb> --engine unreal` for a real Unreal import"},
+        {"id": "export-unity", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "Unity imports GLB through glTFast (com.unity.cloud.gltfast) or UnityGLTF; the export's IMPORT.md names the steps"},
         {"id": "godot-import-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "headless import and load; rendering is not tested"},
+        {"id": "unreal-import-check", "status": "IMPLEMENTED", "provider": "unreal", "available": now["unreal"]["available"], "note": "UnrealEditor-Cmd -run=pythonscript imports the GLB through Interchange and saves the assets; rendering is not tested"},
+        {"id": "unity-engine", "status": "IMPLEMENTED", "provider": "unity", "available": now["unity"]["available"], "note": "detection and export target; Unity-MCP is per project (the bundle's engine-unity profile); batchmode needs an activated Unity license"},
+        {"id": "engine-mcp-routes", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge engines`: read-only routes for Unreal MCP (built into UE 5.9, http://127.0.0.1:8000/mcp, Unreal Assistant runs ACP agents), Unity-MCP and godot-mcp, with per-agent registration snippets; nothing is registered"},
         {"id": "teardown-build", "status": "IMPLEMENTED", "provider": "teardown", "available": now["teardown"]["available"], "note": "a sim folder becomes one offline HTML page; it is not a game-engine asset"},
         {"id": "teardown-film", "status": "IMPLEMENTED", "provider": "teardown", "available": now["teardown"]["available"] and now["ffmpeg"]["available"], "note": "frame-accurate mp4 or a review sheet rendered in headless Chromium; visual quality is not judged"},
         {"id": "ffmpeg", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "audio finishing and measurement; teardown-film encodes through it"},
@@ -550,11 +555,15 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
     what, and what is the next command. A few KB by design (the recipes are one
     line each, providers are ready/missing lists), so cold-start discovery
     costs tokens once instead of on every command's full report."""
-    from . import agent, providers
+    from . import agent, engines, providers
     from . import recipes as recipe_lib
 
     items = providers.detect_cached(project, refresh=refresh)
     available = {item["id"]: item for item in items}
+    engine_rows = [{"id": name, "ready": bool(available.get(name, {}).get("available")),
+                    "version": available.get(name, {}).get("version"),
+                    "mcp": engines.summary(name, available.get(name))}
+                   for name in engines.ENGINES if name in available]
     rows = [_recipe_row(recipe, available)
             for recipe in sorted(recipe_lib.load_all(project, []).values(), key=lambda item: item["id"])]
     ready = all(item.get("available") for item in items if item["id"] in ("pillow",)) and project is not None and not problem
@@ -580,6 +589,7 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
                         for item in items if not item.get("available")],
         },
         "recipes": rows,
+        "engines": engine_rows,
         "commands": agent.brief(build_parser()),
         "targets": _profile_ids(),
         "exit_codes": {"0": "success", "2": "usage or recipe error", "3": "missing project, asset or job",
@@ -592,6 +602,7 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
             "assetforge status <job> --wait 30 --json poll (exits with the job's code once done)",
             "assetforge cancel <job> --json          stop a running job and its tools",
             "assetforge validate <asset> --json      re-check a result; assetforge export packages it",
+            "assetforge engines --print-config       engine MCP routes (Unreal 5.9 built-in, Unity-MCP, godot-mcp) for every agent",
         ],
         "next": following,
     }
@@ -634,6 +645,8 @@ def cmd_mcp(args) -> int:
             "env": {"ASSETFORGE_PROJECT": "<folder with assetforge.json, optional>"}}}}, indent=2))
         print("\n# Codex (~/.codex/config.toml)\n[mcp_servers.assetforge]\n"
               f"command = {json.dumps(command)}\nargs = {json.dumps(mcp_args)}\n")
+        print("# Grok (~/.grok/config.toml) takes the same table as Codex.\n")
+        print("# Antigravity (~/.gemini/config/mcp_config.json) and Kimi (~/.kimi-code/mcp.json) take the mcpServers JSON above.\n")
         print(f"# Claude Code\nclaude mcp add assetforge -- {command} {' '.join(mcp_args)}\n")
         print("# Hermes (config.yaml)\nmcp_servers:\n  assetforge:\n"
               f"    command: {command}\n    args: {json.dumps(mcp_args)}\n")
@@ -777,33 +790,77 @@ def cmd_engine_check(args) -> int:
         return _fail("engine-check reads a .glb; convert other formats first with the mesh-convert recipe", EXIT_USAGE,
                      hint=f"assetforge run mesh-convert --input {source.name} --json")
     project, _ = _soft_project()
-    # --engine names the engine; Godot 4 is the only one AssetForge launches.
+    # --engine names the engine: Godot 4 and Unreal 5 are the ones AssetForge launches.
     provider = providers.get(args.engine, project)
     if not provider["available"]:
         return _fail(provider["reason"], EXIT_PROVIDER)
+    label, verb, evidence = {
+        "godot": ("Godot", "imported and loaded", "godot --headless --import, then load and instantiate the imported scene"),
+        "unreal": ("Unreal", "imported", "UnrealEditor-Cmd -run=pythonscript imports the GLB through Interchange and saves the assets"),
+    }[args.engine]
+    check = adapters.godot_import_check if args.engine == "godot" else adapters.unreal_import_check
     try:
-        result = adapters.godot_import_check(provider, source, timeout=args.timeout)
+        result = check(provider, source, timeout=args.timeout)
     except adapters.AdapterError as exc:
         report = {"schema": 1, "source": str(source), "engine": args.engine, "engine_version": provider.get("version"),
                   "status": "FAIL", "error": str(exc)}
         if args.json:
             print(json.dumps(report, indent=2))
         else:
-            print(f"FAIL  Godot {provider.get('version')} could not use {source.name}: {exc}", file=sys.stderr)
+            print(f"FAIL  {label} {provider.get('version')} could not use {source.name}: {exc}", file=sys.stderr)
         return EXIT_VALIDATION
     # A scene with no mesh loads, but it is not what an asset export means.
     status = "PASS" if result["meshes"] > 0 and not result["engine_errors"] else "WARNING"
     report = {"schema": 1, "source": str(source), "status": status, "engine": args.engine,
-              "evidence": "godot --headless --import, then load and instantiate the imported scene",
-              "not_tested": ["rendering", "materials on screen", "animation playback", "physics"], **result}
+              "evidence": evidence, "not_tested": ["rendering", "materials on screen", "animation playback", "physics"], **result}
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        print(f"{status}  Godot {result['engine_version']} imported and loaded {source.name}")
+        print(f"{status}  {label} {result['engine_version']} {verb} {source.name}")
         print(f"  meshes {result['meshes']}  skeletons {result['skeletons']}  animations {len(result['animations'])}")
         for line in result["engine_errors"]:
             print(f"  {line}")
         print("  not tested: " + ", ".join(report["not_tested"]))
+    return 0
+
+
+def cmd_engines(args) -> int:
+    """Installed game engines and their live-MCP routes. Read-only: nothing is
+    registered, started or written; `--print-config` prints the snippets for
+    each agent host to paste into its own config when that engine is in use."""
+    from . import engines as engine_lib
+    from . import providers
+
+    project, _ = _soft_project()
+    if args.print_config:
+        items = providers.detect_cached(project, refresh=args.refresh)
+        by_id = {item["id"]: item for item in items}
+        wanted = [args.engine] if args.engine else list(engine_lib.ENGINES)
+        if args.json:
+            print(json.dumps({"schema": 1,
+                              "snippets": {name: engine_lib.snippets_for(name, by_id.get(name)) for name in wanted}},
+                             indent=2))
+        else:
+            print("\n".join(engine_lib.render(name, by_id.get(name)) for name in wanted))
+        return 0
+    try:
+        payload = engine_lib.payload(project, args.engine, refresh=args.refresh)
+    except KeyError:
+        return _fail(f"unknown engine {args.engine!r}", EXIT_USAGE, hint="engines are: unreal, unity, godot")
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        for row in payload["engines"]:
+            state = "ready" if row["available"] else "missing"
+            version = f" {row['version']}" if row.get("version") else ""
+            print(f"{row['id']:<7} {state:<8}{version}  {row['path'] or row['reason']}")
+            mcp = row["mcp"]
+            where = mcp.get("url") or (f"{mcp.get('command')} {' '.join(mcp.get('args') or [])}").strip()
+            print(f"  mcp: {mcp.get('name')}  {where}")
+            print(f"  turn on: {mcp.get('starts')}")
+            if mcp.get("acp"):
+                print(f"  acp: {mcp['acp']}")
+        print("note: " + payload["note"])
     return 0
 
 
@@ -1452,10 +1509,15 @@ def build_parser():
     v.add_argument("--scale", help="WxH")
     v.add_argument("--gray", action="store_true")
 
-    engine = command("engine-check", "import a GLB into a real engine (Godot, headless) and load it", cmd_engine_check)
+    engine = command("engine-check", "import a GLB into a real engine (Godot 4 or Unreal 5, headless) and load it", cmd_engine_check)
     engine.add_argument("path")
-    engine.add_argument("--engine", choices=("godot",), default="godot", help="the engine to launch (Godot 4)")
+    engine.add_argument("--engine", choices=("godot", "unreal"), default="godot", help="the engine to launch (Godot 4 or Unreal 5)")
     engine.add_argument("--timeout", type=float, default=300)
+
+    eng = command("engines", "installed game engines and their live-MCP routes (read-only; --print-config prints per-agent snippets)", cmd_engines)
+    eng.add_argument("--engine", choices=("unreal", "unity", "godot"), help="one engine (default all three)")
+    eng.add_argument("--print-config", action="store_true", help="print MCP registration snippets for Claude, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON")
+    eng.add_argument("--refresh", action="store_true", help="re-detect providers instead of using the 2-minute discovery cache")
 
     mp = command("measure-profile", "measure a reference photo into a profile table (half widths per height, metres)",
                  cmd_measure_profile)
