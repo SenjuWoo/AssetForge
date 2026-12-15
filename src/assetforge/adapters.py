@@ -132,6 +132,73 @@ def godot_import_check(provider: dict, source: Path, timeout: float = 300) -> di
         shutil.rmtree(work, ignore_errors=True)
 
 
+def unreal_import_check(provider: dict, source: Path, timeout: float = 300) -> dict:
+    """Import a GLB into a throwaway Unreal project with UnrealEditor-Cmd.
+
+    One engine run: `-run=pythonscript -script=import_check.py` imports through
+    Interchange and saves the assets under Content/AFCheck. The project lives in
+    a temporary folder and is removed; the source file is copied, never touched.
+    """
+    from .util import write_json
+
+    script = Path(__file__).resolve().parent / "data" / "unreal" / "import_check.py"
+    editor_cmd = str((provider.get("details") or {}).get("editor_cmd") or "")
+    if not editor_cmd or not Path(editor_cmd).is_file():
+        raise AdapterError("UnrealEditor-Cmd.exe was not found in the engine folder")
+    version = str(provider.get("version") or "5.9")
+    association = ".".join(version.split(".")[:2])
+    work = Path(tempfile.mkdtemp(prefix="assetforge-unreal-"))
+    try:
+        (work / "Content").mkdir()
+        uproject = work / "AFCheck.uproject"
+        write_json(uproject, {
+            "FileVersion": 3,
+            "EngineAssociation": association,
+            "Plugins": [
+                {"Name": "PythonScriptPlugin", "Enabled": True},
+                {"Name": "EditorScriptingUtilities", "Enabled": True},
+            ],
+        })
+        shutil.copyfile(source, work / "asset.glb")
+        shutil.copyfile(script, work / "import_check.py")
+        command = [editor_cmd, str(uproject), "-run=pythonscript", f"-script={work / 'import_check.py'}",
+                   "-unattended", "-nosplash", "-nullrhi", "-nosound", "-stdout", "-FullStdOutLogOutput",
+                   "-nop4", "-nosourcecontrol"]
+        result = run(command, timeout=timeout, cwd=work, env={"AF_GLB": str(work / "asset.glb")})
+        if result.get("timed_out"):
+            raise AdapterError(f"Unreal import timed out after {timeout:g}s")
+        output = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
+        payload = None
+        for line in output.splitlines():
+            if "AF_RESULT " in line:
+                try:
+                    payload = json.loads(line.split("AF_RESULT ", 1)[1])
+                except ValueError:
+                    payload = None
+        if not isinstance(payload, dict):
+            raise AdapterError(f"Unreal ran but reported no result (exit {result.get('returncode')}): " + output[-800:])
+        if not payload.get("ok"):
+            raise AdapterError("Unreal could not import the file: " + str(payload.get("error") or result.get("returncode")))
+        objects = [str(item) for item in payload.get("objects") or []]
+        classes = [str(item) for item in payload.get("classes") or []]
+        saved = sorted(str(path.relative_to(work)) for path in (work / "Content").rglob("*.uasset"))
+        errors = [line.strip() for line in output.splitlines() if "Error:" in line]
+        return {
+            "engine": "unreal",
+            "engine_version": provider.get("version"),
+            "imported": payload.get("imported") or [],
+            "objects": objects,
+            "classes": classes,
+            "meshes": sum(1 for kind in classes if kind in ("StaticMesh", "SkeletalMesh")),
+            "skeletons": sum(1 for kind in classes if kind == "SkeletalMesh"),
+            "animations": [name for name, kind in zip(objects, classes) if kind in ("AnimSequence", "AnimMontage")],
+            "saved_assets": saved,
+            "engine_errors": errors[:20],
+        }
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def blender_convert(provider: dict, source: Path, out_path: Path, animations: bool = True, timeout: float = 900) -> dict:
     """Import any mesh format the installed Blender reads and write one GLB."""
     script = Path(__file__).resolve().parent / "data" / "blender" / "convert.py"

@@ -65,6 +65,8 @@
       "Node.js with glTF-Transform and the Khronos validator optional",
       "Blender optional",
       "Godot 4 optional",
+      "Unreal Engine 5.9 optional",
+      "Unity 6 optional",
       "FFmpeg optional",
       "GIMP 3 with gimp-mcp optional",
       "comfy-forge optional"

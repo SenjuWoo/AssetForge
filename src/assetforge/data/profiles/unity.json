@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "unity",
+  "title": "Unity 6",
+  "format": "glb",
+  "budgets": {},
+  "notes": "Unity does not import glTF/GLB by itself: add the glTFast package (com.unity.cloud.gltfast 6.22.0) or UnityGLTF to the project, then drop the .glb into Assets/.",
+  "source": "https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.22/manual/index.html",
+  "audio": {
+    "formats": [
+      "wav",
+      "ogg",
+      "mp3"
+    ]
+  },
+  "audio_source": "https://docs.unity3d.com/Manual/AudioFiles.html (checked 2026-12-14: Unity imports WAV, OGG, MP3, AIFF, MOD)"
+}

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.22.0 — 2026-12-14
+
+Unreal Engine 5.9, Unity 6 and Godot 4 as first-class engines: detection, a headless Unreal import check, `unreal` and `unity` export targets, and `assetforge engines` — the read-only map from each installed engine to its live MCP server, with the registration snippet for every agent host.
+
+### Added
+
+- Unreal Engine 5 provider (`unreal`): finds the engine through `UNREAL_ENGINE_ROOT`/`UE_ROOT`, `%ProgramFiles%\Epic Games\UE_*`, the Epic launcher's `LauncherInstalled.dat`/manifests and declared tool roots; reads version, branch and changelist from `Engine/Build/Build.version` and the plugin facts (`ModelContextProtocol`, `AllToolsets`, `AIAssistant`, `PythonScriptPlugin`, `Interchange`) without launching the editor; reports whether the built-in Unreal MCP port (127.0.0.1:8000) is live.
+- Unity 6 provider (`unity`): finds the newest `Unity.exe` under Unity Hub or a Unity install (`UNITY_EXE` is a decision), reads the release from the versioned folder, and reports the Unity-MCP facts for the current project (`Library/mcp-server/win-x64/gamedev-mcp-server.exe`, `UserSettings/AI-Game-Developer-Config.json`).
+- `assetforge engine-check FILE.glb --engine unreal`: writes a throwaway `.uproject` in the temporary folder, runs `UnrealEditor-Cmd -run=pythonscript` with `AssetImportTask` (Interchange glTF import), and reports the imported classes (StaticMesh, MaterialInstanceConstant, SkeletalMesh, AnimSequence) and saved `.uasset` files; the project is removed and the source is untouched. Proven on Unreal 5.9.0 (changelist 61469031) in 10 s; a garbage GLB fails with exit 5. Rendering is not tested and the report says so. Unity is not launched: batchmode needs an activated license (exit 198 on the install machine), so no Unity import check is claimed.
+- `assetforge engines [--engine unreal|unity|godot] [--print-config] [--json]`: installed engines and their live-MCP routes — Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent; `ModelContextProtocol.StartServer` / `GenerateClientConfig`, `-ModelContextProtocolStartServer` / `-ModelContextProtocolPort=N`), Unity-MCP (per project, stdio) and godot-mcp (`npx @coding-solo/godot-mcp@0.1.1`, `GODOT_PATH`). `--print-config` emits `mcpServers` JSON (Claude Code, Antigravity, Kimi, generic), Codex/Grok TOML, a Claude Code CLI command and Hermes YAML. Read-only: nothing is registered or started.
+- Export targets `unreal` and `unity` (mesh, texture-only and audio packages with engine import steps in `IMPORT.md`; engine import stays `NOT_TESTED`).
+- MCP tool `engines` (server 1.2.0); `brief` carries a compact `engines` list; `mcp --print-config` also names Antigravity, Kimi and Grok; `capabilities` lists the new providers, checks and routes.
+
+### Changed
+
+- Godot provider reports its live-control route (godot-mcp, `GODOT_PATH`).
+- Docs: `docs/PROVIDERS.md` (Unreal, Unity, Engine MCP routes), `docs/AGENT-SURFACE.md`, `docs/CAPABILITIES.md`, README, ROADMAP.
+
 ## 0.21.2 — 2026-12-12
 
 Fixes a POSIX-only hang in the 0.21.0 cancel path, found by the Ubuntu CI jobs sitting in the test suite until cancelled. (The `v0.21.1` tag points at an intermediate commit whose CI was superseded before it could pass; repository rules do not allow moving it, so this release ships as 0.21.2.)

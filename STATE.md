@@ -2,10 +2,19 @@
 
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 
-- **Version:** 0.21.2
+- **Version:** 0.22.0
 - **Last known-good:** tag `v0.21.2` (`acd9481`); rollback `v0.20.0`
-- **Active task:** none
-- **NEXT ACTION:** build and score one organic hero with `organic-hero` (QUALITY.md "Next"), or pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, M6 retarget onto Rigify/VRM)
+- **Active task:** 0.22.0 release: push `main`, converge CI on the commit, tag `v0.22.0`, verify the release assets, then record the evidence below
+- **NEXT ACTION:** finish the 0.22.0 release; then build and score one organic hero with `organic-hero` (QUALITY.md "Next"), or pick from PLAN.md "Next candidates" (P1 slicer comparison for print-qa, M6 retarget onto Rigify/VRM, U1 Unity import check once a license is activated)
+
+## In 0.22.0 (local gate, 2026-12-14)
+
+- Full suite 729 OK / 2 skipped on the 0.22.0 tree (436.7 s, system Python 3.14.11); `test_engines` (17 tests) re-run OK after removing one unused import; `verify --json` full, 20 checks, failures [] (3.3 s); `ruff check --select F,E9 src tests` clean.
+- Live: Unreal 5.9.0 (`S:\Engine\UE_5.9`, changelist 61469031) `engine-check examples/assets/triangle.glb --engine unreal --json` PASS in 10.4 s — `MaterialInstanceConstant`, `StaticMesh`, `Content/AFCheck/asset/Materials/Mat.uasset`, `Content/AFCheck/asset/StaticMeshes/asset.uasset`, `engine_errors` []; a garbage `.glb` FAILs (exit 5); Godot 4.7.2 engine-check still PASS. Unity 6000.6.8f1 detected at `C:\Program Files\Unity\Hub\Editor\6000.6.8f1`; Unity batchmode `-createProject` exited 198 (no valid license) so no Unity import check is claimed. `engines --json`: unreal 5.9.0 (ModelContextProtocol + AllToolsets installed, endpoint `http://127.0.0.1:8000/mcp`, live false — no editor open), unity 6000.6.8f1, godot 4.7.2 (`GODOT_PATH` unset). `engines --engine unreal --print-config` emits mcpServers JSON, Codex/Grok TOML, Claude CLI and Hermes YAML; MCP `assetforge_engines` over stdio returns the report and snippets. `brief` 13,025 B, 45 recipes + engines.
+- Environment repaired before the gate: `.tools/node_modules` and `teardown/node_modules` were missing (git-ignored local state); restored with `npm ci` in each. The full suite's first run failed exactly those 5 tests; re-run 5 OK. A second full-suite run under Hermes' bundled python (no numpy) failed to import `test_lessons_0200`; the gate runs under the system Python 3.14.11 or `.venv`.
+- Facts behind the engine routes came from Epic's 5.9 docs (Unreal MCP page, Unreal Assistant/ACP page, glTF import page, audio import page) fetched 2026-12-14; Unity glTFast 6.22.0 from the Unity package registry; `@coding-solo/godot-mcp@0.1.1` and `unity-mcp-cli@2.0.1` from npm (bundle pins 1.11.1).
+- Bundle side (not edited): lesson/prompt handed to the bundle owner for an `engine-unreal` profile (HTTP `http://127.0.0.1:8000/mcp`), `game-unreal` recipe, `evaluated_not_shipped` note, `GODOT_PATH` setup, and the missing AssetForge route in `task-recipes.json`.
+- Left as-is: two AGENTS.md lines (16: `mcp --print-config` host list; 29: export target list) — the protected-file write approval timed out in this session.
 
 ## Known good (0.21.2, 2026-12-12)
 
@@ -33,6 +42,7 @@ Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work
 - 2D: `images.py`, `texture.py`, `lattice.py` (shared preset table + 2D cage), `gimp.py`; audio `audio.py`/`audioedit.py`/`audio_worker.py`; video `video.py`; motion `motion.py` (Kimodo).
 - GPU tenant reading `gpuwatch.py` (GPU-TENANTS); audio stall watchdog and VRAM floor in `audio_worker.py`.
 - Self-checks `selfcheck.py` (`verify`); routing `probe.py`; GLB checks `glb.py` (`GLB-0xx`); budgets `data/profiles/*.json`, `gameready.py`.
+- Engines (0.22.0): providers `unreal`/`unity` in `providers.py`; live-MCP routes and per-host snippets `engines.py`; Unreal headless import `adapters.unreal_import_check` + `data/unreal/import_check.py`; export profiles `data/profiles/unreal.json` and `unity.json`.
 - Release payload `scripts/build_release.py`; steps `RELEASE.md`; policy `DECISIONS.md`; ownership `WORKSPACE_OWNERSHIP.md`; quality `QUALITY.md`.
 
 ## Commands
@@ -56,7 +66,7 @@ Logs: each job's record under `<project>/.assetforge/jobs/`; SwarmUI/ComfyUI sta
 
 - `comfy-3d` end to end unproven live (four attempts hit a shared GPU); rerun on an idle GPU: `assetforge run comfy-3d --input <picture>`.
 - SwarmUI started by AssetForge for an image job is covered by mocked tests only.
-- Roblox Studio and Unity imports never executed; `engine-check` proves Godot import/load, not rendering.
+- Roblox Studio and Unity imports never executed; `engine-check` proves Godot import/load and Unreal import (interchange, saved assets), not rendering. The Unreal MCP route (built-in, UE 5.9) was not handshaken against a running editor; `GODOT_PATH` is unset on this machine so godot-mcp's env is not satisfied yet (bundle profile note).
 - A passing rig check means consistent data, not a rendered deformation; `*-VISUAL` checks stay `NOT_TESTED` until a person approves. `GLB-018` finds a clip that holds every value, not one whose motion is too small to see.
 - Baked maps: Godot 4.7.2 `engine-check` PASS (no engine errors) on the baked orb (1 clip), the game-ready morph sphere (1 clip) and the organic-hero GLB; rendering in an engine not run. Subsurface and sheen have no glTF map (`EXPORT-LOSS`). Symlink-escape test skips on Windows without the privilege (runs on Linux CI).
 - POSIX process-group kill and the Linux/macOS launcher untested locally (CI runs the suite on Ubuntu).

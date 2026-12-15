@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "assetforge"
-version = "0.21.2"
+version = "0.22.0"
 description = "Standalone asset production, validation and export toolkit for AI-assisted game work"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,4 +28,4 @@ assetforge = "assetforge.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-assetforge = ["data/recipes/*.json", "data/profiles/*.json", "data/*.mjs", "data/blender/*.py", "data/godot/*.gd", "data/audio/*.txt", "blender_sample.py", "audio_worker.py"]
+assetforge = ["data/recipes/*.json", "data/profiles/*.json", "data/*.mjs", "data/blender/*.py", "data/godot/*.gd", "data/unreal/*.py", "data/audio/*.txt", "blender_sample.py", "audio_worker.py"]

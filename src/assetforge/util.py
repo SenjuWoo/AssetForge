@@ -372,3 +372,16 @@ def first_line(text: str) -> str:
             return line.strip()
     return ""
 
+
+def port_open(host: str, port: int, timeout: float = 0.15) -> bool:
+    """True when something accepts a TCP connection there. A closed localhost
+    port refuses at once on POSIX and costs Windows a short retry, so the
+    timeout stays tiny; the answer is a fact about a port, never a tool call."""
+    import socket
+
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+

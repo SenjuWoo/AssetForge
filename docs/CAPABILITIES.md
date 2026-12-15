@@ -47,7 +47,11 @@ The detail behind the README: what each capability has proven, which external pr
 | Roblox Studio import | NOT TESTED | No Studio run is automated |
 | img2threejs reconstruction | PLANNED | Image-to-spec review gates remain agent-driven |
 | Roblox / Godot / generic export | VERIFIED packaging | Mesh and texture-only packages; the export itself runs no engine, so its engine import stays `NOT_TESTED` |
+| Unreal / Unity export | VERIFIED packaging | Mesh, texture-only and audio packages with engine import steps (`IMPORT.md`); the export runs no engine, so engine import stays `NOT_TESTED` |
 | Godot import check | VERIFIED | `engine-check`: Godot 4.7.2 headless imports the GLB, then loads and instantiates it; rendering and playback are not tested |
+| Unreal 5.9 import check | VERIFIED | `engine-check --engine unreal`: UnrealEditor-Cmd 5.9.0 imports the GLB through Interchange into a throwaway project (StaticMesh + MaterialInstanceConstant saved); a garbage GLB fails (exit 5); rendering and playback are not tested |
+| Unity 6 engine | DETECTED + export target | Unity 6000.6.8f1 detected; Unity-MCP route reported per project; batchmode needs an activated Unity license, so no Unity import check is claimed |
+| Engine MCP routes | VERIFIED read-only | `engines`: Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`, Unreal Assistant runs Claude Code/Codex/Cursor/OpenCode or a custom ACP agent), Unity-MCP and godot-mcp, with snippets for Claude, Codex, Antigravity, Hermes, Grok, Kimi; nothing is registered or started |
 | teardown simulator page | VERIFIED | Upstream example bundled through `teardown-build`; page opens offline (`PAGE-001`) |
 | teardown film | VERIFIED | Upstream example rendered to MP4 in headless Chromium through `teardown-film`; visual review stays `NOT_TESTED` |
 | Voice lines | VERIFIED | Qwen3-TTS designed a voice and cloned it for 3 lines, 100% Whisper word match; Dia and Kokoro lines also passed. Nobody listened: `AUDIO-LISTEN` stays `NOT_TESTED` |

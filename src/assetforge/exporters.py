@@ -645,6 +645,18 @@ def _import_notes(profile: dict, record: dict) -> str:
                 "2. Godot suggests WAV for short repeated effects and Ogg Vorbis for music, speech and long effects.",
                 "3. Set loop points in the import dock for anything that loops.",
             ]
+        elif profile["id"] == "unreal":
+            lines += [
+                "1. Import the files in `sounds/` into the Content Browser; Unreal reads WAV, OGG, FLAC and MP3 as Sound Waves.",
+                "2. Short repeated effects are usually Sound Cues or MetaSounds; music and speech are Sound Waves.",
+                "3. Set looping on the Sound Wave asset for anything that loops.",
+            ]
+        elif profile["id"] == "unity":
+            lines += [
+                "1. Copy `sounds/` into the Unity project's `Assets/` folder and let the editor import it.",
+                "2. Each file becomes an AudioClip; assign it to an AudioSource.",
+                "3. Set Load Type and looping in the AudioClip's import settings.",
+            ]
         else:
             lines += ["1. Use the files in `sounds/` in any engine or audio tool."]
     elif record.get("kind") == "texture":
@@ -658,6 +670,18 @@ def _import_notes(profile: dict, record: dict) -> str:
             lines += [
                 "1. Copy the PNG files into the Godot project.",
                 "2. Let the editor import them as textures.",
+                "3. Assign them to a material; no `.glb` is included in this package.",
+            ]
+        elif profile["id"] == "unreal":
+            lines += [
+                "1. Import the PNG files into the Content Browser as Texture2D assets.",
+                "2. ORM maps are linear data: set Compression to Masks (or uncheck sRGB) on the ORM texture.",
+                "3. Assign them to a material; no `.glb` is included in this package.",
+            ]
+        elif profile["id"] == "unity":
+            lines += [
+                "1. Copy the PNG files into the Unity project's `Assets/` folder.",
+                "2. ORM maps are linear data: uncheck sRGB (Color Texture) on the ORM texture's import settings.",
                 "3. Assign them to a material; no `.glb` is included in this package.",
             ]
         else:
@@ -682,6 +706,18 @@ def _import_notes(profile: dict, record: dict) -> str:
             "1. Copy the `.glb` into the Godot project.",
             "2. Let the editor finish importing, then open the generated scene.",
             "3. Check scale, materials and lightmap UVs in the editor.",
+        ]
+    elif profile["id"] == "unreal":
+        lines += [
+            "1. Copy the `.glb` into the project's `Content/` folder or drag it into the Content Browser; Unreal 5 imports glTF through Interchange as a static or skeletal mesh.",
+            "2. Check the Interchange import options (scale, materials) before confirming.",
+            "3. `assetforge engine-check <file.glb> --engine unreal` runs this import headlessly with UnrealEditor-Cmd.",
+        ]
+    elif profile["id"] == "unity":
+        lines += [
+            "1. Add the glTFast package (`com.unity.cloud.gltfast`) or UnityGLTF to the project (Window > Package Manager > Add package by name).",
+            "2. Copy the `.glb` into `Assets/`; the importer creates the mesh, materials and prefab.",
+            "3. Check scale and materials in the editor.",
         ]
     else:
         lines += ["1. Load the `.glb` in any glTF 2.0 viewer or engine importer.", "2. Check scale and materials."]

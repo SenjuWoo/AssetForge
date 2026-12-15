@@ -52,11 +52,11 @@ Over MCP (`assetforge mcp`, or `python forge_mcp.py`): start with the `brief`, `
 | a GLB from a `.blend` with procedural materials | `blender-flatten` |
 | voice, sound effects, music | `audio-voice`, `audio-sfx`, `audio-music` |
 
-No project needed: `assetforge audio info|trim|loop|muffle|fade`, `assetforge video info|edit|loop|retime|timecode|frames`, `assetforge engine-check FILE.glb` (Godot 4 imports and loads it), `assetforge gimp-mcp` (register it as the GIMP MCP server).
+No project needed: `assetforge audio info|trim|loop|muffle|fade`, `assetforge video info|edit|loop|retime|timecode|frames`, `assetforge engine-check FILE.glb [--engine godot|unreal]` (Godot 4 imports and loads it; Unreal 5.9 imports it headlessly with UnrealEditor-Cmd), `assetforge engines [--engine unreal|unity|godot] [--print-config]` (installed engines and their live-MCP routes, read-only), `assetforge gimp-mcp` (register it as the GIMP MCP server).
 
 ## External tools
 
-`assetforge providers --json` is the truth: version, path, what each is for. A missing one is a `WARNING` that names the variable selecting it (`BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, `BLENDERMCP_ADDONS_DIR`, `BLENDER_LAB_MCP_SERVER`, `DCC_MCP_BLENDER_VENV`, `BLENDER_VRM_ADDON_DIR`). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of a program that is installed but not found; set its variable to the real executable.
+`assetforge providers --json` is the truth: version, path, what each is for. A missing one is a `WARNING` that names the variable selecting it (`BLENDER_EXE`, `GODOT_EXE`, `UNREAL_ENGINE_ROOT`, `UNITY_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, `BLENDERMCP_ADDONS_DIR`, `BLENDER_LAB_MCP_SERVER`, `DCC_MCP_BLENDER_VENV`, `BLENDER_VRM_ADDON_DIR`). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of a program that is installed but not found; set its variable to the real executable.
 
 - Audio runtimes: run `assetforge audio-setup` yourself (needs uv, about 35 GB). `audio-setup --list` shows what is there.
 - Node tools: `Install.ps1 -WithNodeTools` installs the pinned glTF-Transform and validator.
@@ -67,7 +67,7 @@ Details per tool: `docs/PROVIDERS.md`. Guides: `docs/RECIPES.md`, `docs/TEXTURES
 ## Boundaries
 
 - Recipes cannot run shell strings or arbitrary scripts. External tools are called with argument lists.
-- Evidence tiers are separate claims: structural validation, official glTF validation, export packaging, engine import. An export never launches an engine, so its engine import is `NOT_TESTED`; `engine-check` proves import and load, not rendering. A passing rig check means consistent data, not a rendered deformation.
+- Evidence tiers are separate claims: structural validation, official glTF validation, export packaging, engine import. An export never launches an engine, so its engine import is `NOT_TESTED`; `engine-check` proves import and load in Godot (import in Unreal), not rendering. A passing rig check means consistent data, not a rendered deformation.
 
 ## Sources of truth
 
