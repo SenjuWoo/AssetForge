@@ -33,6 +33,8 @@ from .steps.image import (_gimp_cutout, _gimp_text, _image_atlas, _image_convert
                           _image_lattice, _image_pack_orm, _image_pbr, _image_pixelate, _image_slice, _image_thumbnail, _image_tileable)
 from .steps.motion import _motion_generate
 from .steps.material import _material_export
+from .steps.navigation import _godot_navmesh
+from .steps.webpack import _glb_web
 from .steps.physics import _blender_collision, _godot_physics
 from .steps.web import (_img2threejs_codegen, _img2threejs_probe, _teardown_build, _teardown_capture, _teardown_capture_args)
 from .store import Job, Project, StoreError
@@ -124,6 +126,8 @@ HANDLERS = {
     "material.export": _material_export,
     "blender.collision": _blender_collision,
     "godot.physics": _godot_physics,
+    "godot.navmesh": _godot_navmesh,
+    "glb.web": _glb_web,
     "glb.inspect": _glb_inspect,
     "glb.validate": _glb_validate,
     "glb.optimize": _glb_optimize,
@@ -240,6 +244,8 @@ STEP_PROVIDERS = {
     "image.pixelate": ["pillow"], "image.slice": ["pillow"],
     "material.export": ["material-maker", "pillow"],
     "godot.physics": ["godot"],
+    "godot.navmesh": ["godot"],
+    "glb.web": ["gltfpack"],
     "glb.inspect": [], "glb.validate": ["gltf-validator?"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
     "blender.sample": ["blender"], "blender.gameready": ["blender"], "blender.convert": ["blender"],
     "blender.sprites": ["blender", "pillow"],

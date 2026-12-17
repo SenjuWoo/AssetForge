@@ -79,6 +79,109 @@ IMPORTER_CAVEATS = {
 }
 
 
+GODOT_SCRIPTS = Path(__file__).resolve().parent / "data" / "godot"
+
+
+def af_result(stdout: str) -> dict | None:
+    """The last `AF_RESULT {json}` line a Godot script printed, or None."""
+    payload = None
+    for line in (stdout or "").splitlines():
+        if line.startswith("AF_RESULT "):
+            try:
+                payload = json.loads(line[len("AF_RESULT "):])
+            except ValueError:
+                payload = None
+    return payload if isinstance(payload, dict) else None
+
+
+class GodotProject:
+    """A throwaway headless Godot project: files in, `--import`, `--script` runs out.
+
+    One temp folder per use (`with GodotProject(...) as project:`), removed on exit.
+    Every run's `ERROR` lines are collected in `errors`; a script reports through one
+    `AF_RESULT {json}` line on stdout. Sources are copied in, never touched.
+    """
+
+    def __init__(self, provider: dict, name: str, settings: str = "", prefix: str = "assetforge-godot-"):
+        self.godot = provider["path"]
+        self.version = provider.get("version")
+        self.work = Path(tempfile.mkdtemp(prefix=prefix))
+        self.errors: list[str] = []
+        text = f'config_version=5\n\n[application]\n\nconfig/name="{name}"\n'
+        if settings:
+            text += "\n" + settings.strip() + "\n"
+        (self.work / "project.godot").write_text(text, encoding="utf-8")
+
+    def __enter__(self) -> GodotProject:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def add(self, relative: str, source: Path | bytes | str) -> Path:
+        """Copy a file (or write bytes/text) into the project at `relative`."""
+        target = self.work / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(source, bytes):
+            target.write_bytes(source)
+        elif isinstance(source, str):
+            target.write_text(source, encoding="utf-8")
+        else:
+            shutil.copyfile(source, target)
+        return target
+
+    def add_script(self, name: str) -> str:
+        """Copy one of AssetForge's own Godot scripts in; returns its res:// path."""
+        self.add(name, GODOT_SCRIPTS / name)
+        return "res://" + name
+
+    def add_tree(self, relative: str, source: Path) -> Path:
+        target = self.work / relative
+        shutil.copytree(source, target, dirs_exist_ok=True)
+        return target
+
+    def _collect(self, result: dict) -> None:
+        for line in (result.get("stderr") or "").splitlines():
+            line = line.strip()
+            if line.startswith("ERROR") and line not in self.errors:
+                self.errors.append(line)
+
+    def import_assets(self, timeout: float, expect: str | None = None, what: str = "the file") -> dict:
+        """`--import`; with `expect` (a glob under .godot/imported) the import must have written it."""
+        imported = run([self.godot, "--headless", "--path", str(self.work), "--import"], timeout=timeout)
+        self._collect(imported)
+        if imported["timed_out"]:
+            raise AdapterError(f"Godot import timed out after {timeout:g}s")
+        found = sorted((self.work / ".godot" / "imported").glob(expect)) if expect else []
+        if imported["returncode"] != 0 or (expect and not found):
+            tail = (imported.get("stderr") or imported.get("stdout") or "")[-800:]
+            raise AdapterError(f"Godot did not import {what} (exit {imported['returncode']}): {tail}")
+        imported["found"] = found
+        return imported
+
+    def script(self, res_path: str, args: list[str] | None = None, timeout: float = 300, fixed_fps: int | None = None,
+               what: str = "Godot run", require_ok: bool = True) -> dict:
+        """Run a `--script`; returns its AF_RESULT payload (with `_returncode`)."""
+        command = [self.godot, "--headless", "--path", str(self.work)]
+        if fixed_fps:
+            command += ["--fixed-fps", str(int(fixed_fps))]
+        command += ["--script", res_path]
+        if args:
+            command += ["--", *[str(arg) for arg in args]]
+        ran = run(command, timeout=timeout)
+        self._collect(ran)
+        if ran["timed_out"]:
+            raise AdapterError(f"{what} timed out after {timeout:g}s")
+        payload = af_result(ran.get("stdout") or "")
+        if payload is None:
+            raise AdapterError(f"{what}: Godot ran but reported no result: "
+                               + ((ran.get("stderr") or ran.get("stdout") or "")[-800:]))
+        if require_ok and not payload.get("ok"):
+            raise AdapterError(f"{what} failed: {payload.get('error') or ran['returncode']}")
+        payload["_returncode"] = ran["returncode"]
+        return payload
+
+
 def godot_import_check(provider: dict, source: Path, timeout: float = 300) -> dict:
     """Import a GLB into a throwaway Godot project, then load and instantiate it.
 
@@ -86,50 +189,24 @@ def godot_import_check(provider: dict, source: Path, timeout: float = 300) -> di
     that scene and counts its nodes. The project lives in a temporary folder and
     is removed; the source file is copied, never touched.
     """
-    script = Path(__file__).resolve().parent / "data" / "godot" / "import_check.gd"
-    godot = provider["path"]
-    work = Path(tempfile.mkdtemp(prefix="assetforge-godot-"))
-    try:
-        (work / "project.godot").write_text(
-            'config_version=5\n\n[application]\n\nconfig/name="AssetForgeImportCheck"\n', encoding="utf-8")
-        shutil.copyfile(source, work / "asset.glb")
-        shutil.copyfile(script, work / "import_check.gd")
-        imported = run([godot, "--headless", "--path", str(work), "--import"], timeout=timeout)
-        if imported["timed_out"]:
-            raise AdapterError(f"Godot import timed out after {timeout:g}s")
-        scenes = sorted((work / ".godot" / "imported").glob("asset.glb-*.scn"))
-        if imported["returncode"] != 0 or not scenes:
-            tail = (imported.get("stderr") or imported.get("stdout") or "")[-800:]
-            raise AdapterError(f"Godot did not import the file (exit {imported['returncode']}): {tail}")
-        loaded = run([godot, "--headless", "--path", str(work), "--script", "res://import_check.gd"], timeout=timeout)
-        if loaded["timed_out"]:
-            raise AdapterError(f"Godot load timed out after {timeout:g}s")
-        payload = None
-        for line in (loaded.get("stdout") or "").splitlines():
-            if line.startswith("AF_RESULT "):
-                try:
-                    payload = json.loads(line[len("AF_RESULT "):])
-                except ValueError:
-                    payload = None
-        if not isinstance(payload, dict):
-            raise AdapterError("Godot ran but reported no result: " + ((loaded.get("stderr") or loaded.get("stdout") or "")[-800:]))
-        if not payload.get("ok") or loaded["returncode"] != 0:
-            raise AdapterError(f"Godot could not load the imported scene: {payload.get('error') or loaded['returncode']}")
+    with GodotProject(provider, "AssetForgeImportCheck") as project:
+        project.add("asset.glb", source)
+        script = project.add_script("import_check.gd")
+        imported = project.import_assets(timeout, expect="asset.glb-*.scn")
+        payload = project.script(script, timeout=timeout, what="Godot load", require_ok=False)
+        if not payload.get("ok") or payload["_returncode"] != 0:
+            raise AdapterError(f"Godot could not load the imported scene: {payload.get('error') or payload['_returncode']}")
         nodes = {str(key): int(value) for key, value in (payload.get("nodes") or {}).items()}
-        errors = [line.strip() for line in ((imported.get("stderr") or "") + "\n" + (loaded.get("stderr") or "")).splitlines()
-                  if line.strip().startswith("ERROR")]
         return {
             "engine": "godot",
             "engine_version": provider.get("version"),
-            "imported_scene_bytes": scenes[0].stat().st_size,
+            "imported_scene_bytes": imported["found"][0].stat().st_size,
             "nodes": nodes,
             "meshes": nodes.get("MeshInstance3D", 0),
             "skeletons": nodes.get("Skeleton3D", 0),
             "animations": list(payload.get("animations") or []),
-            "engine_errors": errors[:20],
+            "engine_errors": project.errors[:20],
         }
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
 
 
 GODOT_JOLT = "Jolt Physics"
@@ -145,43 +222,51 @@ def godot_physics_check(provider: dict, source: Path, drop: float = 1.0, seconds
     -colonly/-convcolonly import hints), else from a convex hull per mesh. The project
     lives in a temporary folder and is removed; the source file is copied, never touched.
     """
-    script = Path(__file__).resolve().parent / "data" / "godot" / "physics_check.gd"
-    godot = provider["path"]
-    work = Path(tempfile.mkdtemp(prefix="assetforge-physics-"))
-    try:
-        (work / "project.godot").write_text(
-            'config_version=5\n\n[application]\n\nconfig/name="AssetForgePhysicsCheck"\n\n'
-            f'[physics]\n\n3d/physics_engine="{GODOT_JOLT}"\n', encoding="utf-8")
-        shutil.copyfile(source, work / "asset.glb")
-        shutil.copyfile(script, work / "physics_check.gd")
-        imported = run([godot, "--headless", "--path", str(work), "--import"], timeout=timeout)
-        if imported["timed_out"]:
-            raise AdapterError(f"Godot import timed out after {timeout:g}s")
-        if imported["returncode"] != 0 or not sorted((work / ".godot" / "imported").glob("asset.glb-*.scn")):
-            tail = (imported.get("stderr") or imported.get("stdout") or "")[-800:]
-            raise AdapterError(f"Godot did not import the file (exit {imported['returncode']}): {tail}")
-        ran = run([godot, "--headless", "--path", str(work), "--fixed-fps", "60", "--script", "res://physics_check.gd",
-                   "--", f"{drop:g}", f"{seconds:g}", f"{tilt:g}"], timeout=timeout)
-        if ran["timed_out"]:
-            raise AdapterError(f"Godot physics run timed out after {timeout:g}s")
-        payload = None
-        for line in (ran.get("stdout") or "").splitlines():
-            if line.startswith("AF_RESULT "):
-                try:
-                    payload = json.loads(line[len("AF_RESULT "):])
-                except ValueError:
-                    payload = None
-        if not isinstance(payload, dict):
-            raise AdapterError("Godot ran but reported no physics result: " + ((ran.get("stderr") or ran.get("stdout") or "")[-800:]))
-        if not payload.get("ok"):
-            raise AdapterError(f"Godot could not run the drop test: {payload.get('error')}")
+    with GodotProject(provider, "AssetForgePhysicsCheck", f'[physics]\n\n3d/physics_engine="{GODOT_JOLT}"',
+                      prefix="assetforge-physics-") as project:
+        project.add("asset.glb", source)
+        script = project.add_script("physics_check.gd")
+        project.import_assets(timeout, expect="asset.glb-*.scn")
+        payload = project.script(script, [f"{drop:g}", f"{seconds:g}", f"{tilt:g}"], timeout=timeout, fixed_fps=60,
+                                 what="Godot drop test")
+        payload.pop("_returncode", None)
         payload["engine"] = "godot"
         payload["engine_version"] = provider.get("version")
-        payload["engine_errors"] = [line.strip() for line in ((imported.get("stderr") or "") + "\n" + (ran.get("stderr") or "")).splitlines()
-                                    if line.strip().startswith("ERROR")][:20]
+        payload["engine_errors"] = project.errors[:20]
         return payload
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+
+
+def godot_navmesh_bake(provider: dict, source: Path, out_json: Path, *, agent_radius: float, agent_height: float,
+                       max_slope: float, max_climb: float, cell_size: float, cell_height: float,
+                       save_to: Path | None = None, timeout: float = 300) -> dict:
+    """Bake a navigation mesh over a GLB in a throwaway headless Godot project.
+
+    Godot's NavigationServer3D (Recast) parses the imported scene's meshes and static
+    colliders and bakes; the script writes the baked polygons and the parsed source
+    triangles to `out_json`. With `save_to` the NavigationMesh is saved as a .tres and a
+    second Godot run proves it loads. The source file is copied, never touched."""
+    cell = f"{cell_size:g}"
+    settings = f"[navigation]\n\n3d/default_cell_size={cell}\n3d/default_cell_height={cell_height:g}\n"
+    with GodotProject(provider, "AssetForgeNavmeshCheck", settings, prefix="assetforge-nav-") as project:
+        project.add("asset.glb", source)
+        script = project.add_script("navmesh_check.gd")
+        project.import_assets(timeout, expect="asset.glb-*.scn")
+        saved_res = "res://navmesh.tres" if save_to else "-"
+        payload = project.script(script, [str(out_json), f"{agent_radius:g}", f"{agent_height:g}", f"{max_slope:g}",
+                                          f"{max_climb:g}", cell, f"{cell_height:g}", saved_res],
+                                 timeout=timeout, what="Godot navmesh bake")
+        payload.pop("_returncode", None)
+        if save_to and payload.get("saved"):
+            loader = project.add_script("navmesh_load.gd")
+            loaded = project.script(loader, [saved_res], timeout=timeout, what="Godot navmesh reload")
+            payload["reloaded_polygons"] = int(loaded.get("polygons") or 0)
+            save_to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(project.work / "navmesh.tres", save_to)
+            payload["saved"] = str(save_to)
+        payload["engine"] = "godot"
+        payload["engine_version"] = provider.get("version")
+        payload["engine_errors"] = project.errors[:20]
+        return payload
 
 
 def unreal_import_check(provider: dict, source: Path, timeout: float = 300) -> dict:

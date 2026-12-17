@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "navmesh-check",
+  "title": "Bake a navigation mesh over a level GLB in Godot and check it is walkable and connected",
+  "description": "Imports the level GLB into a throwaway headless Godot project and bakes a navigation mesh with NavigationServer3D (Recast) over its meshes and static colliders, for an agent agent_radius wide and agent_height tall that walks slopes up to max_slope degrees and steps up max_climb metres. Checks: NAV-BAKE (any walkable polygon), NAV-COVERAGE (share of the floor no steeper than max_slope the navmesh covers; WARNING below min_coverage when set), NAV-CONNECTED (the largest island holds at least min_connected % of the walkable area; the rest are named with their size and position), NAV-SPAWN (each spawn point lies on the main island; FAIL when off the mesh or stranded). Spawns: --set spawns='x,y,z;x,y,z' or --input spawns=points.json. save_navmesh=true also writes a Godot NavigationMesh .tres and proves it reloads (NAV-SAVED). Writes the polygons, a JSON report and a top-view island map. Proves walkability for an agent, not how the level looks.",
+  "input": {
+    "name": "mesh",
+    "kind": "mesh",
+    "required": true
+  },
+  "inputs": {
+    "spawns": {
+      "kind": "file",
+      "required": false
+    }
+  },
+  "params": {
+    "agent_radius": {
+      "type": "string",
+      "default": "0.5"
+    },
+    "agent_height": {
+      "type": "string",
+      "default": "1.8"
+    },
+    "max_slope": {
+      "type": "string",
+      "default": "45"
+    },
+    "max_climb": {
+      "type": "string",
+      "default": "0.25"
+    },
+    "cell_size": {
+      "type": "string",
+      "default": "0.25"
+    },
+    "cell_height": {
+      "type": "string",
+      "default": "0.25"
+    },
+    "min_coverage": {
+      "type": "string",
+      "default": "0"
+    },
+    "min_connected": {
+      "type": "string",
+      "default": "95"
+    },
+    "spawns": {
+      "type": "string",
+      "default": ""
+    },
+    "save_navmesh": {
+      "type": "string",
+      "default": "false"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 300
+    }
+  },
+  "steps": [
+    "glb.inspect",
+    "godot.navmesh",
+    "asset.record"
+  ]
+}

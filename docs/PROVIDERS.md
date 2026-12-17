@@ -32,6 +32,13 @@ npm ci --prefix node-tools && ln -s node-tools .tools                  # Linux /
 
 No recipe installs it. The optimizer runs with simplification, compression, flattening, joining, instancing, palette merging and solid-texture pruning disabled, so hierarchy and textures are preserved.
 
+## gltfpack
+
+- Kind: native CLI (meshoptimizer 1.3, Windows release build with BasisU and WebP).
+- Used for: `glb-web` (meshopt geometry, quantization, KTX2 or WebP textures for browsers).
+- Detect: `GLTFPACK_EXE` (a set variable is a decision; a wrong path is reported, not replaced), else `gltfpack` on `PATH`, else `.tools/gltfpack-1.3/gltfpack.exe`. Probe: `gltfpack -v`.
+- Setup: `assetforge tool-setup gltfpack` downloads the pinned release zip (1.5 MB), checks its SHA-256 before unpacking and refuses an entry that would land outside the folder; `--archive <zip>` installs a copy you downloaded. `assetforge tool-setup --list` shows every pin and whether it is installed.
+
 ## Khronos glTF Validator
 
 - Kind: Node package plus the packaged `validate_glb.mjs` bridge.
@@ -229,6 +236,7 @@ npx playwright install chromium
 - The probe runs `--version` and requires a version number in the output.
 - Used by: `assetforge engine-check FILE.glb`. It writes a throwaway project to the temporary folder, copies the GLB in, runs `godot --headless --path PROJECT --import`, then a second headless run loads and instantiates the imported scene and prints the node classes it holds. The project is deleted afterwards.
 - Evidence: import and load. Rendering, materials on screen and animation playback are not tested and the report says so.
+- Navigation (`godot.navmesh`, in the `navmesh-check` recipe): a throwaway project imports the level GLB, `NavigationServer3D.parse_source_geometry_data` reads its meshes and static colliders and `bake_from_source_geometry_data` bakes with Recast; the script writes the polygons and source triangles to JSON and AssetForge measures area, islands, coverage and spawn points. With `save_navmesh=true` the `NavigationMesh` is saved as `.tres` and a second Godot run reloads it. No addon is needed (Godot 4.3+).
 - Physics (`godot.physics`, in the `physics-check` and `mesh-collision` recipes): a second throwaway project sets `physics/3d/physics_engine="Jolt Physics"` (built into Godot 4.4 and later), imports the GLB and drops it on a floor with a fixed 60 Hz tick. `PHYS-ENGINE` passes only when `JoltPhysicsServer3D` is registered, which Godot does only when Jolt is the running engine. Collision is the asset's own `-colonly`/`-convcolonly` nodes, else one convex hull per mesh.
 - Godot is MIT software and remains independently installed.
 - Live control: `godot-mcp` (`npx -y @coding-solo/godot-mcp@0.1.1`) with `GODOT_PATH` set to the Godot executable. `assetforge engines --engine godot --print-config` prints the snippet for every agent host.

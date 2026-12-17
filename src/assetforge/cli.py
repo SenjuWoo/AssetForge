@@ -416,6 +416,8 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "texture-procedural", "status": "IMPLEMENTED", "provider": "material-maker", "available": now["material-maker"]["available"], "note": "a Material Maker .ptex graph (43 examples ship) to engine PBR maps + material file for Godot/Unity/Unreal/Blender/glTF; install with material-maker-setup"},
         {"id": "mesh-collision", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"] and now["godot"]["available"], "note": "convex hulls named -convcolonly (Godot import hint), proven by a Jolt drop test in headless Godot"},
         {"id": "physics-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "drop a GLB in headless Godot with Jolt Physics: engine, stable, no tunnelling, comes to rest"},
+        {"id": "navmesh-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "bake a navmesh over a level GLB in headless Godot (Recast): walkable area, islands, spawn points reachable"},
+        {"id": "glb-web", "status": "IMPLEMENTED", "provider": "gltfpack", "available": now["gltfpack"]["available"], "note": "pack a GLB for browsers with gltfpack: meshopt geometry, quantization, KTX2 or WebP textures; decode proven by glTF-Transform; LOADER.md for three.js/Babylon; install with tool-setup gltfpack"},
         {"id": "graphite-integration", "status": "PLANNED"},
         {"id": "mcp-server", "status": "IMPLEMENTED", "provider": "python", "available": True, "note": "opt-in stdio MCP server: `assetforge mcp` or `python forge_mcp.py` (plan, brief, capabilities, doctor, probe, recipe, run_recipe, job, cancel, validate, export, run); `assetforge gimp-mcp` serves GIMP"},
         {"id": "detached-jobs", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`run --detach` starts a job in its own process and returns its id; `status --wait` polls it (and exits with its code), `cancel` stops it and its tools, `jobs --active` lists what is running"},
@@ -681,6 +683,37 @@ def cmd_material_maker_setup(args) -> int:
         print(("installed " if result["installed"] else "already installed ")
               + f"Material Maker {result['version']} at {result['path']} (command-line export fix in place)")
     return 0 if state["available"] else EXIT_PROVIDER
+
+
+def cmd_tool_setup(args) -> int:
+    from pathlib import Path
+
+    from . import pins
+
+    if args.list or not args.tool:
+        rows = pins.listing()
+        if args.json:
+            _emit({"schema": 1, "tools": rows})
+        else:
+            for row in rows:
+                print(f"{row['id']:<16}{row['version']:<8}{'installed' if row['installed'] else 'missing':<11}"
+                      f"{row['megabytes']:>7} MB  {', '.join(row['recipes'])}")
+        return 0
+    if args.tool == "material-maker":
+        return cmd_material_maker_setup(args)
+    progress, log = _progress_log(args.json)
+    try:
+        result = pins.install(args.tool, archive=Path(args.archive) if args.archive else None, log=log)
+    except pins.PinError as exc:
+        return _fail(str(exc), EXIT_USAGE if "unknown tool" in str(exc) else EXIT_PROVIDER)
+    except OSError as exc:
+        return _fail(f"{args.tool}: {exc}", EXIT_PROVIDER)
+    if args.json:
+        _emit({"schema": 1, **result, "progress": progress})
+    else:
+        print(("installed " if result["installed"] else "already installed ")
+              + f"{result['id']} {result['version']} at {result['folder']}")
+    return 0
 
 
 def cmd_probe(args) -> int:
@@ -1637,6 +1670,12 @@ def build_parser():
                                               "command-line export fix, for the texture-procedural recipe", cmd_material_maker_setup)
     mmsetup.add_argument("--archive", help="use an already downloaded material_maker_<ver>_windows.zip (still SHA-256 checked)")
     mmsetup.add_argument("--list", action="store_true", help="show what is installed, without changing anything")
+
+    tsetup = command("tool-setup", "install a pinned tool archive (SHA-256 checked) into AssetForge's .tools folder: "
+                                   "material-maker, gltfpack, terrain3d", cmd_tool_setup)
+    tsetup.add_argument("tool", nargs="?", help="material-maker | gltfpack | terrain3d (none: list them)")
+    tsetup.add_argument("--archive", help="use an already downloaded release zip (still SHA-256 checked)")
+    tsetup.add_argument("--list", action="store_true", help="show the pinned tools and what is installed, changing nothing")
 
     gmcp = command("gimp-mcp", "run gimp-mcp's MCP server on stdio with a headless GIMP behind it "
                                "(register this as the MCP server; no GIMP window needed; a stdio server, so no --json)",

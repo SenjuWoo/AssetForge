@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "glb-web",
+  "title": "Pack a GLB for the web: meshopt geometry, quantization, KTX2 or WebP textures",
+  "description": "Runs gltfpack (meshoptimizer, pinned 1.3: `assetforge tool-setup gltfpack`) with -cc and keeps named nodes, materials and extras: meshopt-compressed, quantized geometry plus textures as KTX2/BasisU (textures=ktx2, default), WebP (webp) or untouched (keep), at texture_quality 1-10 (8), at most texture_limit pixels a side (0 = no limit), simplified to the simplify ratio (1.0 = keep every triangle). Checks: WEB-PACK (bytes before and after), WEB-DECODE (glTF-Transform reads the packed file back; at simplify=1 it draws as many triangles as the source; node and material names kept), WEB-EXT (each required extension and the browser loader it needs), WEB-TEXTURES (every image is KTX2 or WebP as asked), GLB-014 and WEB-RENDER NOT_TESTED. Writes LOADER.md (three.js and Babylon.js code). For browsers: Godot, Unity and Unreal do not import meshopt or KTX2 glTF, so engines take the glb-optimize output.",
+  "input": {
+    "name": "mesh",
+    "kind": "mesh",
+    "required": true
+  },
+  "params": {
+    "textures": {
+      "type": "string",
+      "default": "ktx2"
+    },
+    "texture_quality": {
+      "type": "string",
+      "default": "8"
+    },
+    "texture_limit": {
+      "type": "string",
+      "default": "0"
+    },
+    "simplify": {
+      "type": "string",
+      "default": "1.0"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 300
+    }
+  },
+  "steps": [
+    "glb.inspect",
+    "glb.web",
+    "asset.record"
+  ]
+}

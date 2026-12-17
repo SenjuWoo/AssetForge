@@ -1692,6 +1692,28 @@ def _detect_imagemagick(ctx: _Context) -> list[dict]:
     }]
 
 
+def _detect_gltfpack(ctx: _Context) -> list[dict]:
+    from . import pins  # stdlib only
+
+    pinned = pins.installed("gltfpack")
+    path, version, failure = _probe_program(
+        _program_candidates(("GLTFPACK_EXE",), ("gltfpack",), (), (pinned,) if pinned else ()),
+        ["-v"], r"gltfpack (\d+\.\d+(?:\.\d+)?)", "GLTFPACK_EXE", "gltfpack")
+    return [{
+        "id": "gltfpack",
+        "title": "gltfpack (meshoptimizer)",
+        "kind": "cli",
+        "available": path is not None,
+        "version": version,
+        "path": str(path) if path else None,
+        "reason": "" if path else ((failure + "; fix it, or unset it and run `assetforge tool-setup gltfpack`") if failure else
+                                   "gltfpack is not installed: run `assetforge tool-setup gltfpack` (pinned 1.3, SHA-256 checked) "
+                                   "or set GLTFPACK_EXE"),
+        "capabilities": ["glb.web"],
+        "use": "glb-web packs a GLB for browsers: meshopt geometry compression, quantization, KTX2 (BasisU) or WebP textures",
+    }]
+
+
 def _detect_material_maker(ctx: _Context) -> list[dict]:
     from . import matmaker  # stdlib only; never starts Material Maker (it opens a window)
 
@@ -1757,6 +1779,7 @@ DETECTORS = (
     (("ffmpeg",), _detect_ffmpeg),
     (("imagemagick",), _detect_imagemagick),
     (("material-maker",), _detect_material_maker),
+    (("gltfpack",), _detect_gltfpack),
     (("teardown",), _detect_teardown),
     (_audio_ids, _detect_audio),
     (("kimodo",), _detect_kimodo),

@@ -119,6 +119,10 @@ def _budget_fit(stats: dict) -> list[dict]:
     return fits
 
 
+# A GLB at least this wide and deep (metres) and flatter than wide is treated as a level.
+LEVEL_SPAN = 8.0
+
+
 def _probe_glb(path: Path) -> dict:
     try:
         stats = inspect_glb(path)
@@ -145,6 +149,7 @@ def _probe_glb(path: Path) -> dict:
         "animations": stats["animations"],
         "animation_seconds": stats["rig"]["animation_seconds"],
         "bbox_size": (stats["bbox"] or {}).get("size"),
+        "scene_size": (stats.get("scene_bbox") or {}).get("size"),
         "validation": report["status"],
         "budget_fit": fits,
     }
@@ -159,6 +164,8 @@ def _probe_glb(path: Path) -> dict:
     else:
         recommend.append(_step("glb-optimize", "within budget; weld and prune without changing the look",
                                f"assetforge run glb-optimize --input {_quote(path)}"))
+    recommend.append(_step("glb-web", "for a web page: meshopt geometry and KTX2 textures, usually several times smaller (engines keep the glb-optimize output)",
+                           f"assetforge run glb-web --input {_quote(path)}"))
     recommend.append(_step("glb-inspect", "record the file as an asset with a validation report",
                            f"assetforge run glb-inspect --input {_quote(path)}"))
     if stats["skins"]:
@@ -168,6 +175,11 @@ def _probe_glb(path: Path) -> dict:
                                f"assetforge run mesh-jiggle --input {_quote(path)} --set regions=chest"))
         recommend.append(_step("mesh-lattice", "a rigged character: reshape a body region with a lattice cage",
                                f"assetforge run mesh-lattice --input {_quote(path)} --set region=hourglass"))
+    size = (stats.get("scene_bbox") or stats["bbox"] or {}).get("size") or []
+    if len(size) == 3 and not stats["skins"] and min(size[0], size[2]) >= LEVEL_SPAN and size[1] < max(size[0], size[2]):
+        recommend.append(_step("navmesh-check", f"level-sized ({size[0]:.0f} x {size[2]:.0f} m): bake a navmesh in Godot and check it "
+                                                "is connected (add --set spawns=x,y,z;...)",
+                               f"assetforge run navmesh-check --input {_quote(path)}"))
     moving = f", {stats['animations']} animation(s) included" if stats["animations"] else ""
     recommend.append(_step("sprite-render", f"for a 2D game: render it as sprites in 8 facings at the game's camera angle{moving}",
                            f"assetforge run sprite-render --input {_quote(path)}"))

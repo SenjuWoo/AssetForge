@@ -76,6 +76,28 @@ assetforge run glb-optimize --input model.glb
 
 Requires the glTF-Transform provider. Missing provider exits `4`. This recipe does not decimate. A 700,000-triangle GLB stays 700,000 triangles.
 
+## `glb-web`
+
+Packs a GLB for a web page with gltfpack (meshoptimizer): meshopt-compressed, quantized geometry and textures as KTX2/BasisU (`textures=ktx2`, default), WebP (`webp`) or untouched (`keep`). Node names, material names and extras are kept (`-kn -km -ke`); gltfpack drops mesh names, which engines and three.js do not address.
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `textures` | `ktx2`, `webp`, `keep` | `ktx2` |
+| `texture_quality` | 1-10 | `8` |
+| `texture_limit` | px a side, 0 = none | `0` |
+| `simplify` | ratio, 1.0 = every triangle | `1.0` |
+| `timeout` | integer | `300` |
+
+```bash
+assetforge tool-setup gltfpack            # once: pinned 1.3, SHA-256 checked, into .tools
+assetforge run glb-web --input model.glb
+assetforge run glb-web --input model.glb --set textures=webp --set texture_limit=1024
+```
+
+Checks: `WEB-PACK` (bytes before and after; a WARNING when the result is not smaller, as with a tiny file), `WEB-DECODE` (glTF-Transform reads the packed file back; at `simplify=1` it draws as many triangles as the source; node and material names kept), `WEB-EXT` (every required extension and the loader it needs), `WEB-TEXTURES` (every image is KTX2 or WebP as asked), `GLB-014` and `WEB-RENDER` `NOT_TESTED` (the glTF validators do not decode meshopt buffers; nothing renders the page). Writes `LOADER.md` with the three.js (`setMeshoptDecoder`, `KTX2Loader`) and Babylon.js setup. The 830 KB example sword packs to 143 KB with all 21,856 triangles.
+
+This is the browser deliverable. Godot, Unity and Unreal do not import meshopt or KTX2 glTF (Godot 4.8 refuses `EXT_meshopt_compression`), so engines take the `glb-optimize` output. Missing gltfpack exits `4` and names `tool-setup gltfpack`.
+
 ## `mesh-convert`
 
 Import a mesh in Blender and write one GLB, then inspect and validate it. Rigs, skin weights and animations are kept. The source is read where it lies, so an `.obj` finds its `.mtl` and a `.gltf` finds its `.bin` and textures; the project keeps a copy of the main file as provenance.
@@ -721,6 +743,21 @@ assetforge run physics-check --input crate-collision.glb --set drop=2
 ```
 
 Checks: `COLLISION-HULL` (hull count and points; FAIL for a flat hull), `PHYS-ENGINE` (Jolt ran), `PHYS-STABLE` (no NaN, never faster than three times free fall), `PHYS-TUNNEL` (did not end below the floor), `PHYS-SETTLE` (at rest; a WARNING for a round shape that rolls on). This proves the collision is sane in a real physics engine, not how the asset looks. A box settles in about 1 s, a sphere in about 2 s.
+
+## `navmesh-check`
+
+Bakes a navigation mesh over a level GLB with Godot's own navigation baker (Recast, through `NavigationServer3D`) in a throwaway headless project, then measures it. The bake sees the level's meshes and static colliders, for an agent `agent_radius` wide (default 0.5 m) and `agent_height` tall (1.8 m) that walks slopes up to `max_slope` degrees (45) and steps up `max_climb` metres (0.25); voxels are `cell_size` by `cell_height` (0.25 m each, the same values go into the project's navigation map).
+
+```bash
+assetforge run navmesh-check --input level.glb --set "spawns=0,0,0;12,0,-4"
+assetforge run navmesh-check --input level.glb --input spawns=spawns.json --set save_navmesh=true
+```
+
+Spawn points: `--set spawns="x,y,z;x,y,z"`, or `--input spawns=file.json` holding `[[x,y,z], ...]`, `[{"x":..,"y":..,"z":..}]` or `{"spawns": [...]}` (Godot axes, Y up, metres).
+
+Checks: `NAV-BAKE` (at least one walkable polygon), `NAV-COVERAGE` (share of the upward floor no steeper than `max_slope` that the navmesh covers; the agent radius keeps it off walls and edges, so 70-90 % is normal; a WARNING below `min_coverage` when set), `NAV-CONNECTED` (the largest island holds at least `min_connected` % of the walkable area, default 95; every other island is named with its area and position), `NAV-SPAWN` per spawn (FAIL when it is off the mesh or on an island the main area cannot reach), `NAV-SAVED` with `save_navmesh=true` (the `NavigationMesh` `.tres` reloads in a second Godot run with the same polygon count).
+
+Outputs: `<name>-navmesh.json` (report), `<name>-navmesh-polygons.json` (baked polygons and parsed source triangles), `<name>-navmesh-islands.svg` (top view, main island green, spawns as crosses), and the `.tres` when saved. A stray island is usually a gap wider than `max_climb`, a prop top, or the floor inside a closed mesh, which Recast walks unless it is removed. This proves walkability for one agent size, not path quality or looks.
 
 ## Custom recipes
 

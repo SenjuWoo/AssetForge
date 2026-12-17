@@ -22,6 +22,16 @@ AssetForge is MIT-licensed. It does not vendor third-party source, binaries, dat
 
 `jsonschema` is used only by tests when available; it is not a runtime dependency.
 
+## Pinned downloads (`assetforge tool-setup`)
+
+Fetched only when asked, checked against a SHA-256 in `src/assetforge/pins.py`, unpacked into `.tools/` and never redistributed in a release:
+
+| Tool | Version | License | Used by |
+| --- | --- | --- | --- |
+| [Material Maker](https://github.com/RodZill4/material-maker) | 1.8 | MIT | `texture-procedural` |
+| [gltfpack (meshoptimizer)](https://github.com/zeux/meshoptimizer) | 1.3 | MIT | `glb-web` |
+| [Terrain3D](https://github.com/TokisanGames/Terrain3D) | 1.1.0 | MIT | `terrain-generate --set target=godot` |
+
 ## External owners
 
 Blender, blender-skills, comfy-forge, img2threejs, teardown, SwarmUI, ComfyUI and the audio model projects remain independently maintained and are not distributed by AssetForge. Their licenses, model licenses and terms apply to their own installations and outputs. The tested blender-skills revision is recorded in `docs/PROVIDERS.md`; its MIT copyright notice is preserved here and in that provider document.
