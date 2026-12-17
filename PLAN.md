@@ -36,7 +36,6 @@ Rules for every package: recipes stay JSON step lists with argument lists only; 
 
 | ID | Task | Status | Tier | Depends on | Files owned | Done-check (live runs on this PC named) | Effort |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| R26 | Release 0.26.0 (TR1, TR2): gate, version files, `STATE.md` recipe count, `RELEASE.md` path | active | runner, verifier, implementer | TR2 | `VERSION`, `pyproject.toml`, `src/assetforge/__init__.py`, `WORKSPACE_OWNERSHIP.md`, `CHANGELOG.md`, `STATE.md` | `python -m unittest discover -s tests` OK; `assetforge verify --json` failures []; bounded listings under 8 KB with `terrain3d` missing (bare-machine size tests); `RELEASE.md` to its end (install and `doctor` on this PC) | 0.5 d |
 
 Parallel: GD0, PN0, TRR and TR0 share no file and can run at once. NV1, GW1, TR1 and TR2 all edit the registries, `cli.py` and the docs, so they run in that order in one implementer chat. Total: about 8.5 working days (0.25.0 after about 3.5).
 
