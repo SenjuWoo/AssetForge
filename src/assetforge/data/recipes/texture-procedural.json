@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "id": "texture-procedural",
+  "title": "Export a procedural PBR material from a Material Maker graph",
+  "description": "Material Maker renders a .ptex node graph (yours, or --set example=<name> for one of the 43 examples it ships) and writes the maps its exporter makes for the target engine: albedo, normal, ORM or roughness/metal/occlusion, height, plus the engine's material file (.tres for Godot, a Python import script for Unreal). Maps render at 2048 px; size= scales the PNG maps down. A Material Maker window opens for a few seconds: it renders on the GPU and has no headless mode. Every map is decoded and checked (square power of two, not flat, a normal map points outwards); TEX-VISUAL stays NOT_TESTED until the material is looked at on a surface. Install: assetforge material-maker-setup.",
+  "input": {
+    "name": "graph",
+    "kind": "file",
+    "required": false
+  },
+  "params": {
+    "target": {
+      "type": "string",
+      "default": "godot",
+      "choices": [
+        "godot",
+        "godot-orm",
+        "unity",
+        "unity-urp",
+        "unity-hdrp",
+        "unreal",
+        "unreal4",
+        "blender",
+        "gltf"
+      ]
+    },
+    "example": {
+      "type": "string",
+      "default": "",
+      "description": "name of a Material Maker example graph (bricks, beehive, ...) when no --input graph is given"
+    },
+    "size": {
+      "type": "integer",
+      "default": 2048
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 300
+    }
+  },
+  "steps": [
+    "material.export",
+    "asset.record"
+  ]
+}

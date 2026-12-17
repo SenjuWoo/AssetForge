@@ -692,6 +692,36 @@ assetforge run organic-hero --input creature.json --set tier=preview --set expec
 
 All five need Blender. Every recipe that validates or prints a mesh takes `expect_genus` (handles per closed surface: 0 for a solid prop, 1 for a ring). `sdf-sculpt` writes a `.blend`, a GLB, an STL and clay previews, and fails on a broken field (`SDF-CLIFF`) or any print check FAIL (`PRINT-*`). `print-qa` has no triangle cap. `blender-clay-sheet` and `sdf-sculpt` previews carry `*-VISUAL` `NOT_TESTED` until the sheet has been looked at.
 
+## `texture-procedural`
+
+A procedural PBR material from a Material Maker node graph: your `.ptex` (`--input graph=bricks.ptex`) or one of the 43 examples that ship with it (`--set example=bricks`). The exporter writes the maps and material file the engine expects (Godot `.tres`, Unreal import script, ...). Needs `assetforge material-maker-setup` once.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `target` | `godot` | `godot`, `godot-orm`, `unity`, `unity-urp`, `unity-hdrp`, `unreal`, `unreal4`, `blender`, `gltf` |
+| `example` | | an example graph name, when no graph is given |
+| `size` | `2048` | 256, 512, 1024 or 2048; PNG maps are scaled down from the 2048 render |
+
+```bash
+assetforge run texture-procedural --set example=bricks --set target=godot-orm
+assetforge run texture-procedural --input graph=my-stone.ptex --set target=unreal --set size=1024
+```
+
+Checks: `MM-EXPORT` (exit 0; a crash after the files are written is a WARNING), one `TEX-MAP` per map (square power of two, not flat unless it is a metal/occlusion/ORM map, a normal map's blue channel points outwards), `TEX-VISUAL` `NOT_TESTED` until the material is looked at on a surface. A Material Maker window shows for a few seconds.
+
+## `mesh-collision` and `physics-check`
+
+`mesh-collision` adds collision to a GLB in Blender: one convex hull per mesh (`mode=single`: one for the whole asset), at most `max_points` points (default 64, up to 255), named `<mesh>-convcolonly`, which Godot's importer turns into a static body with a convex shape. Unity and Unreal ignore the suffix and build their own collision on import. It then runs the same drop test as `physics-check`.
+
+`physics-check` imports the GLB into a throwaway Godot project running Jolt Physics, drops it from `drop` metres (default 1, tilted by `tilt` degrees, default 7) onto a floor and simulates `seconds` (default 10) at 60 Hz, headless. Collision comes from the asset's collision nodes, else one convex hull per mesh.
+
+```bash
+assetforge run mesh-collision --input crate.glb
+assetforge run physics-check --input crate-collision.glb --set drop=2
+```
+
+Checks: `COLLISION-HULL` (hull count and points; FAIL for a flat hull), `PHYS-ENGINE` (Jolt ran), `PHYS-STABLE` (no NaN, never faster than three times free fall), `PHYS-TUNNEL` (did not end below the floor), `PHYS-SETTLE` (at rest; a WARNING for a round shape that rolls on). This proves the collision is sane in a real physics engine, not how the asset looks. A box settles in about 1 s, a sphere in about 2 s.
+
 ## Custom recipes
 
 ```json

@@ -3,9 +3,9 @@
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 Test counts: see the gate's own output.
 
-- **Version:** 0.23.1 (released)
+- **Version:** 0.24.0 (release candidate; 0.23.1 is the last released)
 - **Last known-good:** tag `v0.23.1` (`99ca56e`); rollback `v0.23.0`. 0.23.1 = Blender MCP pin 2.6.7 / addon protocol 22 (this PC's addon refreshed 2026-12-17, `.bak` kept). Evidence: CI 49982436789 + CodeQL success on `99ca56e`, alerts 0/0/0; release run 49982876106; `AssetForge-0.23.1.zip` sha256 `40445177…` = local rebuild from the tag, `sha256sum -c` 3/3, attestation verified; this PC: `Install.ps1` (PS 5.1) exit 0, `assetforge --version` 0.23.1, `doctor` exit 0 (WARNING only: no project here, Blender VRM add-on)
-- **Active task:** none
+- **Active task:** 0.24.0 release: `texture-procedural` (Material Maker 1.8 + device-wait fix), `mesh-collision` / `physics-check` (Godot Jolt); gate green on the tree, then push, CI, tag, verify, install
 - **NEXT ACTION:** PLAN.md Q1 (build and score one organic hero) or G2 (buildable now), then P1/M6/U1
 
 ## Known good (0.23.0, 2026-12-15)
@@ -17,12 +17,13 @@ Test counts: see the gate's own output.
 
 - `comfy-3d` end to end unproven live (four attempts hit a shared GPU); PLAN G1.
 - SwarmUI started by AssetForge for an image job is covered by mocked tests only.
-- Roblox Studio and Unity imports never executed; `engine-check` proves Godot import/load and Unreal import, not rendering. The Unreal MCP route was not handshaken against a running editor; `GODOT_PATH` is unset on this machine, so godot-mcp's env is not satisfied yet.
+- Roblox Studio and Unity imports never executed; `engine-check` proves Godot import/load and Unreal import, not rendering. The Unreal MCP route was not handshaken against a running editor.
 - A passing rig check means consistent data, not a rendered deformation; `*-VISUAL` checks stay `NOT_TESTED` until a person approves. `GLB-018` finds a clip that holds every value, not one whose motion is too small to see.
 - Baked maps: Godot `engine-check` PASS on the baked orb, the game-ready morph sphere and the organic-hero GLB; rendering in an engine not run. Subsurface and sheen have no glTF map (`EXPORT-LOSS`). The symlink-escape test skips on Windows without the privilege (runs on Linux CI).
 - POSIX process-group kill and the Linux/macOS launcher untested locally (CI runs the suite on Ubuntu).
 - `sdf-sculpt`: surface detail (strand grooves, skin micro-detail) is beyond a field (`docs/SCULPT.md`). Audio watchdog and VRAM floor proven by unit tests and a forced stall, not a real shared-GPU stall.
 - Installer venv uses `--system-site-packages`: pip prints a resolver notice when a system package (numba) pins an older numpy; AssetForge does not import it, install exits 0.
+- Material Maker has no headless mode: `texture-procedural` shows its window for about 5 s (the first export on a PC compiles shaders, about a minute). The setup's 110 MB download path is untested live (the same zip was fetched and SHA-checked by hand).
 - `Update.ps1` zip path replaces folders in place (not atomic; re-running finishes it).
 - Retarget: GLB-014 WARNING `NODE_SKINNED_MESH_NON_ROOT` on Blender exports (common, engines load it).
 - The full gate takes about 12 minutes; Blender tests dominate (PLAN S1).

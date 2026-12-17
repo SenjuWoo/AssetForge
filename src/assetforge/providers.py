@@ -1692,6 +1692,12 @@ def _detect_imagemagick(ctx: _Context) -> list[dict]:
     }]
 
 
+def _detect_material_maker(ctx: _Context) -> list[dict]:
+    from . import matmaker  # stdlib only; never starts Material Maker (it opens a window)
+
+    return [matmaker.state()]
+
+
 def _detect_teardown(ctx: _Context) -> list[dict]:
     return [_teardown(ctx.project, ctx.home, ctx.node)]
 
@@ -1750,6 +1756,7 @@ DETECTORS = (
     (("gimp",), _detect_gimp),
     (("ffmpeg",), _detect_ffmpeg),
     (("imagemagick",), _detect_imagemagick),
+    (("material-maker",), _detect_material_maker),
     (("teardown",), _detect_teardown),
     (_audio_ids, _detect_audio),
     (("kimodo",), _detect_kimodo),

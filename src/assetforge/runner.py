@@ -32,6 +32,8 @@ from .steps.glb import _glb_compare, _glb_inspect, _glb_optimize, _glb_validate
 from .steps.image import (_gimp_cutout, _gimp_text, _image_atlas, _image_convert, _image_cutout, _image_finish, _image_inspect,
                           _image_lattice, _image_pack_orm, _image_pbr, _image_pixelate, _image_slice, _image_thumbnail, _image_tileable)
 from .steps.motion import _motion_generate
+from .steps.material import _material_export
+from .steps.physics import _blender_collision, _godot_physics
 from .steps.web import (_img2threejs_codegen, _img2threejs_probe, _teardown_build, _teardown_capture, _teardown_capture_args)
 from .store import Job, Project, StoreError
 
@@ -119,6 +121,9 @@ HANDLERS = {
     "gimp.text": _gimp_text,
     "image.pixelate": _image_pixelate,
     "image.slice": _image_slice,
+    "material.export": _material_export,
+    "blender.collision": _blender_collision,
+    "godot.physics": _godot_physics,
     "glb.inspect": _glb_inspect,
     "glb.validate": _glb_validate,
     "glb.optimize": _glb_optimize,
@@ -233,6 +238,8 @@ STEP_PROVIDERS = {
     "image.lattice": ["pillow"],
     "gimp.cutout": ["gimp"], "gimp.text": ["gimp"],
     "image.pixelate": ["pillow"], "image.slice": ["pillow"],
+    "material.export": ["material-maker", "pillow"],
+    "godot.physics": ["godot"],
     "glb.inspect": [], "glb.validate": ["gltf-validator?"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
     "blender.sample": ["blender"], "blender.gameready": ["blender"], "blender.convert": ["blender"],
     "blender.sprites": ["blender", "pillow"],
@@ -243,6 +250,7 @@ STEP_PROVIDERS = {
     "blender.print_qa": lambda params: ["blender"] if str(params.get("profile") or "print") == "print" else [],
     "blender.clay_sheet": ["blender", "pillow?"],
     "blender.flatten": ["blender"],
+    "blender.collision": ["blender"],
     **{f"blender.skills.{name}": ["blender-skills", "blender"] for name in ("build", "material", "qa", "export", "run")},
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
     "comfykit.edit": ["comfy-forge"],

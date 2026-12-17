@@ -31,16 +31,16 @@ Discovery commands (`brief`, `capabilities`, `providers`) reuse provider detecti
 3. `assetforge validate <asset|file.glb> --json`, then `assetforge export <asset> --target roblox|godot|unreal|unity|generic|minecraft --dry-run --json`.
 4. On a failure: `assetforge status --last --summary` names the failed step and the tool's own message.
 
-Recipes: `assetforge recipes --json` (one row each), `recipes --search WORDS`, `recipes show ID --json` (the contract). What you cannot draw, a recipe makes: `texture-generate`, `sprite-generate`, `image-edit`, `comfy-3d`, `sdf-sculpt`, `motion-generate` then `motion-retarget`, `audio-voice|sfx|music`. Guide: `docs/RECIPES.md`. No project needed: `audio info|trim|loop|muffle|fade`, `video info|edit|loop|retime|timecode|frames`, `engine-check FILE.glb [--engine godot|unreal]`, `engines`, `measure-profile`, `fidelity`.
+Recipes: `assetforge recipes --json` (one row each), `recipes --search WORDS`, `recipes show ID --json` (the contract). What you cannot draw, a recipe makes: `texture-generate`, `texture-procedural` (Material Maker graphs), `sprite-generate`, `image-edit`, `comfy-3d`, `sdf-sculpt`, `motion-generate` then `motion-retarget`, `audio-voice|sfx|music`. Guide: `docs/RECIPES.md`. No project needed: `audio info|trim|loop|muffle|fade`, `video info|edit|loop|retime|timecode|frames`, `engine-check FILE.glb [--engine godot|unreal]`, `engines`, `measure-profile`, `fidelity`.
 
 ## External tools
 
-`assetforge providers --json` is the truth. A missing tool is a `WARNING` whose fix names the variable that selects it (`BLENDER_EXE`, `GODOT_EXE`, `UNREAL_ENGINE_ROOT`, `UNITY_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, ...). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of an installed program; point its variable at it. Audio runtimes: `assetforge audio-setup` (needs uv, about 35 GB). GPU jobs queue on one AssetForge-wide lock and record other GPU tenants (`GPU-TENANTS`). Per tool: `docs/PROVIDERS.md`.
+`assetforge providers --json` is the truth. A missing tool is a `WARNING` whose fix names the variable that selects it (`BLENDER_EXE`, `GODOT_EXE`, `UNREAL_ENGINE_ROOT`, `UNITY_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, ...). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of an installed program; point its variable at it. Audio runtimes: `assetforge audio-setup` (needs uv, about 35 GB). Material Maker: `assetforge material-maker-setup` (pinned 1.8, SHA-256 checked, adds the export fix). GPU jobs queue on one AssetForge-wide lock and record other GPU tenants (`GPU-TENANTS`). Per tool: `docs/PROVIDERS.md`.
 
 ## Boundaries
 
 - Recipes cannot run shell strings or arbitrary scripts; external tools get argument lists.
-- Evidence tiers are separate claims: structural validation, official glTF validation, export packaging, engine import. An export never launches an engine; `engine-check` proves import and load in Godot (import in Unreal), not rendering.
+- Evidence tiers are separate claims: structural validation, official glTF validation, export packaging, engine import. An export never launches an engine; `engine-check` proves import and load in Godot (import in Unreal), not rendering; `physics-check` and `mesh-collision` prove collision in Godot's Jolt Physics, not looks.
 
 ## Sources of truth
 

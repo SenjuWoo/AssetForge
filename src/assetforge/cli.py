@@ -408,6 +408,9 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "motion-generate", "status": "IMPLEMENTED", "provider": "kimodo", "available": now["kimodo"]["available"], "note": "text to a SOMA-77 BVH + NPZ through Kimodo (motion-setup); needs a text-encoder route"},
         {"id": "motion-retarget", "status": "IMPLEMENTED", "provider": "blender-skills", "available": now["blender"]["available"] and now["blender-skills"]["available"], "note": "a BVH onto a rigged character as an animated GLB; rest aligned, limbs matched by structure, drift measured"},
         {"id": "rig-deformation-preview", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "posed-mesh frame strips from mesh-jiggle and motion-retarget, sprite-render per animation; judging them stays a person's job (*-VISUAL NOT_TESTED)"},
+        {"id": "texture-procedural", "status": "IMPLEMENTED", "provider": "material-maker", "available": now["material-maker"]["available"], "note": "a Material Maker .ptex graph (43 examples ship) to engine PBR maps + material file for Godot/Unity/Unreal/Blender/glTF; install with material-maker-setup"},
+        {"id": "mesh-collision", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"] and now["godot"]["available"], "note": "convex hulls named -convcolonly (Godot import hint), proven by a Jolt drop test in headless Godot"},
+        {"id": "physics-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "drop a GLB in headless Godot with Jolt Physics: engine, stable, no tunnelling, comes to rest"},
         {"id": "graphite-integration", "status": "PLANNED"},
         {"id": "mcp-server", "status": "IMPLEMENTED", "provider": "python", "available": True, "note": "opt-in stdio MCP server: `assetforge mcp` or `python forge_mcp.py` (plan, brief, capabilities, doctor, probe, recipe, run_recipe, job, cancel, validate, export, run); `assetforge gimp-mcp` serves GIMP"},
         {"id": "detached-jobs", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`run --detach` starts a job in its own process and returns its id; `status --wait` polls it (and exits with its code), `cancel` stops it and its tools, `jobs --active` lists what is running"},
@@ -645,6 +648,33 @@ def cmd_motion_setup(args) -> int:
                 print(f"FAILED  kimodo       {item.get('error')}")
         print("Model weights (public) download on first generation into " + str(motion.hf_home()))
     return 0 if ok else EXIT_PROVIDER
+
+
+def cmd_material_maker_setup(args) -> int:
+    from pathlib import Path
+
+    from . import matmaker
+
+    if args.list:
+        state = matmaker.state()
+        payload = {"schema": 1, "pinned": matmaker.VERSION, "provider": state}
+        if args.json:
+            _emit(payload)
+        else:
+            print(f"material-maker {'ready' if state['available'] else 'missing'}  {state.get('path') or ''}  {state.get('reason') or ''}")
+        return 0
+    progress, log = _progress_log(args.json)
+    try:
+        result = matmaker.setup(archive=Path(args.archive) if args.archive else None, log=log)
+    except (matmaker.MaterialMakerError, OSError) as exc:
+        return _fail(str(exc), EXIT_PROVIDER)
+    state = matmaker.state()
+    if args.json:
+        _emit({"schema": 1, **result, "available": state["available"], "progress": progress})
+    else:
+        print(("installed " if result["installed"] else "already installed ")
+              + f"Material Maker {result['version']} at {result['path']} (command-line export fix in place)")
+    return 0 if state["available"] else EXIT_PROVIDER
 
 
 def cmd_probe(args) -> int:
@@ -1596,6 +1626,11 @@ def build_parser():
     msetup.add_argument("runtime", nargs="*", help="kimodo (the only motion runtime)")
     msetup.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     msetup.add_argument("--list", action="store_true", help="show what is installed, without changing anything")
+
+    mmsetup = command("material-maker-setup", "install the pinned Material Maker (SHA-256 checked) into .tools with its "
+                                              "command-line export fix, for the texture-procedural recipe", cmd_material_maker_setup)
+    mmsetup.add_argument("--archive", help="use an already downloaded material_maker_<ver>_windows.zip (still SHA-256 checked)")
+    mmsetup.add_argument("--list", action="store_true", help="show what is installed, without changing anything")
 
     gmcp = command("gimp-mcp", "run gimp-mcp's MCP server on stdio with a headless GIMP behind it "
                                "(register this as the MCP server; no GIMP window needed; a stdio server, so no --json)",
