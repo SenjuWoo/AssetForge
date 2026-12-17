@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.26.0 — 2026-12-17
+
+Game terrains for Unreal, Unity and Godot: a heightmap with splat layers, laid out for the engine and, for Godot, proven by a Terrain3D reload.
+
+### Added
+
+- Recipe `terrain-generate` and step `terrain.generate`: Godot samples FastNoiseLite layers in world metres in one headless run (`data/godot/terrain_generate.gd`, settings passed as a file); `src/assetforge/terrain.py` composes a preset (`mountains`, `hills`, `plains`, `islands`, `custom`), runs thermal erosion, and derives slope, splat weights (grass, rock, snow, sand; sums of 255), a normal map and a hillshade preview. Targets: `unreal` (Landscape sizes, 8-bit weightmaps per layer, scale in IMPORT.md), `unity` (2^n+1 sizes, splat RAW, an editor C# importer that places every row itself, compiled against Unity 6000.7's assemblies), `godot` (Terrain3D region files and `terrain.tscn`, loaded in a second Godot process), `generic`. `--input heightmap=` (16-bit PNG, any picture Pillow reads, or RAW with `raw_size`) finishes an existing heightmap without noise. Checks `TERRAIN-SIZE`, `-FINITE`, `-RANGE`, `-SLOPE`, `-SPLAT`, `-SEED` (SHA-256 of the 16-bit heights), `-T3D` (godot), `-ENGINE` NOT_TESTED (unreal, unity), `-VISUAL` NOT_TESTED. An illegal size exits 2 before a job starts.
+- Provider `terrain3d` (`TERRAIN3D_ADDON` or `.tools/terrain3d-1.1.0`; reads `plugin.cfg`, never loads the addon), installed by `assetforge tool-setup terrain3d`. Godot scripts `terrain3d_import.gd` and `terrain3d_load.gd`.
+- 16-bit greyscale PNG writer and reader in the standard library (zlib), so heightmaps never depend on Pillow's 16-bit modes.
+- `probe` routes a square 16-bit greyscale picture (or a greyscale one named height, heightmap, terrain, elevation or dem) to `terrain-generate`.
+- Capabilities row and `tests/test_terrain.py` (maths and writers, plus live Godot and Terrain3D runs that skip when a tool is absent).
+
+### Changed
+
+- Bounded `doctor --json` leaves out `"detail": "not available"` on a missing provider (the WARNING and its `fix` say it; `--full` keeps it): a bare machine's listing was 8,250 bytes with one more provider and is now about 7,600.
+- `docs/UPSTREAM-EVALUATIONS.md`: Terrain3D and FastNoiseLite marked built; the Terrain3D row records that a scene must set `data_directory` after `region_size` and `vertex_spacing`.
+
 ## 0.25.0 — 2026-12-17
 
 Level walkability proven by a navmesh bake, a web-packed GLB proven to decode, and one pinned-download command for external tools.

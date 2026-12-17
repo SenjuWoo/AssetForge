@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "id": "terrain-generate",
+  "title": "Generate a game terrain heightmap with splat layers for Unreal, Unity, Godot (Terrain3D) or any engine",
+  "description": "Samples Godot's FastNoiseLite in world metres (one headless run), composes a preset (mountains: ridged ranges masked by broad uplands; hills; plains; islands with a noise-shaped coast; custom: one layer you shape), applies thermal erosion so cliffs settle into scree, and writes a 16-bit PNG and RAW heightmap, RGBA splat weights (grass, rock, snow, sand by slope and height, summing to 255), a normal map, a hillshade preview, terrain.json and IMPORT.md with the engine numbers. target=unreal uses Landscape sizes and adds per-layer 8-bit weightmaps and the Landscape scale; target=unity uses Unity resolutions and adds an editor C# importer that places every row itself; target=godot imports into Terrain3D region files and a scene, then reloads the scene in a second Godot run and compares heights and control ids (TERRAIN-T3D). --input heightmap= (16-bit PNG, picture or RAW) skips the noise and finishes a heightmap you already have. Same seed and settings give the same SHA-256 (TERRAIN-SEED).",
+  "input": {
+    "name": "heightmap",
+    "kind": "file",
+    "required": false
+  },
+  "params": {
+    "target": {
+      "type": "string",
+      "default": "generic",
+      "description": "engine the files are laid out for",
+      "choices": [
+        "generic",
+        "unreal",
+        "unity",
+        "godot"
+      ]
+    },
+    "preset": {
+      "type": "string",
+      "default": "mountains",
+      "description": "landform",
+      "choices": [
+        "mountains",
+        "hills",
+        "plains",
+        "islands",
+        "custom"
+      ]
+    },
+    "size": {
+      "type": "integer",
+      "default": 0,
+      "description": "samples a side; 0 = 1024 generic/godot, 1009 unreal, 1025 unity (unreal 127/253/505/1009/2017/4033/8129, unity 2^n+1 33-4097, godot a multiple of region_size)"
+    },
+    "seed": {
+      "type": "integer",
+      "default": 1,
+      "description": "noise seed; the same seed and settings give the same heights"
+    },
+    "size_m": {
+      "type": "string",
+      "default": "0",
+      "description": "width of the terrain in metres; 0 = 1 m a sample"
+    },
+    "height_m": {
+      "type": "string",
+      "default": "0",
+      "description": "relief (lowest to highest point) in metres; 0 = the preset's share of size_m"
+    },
+    "feature_scale": {
+      "type": "string",
+      "default": "1",
+      "description": "more (above 1) or fewer (below 1) landforms across the map"
+    },
+    "exponent": {
+      "type": "string",
+      "default": "0",
+      "description": "height redistribution power (above 1 flattens valleys, sharpens peaks); 0 = the preset's"
+    },
+    "erosion": {
+      "type": "string",
+      "default": "",
+      "description": "thermal-erosion passes; empty = the preset's, scaled with size (0 for a supplied heightmap)"
+    },
+    "slope_rock": {
+      "type": "string",
+      "default": "35",
+      "description": "slope in degrees where rock takes over from grass"
+    },
+    "snow_height": {
+      "type": "string",
+      "default": "",
+      "description": "snow line in metres; empty = the preset's, off = none"
+    },
+    "sand_height": {
+      "type": "string",
+      "default": "",
+      "description": "shore line in metres (sand below it); empty = the preset's, off = none"
+    },
+    "noise": {
+      "type": "string",
+      "default": "",
+      "description": "preset custom: simplex, simplex_smooth, cellular, perlin, value_cubic, value"
+    },
+    "fractal": {
+      "type": "string",
+      "default": "",
+      "description": "preset custom: none, fbm, ridged, ping_pong"
+    },
+    "frequency": {
+      "type": "string",
+      "default": "",
+      "description": "preset custom: cycles per metre (empty = 2 across the map)"
+    },
+    "octaves": {
+      "type": "string",
+      "default": "",
+      "description": "preset custom: 1-10"
+    },
+    "lacunarity": {
+      "type": "string",
+      "default": "",
+      "description": "preset custom: 1-8"
+    },
+    "gain": {
+      "type": "string",
+      "default": "",
+      "description": "preset custom: 0-1"
+    },
+    "warp": {
+      "type": "string",
+      "default": "",
+      "description": "preset custom: domain-warp amplitude in metres"
+    },
+    "region_size": {
+      "type": "integer",
+      "default": 256,
+      "description": "target godot: Terrain3D region size (64, 128, 256, 512, 1024, 2048)"
+    },
+    "godot_folder": {
+      "type": "string",
+      "default": "terrain",
+      "description": "target godot: the output folder, copied to res://<godot_folder>"
+    },
+    "raw_size": {
+      "type": "integer",
+      "default": 0,
+      "description": "--input heightmap=*.raw: samples a side (0 = from the byte count)"
+    },
+    "name": {
+      "type": "string",
+      "default": "",
+      "description": "file name stem; empty = terrain-<preset>-<seed>"
+    },
+    "preview": {
+      "type": "boolean",
+      "default": true,
+      "description": "write the hillshade preview picture"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 300,
+      "description": "seconds for each Godot run"
+    }
+  },
+  "steps": [
+    "terrain.generate",
+    "asset.record"
+  ]
+}

@@ -1714,6 +1714,51 @@ def _detect_gltfpack(ctx: _Context) -> list[dict]:
     }]
 
 
+def terrain3d_addon(folder: Path) -> tuple[Path | None, str | None, str]:
+    """(addons/terrain_3d folder, version, failure) for a folder that is the addon itself, holds
+    `addons/terrain_3d`, or is an install root. Reads plugin.cfg only; never loads the addon."""
+    for candidate in (folder, folder / "addons" / "terrain_3d", folder / "terrain_3d"):
+        cfg = candidate / "plugin.cfg"
+        if cfg.is_file():
+            try:
+                text = cfg.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                return None, None, f"{cfg} is unreadable: {exc}"
+            if 'name="Terrain3D"' not in text:
+                return None, None, f"{cfg} is not Terrain3D's plugin.cfg"
+            match = re.search(r'^version="([^"]+)"', text, re.M)
+            if not (candidate / "terrain.gdextension").is_file():
+                return None, None, f"{candidate} has no terrain.gdextension (an incomplete copy)"
+            return candidate, match.group(1) if match else None, ""
+    return None, None, f"{folder} holds no addons/terrain_3d/plugin.cfg"
+
+
+def _detect_terrain3d(ctx: _Context) -> list[dict]:
+    from . import pins  # stdlib only
+
+    chosen = _env_path("TERRAIN3D_ADDON")
+    if chosen is not None:
+        addon, version, failure = terrain3d_addon(chosen)
+        if failure:
+            failure = f"TERRAIN3D_ADDON: {failure}"
+    else:
+        marker = pins.installed("terrain3d")
+        addon, version, failure = terrain3d_addon(marker.parent) if marker else (None, None, "")
+    return [{
+        "id": "terrain3d",
+        "title": "Terrain3D (Godot 4 terrain addon)",
+        "kind": "addon",
+        "available": addon is not None,
+        "version": version,
+        "path": str(addon) if addon else None,
+        "reason": "" if addon else ((failure + "; fix it, or unset it and run `assetforge tool-setup terrain3d`") if failure else
+                                    "Terrain3D is not installed: run `assetforge tool-setup terrain3d` (pinned 1.1.0, SHA-256 "
+                                    "checked) or set TERRAIN3D_ADDON to an addons/terrain_3d folder"),
+        "capabilities": ["terrain.generate (target godot)"],
+        "use": "terrain-generate --set target=godot writes Terrain3D region files and a scene, reloaded in Godot as proof",
+    }]
+
+
 def _detect_material_maker(ctx: _Context) -> list[dict]:
     from . import matmaker  # stdlib only; never starts Material Maker (it opens a window)
 
@@ -1780,6 +1825,7 @@ DETECTORS = (
     (("imagemagick",), _detect_imagemagick),
     (("material-maker",), _detect_material_maker),
     (("gltfpack",), _detect_gltfpack),
+    (("terrain3d",), _detect_terrain3d),
     (("teardown",), _detect_teardown),
     (_audio_ids, _detect_audio),
     (("kimodo",), _detect_kimodo),
