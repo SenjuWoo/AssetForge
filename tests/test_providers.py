@@ -147,7 +147,7 @@ class ProviderTests(unittest.TestCase):
         self.assertIn("BLENDER_EXE", item["reason"])
         self.assertIn("Steam", item["reason"])
 
-    def _stub_blender_mcp(self, tmp, addon=True, version=(2, 2), protocol=18, uvx=True):
+    def _stub_blender_mcp(self, tmp, addon=True, version=(2, 9), protocol=22, uvx=True):
         folder = Path(tmp) / "addons"
         folder.mkdir(parents=True, exist_ok=True)
         if addon:
@@ -174,13 +174,13 @@ class ProviderTests(unittest.TestCase):
             finally:
                 self._restore_blender_mcp(saved_which, saved_dirs)
             self.assertTrue(item["available"])
-            self.assertEqual(item["version"], "2.5.0")
-            self.assertEqual(item["details"]["package"], "mcp-for-blender@2.5.0")
-            self.assertEqual(item["details"]["command"], ["uvx", "mcp-for-blender@2.5.0"])
+            self.assertEqual(item["version"], "2.6.7")
+            self.assertEqual(item["details"]["package"], "mcp-for-blender@2.6.7")
+            self.assertEqual(item["details"]["command"], ["uvx", "mcp-for-blender@2.6.7"])
             self.assertEqual(item["details"]["env"]["BLENDER_MCP_SAFE_MODE"], "true")
             self.assertEqual(item["details"]["env"]["BLENDER_MCP_DISABLE_TELEMETRY"], "true")
-            self.assertEqual(item["details"]["addon_version"], "2.2")
-            self.assertEqual(item["details"]["addon_protocol"], 18)
+            self.assertEqual(item["details"]["addon_version"], "2.9")
+            self.assertEqual(item["details"]["addon_protocol"], 22)
             self.assertTrue(item["details"]["addon_current"])
             self.assertEqual(alias["id"], "blender-mcp")
             self.assertTrue(alias["available"])
@@ -194,7 +194,7 @@ class ProviderTests(unittest.TestCase):
                 self._restore_blender_mcp(saved_which, saved_dirs)
             self.assertFalse(item["available"])
             self.assertIn("protocol 16", item["reason"])
-            self.assertIn("uvx mcp-for-blender@2.5.0 install-addon", item["reason"])
+            self.assertIn("uvx mcp-for-blender@2.6.7 install-addon", item["reason"])
             self.assertEqual(item["details"]["addon_version"], "2.0")
             self.assertFalse(item["details"]["addon_current"])
 
