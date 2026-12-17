@@ -24,7 +24,7 @@ optional and independently installed; everything else supports that path.
 | I3 | Convert the reviewed procedural result to a portable GLB, validate and export; report feature loss, never hide it | pending | I2 | run: `validate` + `export --dry-run` on the converted GLB | - |
 | B1 | Controlled processing for imported `.blend` scenes beyond the QA-only recipe | pending | Blender | run: a recipe on a third-party `.blend` | - |
 | E1 | Export profiles for the web and for Skyrim | pending | - | cmd: profile tests + `export --dry-run` per target | - |
-| T1 | Material Maker interchange for procedural PBR graphs, once a stable contract exists | pending | upstream contract | run: one graph round-trip | - |
-| T2 | Texture compression and channel validation, only with a verified official backend | pending | backend choice | run: compressed set validated by that backend | - |
+| T1 | Material Maker interchange for procedural PBR graphs, once a stable contract exists. Upstream 1.8 (2026-10-25, MIT) documents `material_maker --export-material --target <target> -o <dir> <files.ptex>` (targets Blender, Godot, Unity, Unreal); headless run, size flags and map formats undocumented (2026-12-17) | pending | spike: pinned 1.8, one `.ptex` exported with no window | run: one graph round-trip | - |
+| T2 | Texture compression and channel validation, only with a verified official backend. Candidate: gltfpack (meshoptimizer v1.3, MIT) `-tc` KTX2 via built-in Basis Universal, after E1; not for engine imports by default (2026-12-17) | pending | backend choice, E1 | run: compressed set validated by that backend | - |
 | R1 | Optional remote GPU execution (never a core requirement) | pending | - | run: one GPU recipe on a remote host | - |
 | S1 | Split the gate into a no-provider quick suite and the full provider suite (measure first: Blender tests dominate the 12-minute run) | pending | - | cmd: timed quick and full runs | - |
