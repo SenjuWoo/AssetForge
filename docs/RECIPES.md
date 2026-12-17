@@ -759,6 +759,25 @@ Checks: `NAV-BAKE` (at least one walkable polygon), `NAV-COVERAGE` (share of the
 
 Outputs: `<name>-navmesh.json` (report), `<name>-navmesh-polygons.json` (baked polygons and parsed source triangles), `<name>-navmesh-islands.svg` (top view, main island green, spawns as crosses), and the `.tres` when saved. A stray island is usually a gap wider than `max_climb`, a prop top, or the floor inside a closed mesh, which Recast walks unless it is removed. This proves walkability for one agent size, not path quality or looks.
 
+## `terrain-generate`
+
+A game terrain from nothing (or from a heightmap you have), laid out for one engine. Godot samples FastNoiseLite in world metres in one headless run (no window, about 0.5 s at 1024 px); numpy composes the preset, runs thermal erosion so noise cliffs settle into scree, and derives slope, splat weights, a normal map and a hillshade preview.
+
+```bash
+assetforge run terrain-generate --set target=unreal --set preset=mountains --set seed=7
+assetforge run terrain-generate --set target=unity --set preset=islands --set size=2049
+assetforge run terrain-generate --set target=godot --set size=1024 --set preset=hills     # after: assetforge tool-setup terrain3d
+assetforge run terrain-generate --input heightmap=my-height.png --set target=generic      # finish an existing heightmap
+```
+
+Presets: `mountains` (ridged ranges masked by broad uplands, rock on steep faces, snow above half the relief), `hills`, `plains`, `islands` (a noise-shaped coast, sand below 4 % of the relief), `custom` (one layer you shape with `noise`, `fractal`, `frequency`, `octaves`, `lacunarity`, `gain`, `warp`; those keys are refused with any other preset). Noise frequencies are cycles across the map, so a preset reads the same at any `size_m`; `feature_scale` adds or removes landforms. `size_m` defaults to 1 m a sample and `height_m` to the preset's share of `size_m`; `exponent`, `erosion`, `slope_rock`, `snow_height`, `sand_height` (`off` disables) override the preset.
+
+Sizes: `unreal` 127, 253, 505, 1009 (default), 2017, 4033, 8129; `unity` 33-4097 at 2^n+1 (default 1025); `godot` a multiple of `region_size` (64-2048, default 256), at most 32 regions a side (default 1024); `generic` 64-8192 (default 1024). An illegal size exits 2 before a job starts.
+
+Outputs (every target): `<name>-height.png` (16-bit greyscale), `<name>-height.raw` (16-bit little-endian), `<name>-splat.png` (RGBA = grass, rock, snow, sand, summing to 255), `<name>-normal.png`, `<name>-preview.png`, `terrain.json`, `IMPORT.md`. Per target: `unreal` adds `<name>-weight-<layer>.png` (8-bit Landscape weightmaps) and the Landscape scale (Z = relief x 100 / 512) in IMPORT.md; `unity` adds `<name>-splat.raw` and `Editor/AssetForgeTerrain_<name>.cs`, an editor menu command that builds the TerrainData and four Terrain Layers and places every RAW row itself; `godot` adds the folder `<godot_folder>/` (default `terrain`) with Terrain3D region files in `data/` and `terrain.tscn`, which a project with Terrain3D 1.1.0 instances from `res://terrain/terrain.tscn`.
+
+Checks: `TERRAIN-SIZE` (legal for the target), `TERRAIN-FINITE`, `TERRAIN-RANGE` (FAIL when flat, WARNING under 25 % of the 16-bit range), `TERRAIN-SLOPE` (mean, p95, share over 45 degrees), `TERRAIN-SPLAT` (sums and coverage per layer), `TERRAIN-SEED` (seed and SHA-256 of the 16-bit heights: the same settings give the same hash), `TERRAIN-T3D` for `godot` (region files written, then the scene loaded in a second Godot process: heights at 5 probes within 2/65535 of the relief and control ids match after import and after reload), `TERRAIN-ENGINE` NOT_TESTED for `unreal` and `unity` (no engine import here; which image corner Unreal puts at minimum X/Y is not stated in Epic's docs, so compare the first import with the preview), `TERRAIN-VISUAL` NOT_TESTED (open the preview).
+
 ## Custom recipes
 
 ```json

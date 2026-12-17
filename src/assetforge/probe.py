@@ -232,6 +232,12 @@ def _probe_image(path: Path) -> dict:
     facts["power_of_two"] = power_of_two
     if not power_of_two:
         findings.append({"status": "WARNING", "detail": f"{info['width']}x{info['height']} is not a power of two; some engines resample or refuse mipmaps"})
+    heightmap = _heightmap(path, info)
+    if heightmap:
+        facts["looks_like"] = heightmap
+        return {"facts": facts, "findings": findings, "recommend": [_step(
+            "terrain-generate", f"{heightmap}: finish it as a terrain (splat, normal map, preview, engine files)",
+            f"assetforge run terrain-generate --input heightmap={_quote(path)} --set target=unreal|unity|godot|generic")]}
     channel = _channel(path.stem)
     recommend = [_step("image-prep", "resize, re-encode (png, jpeg, webp, tga, dds) and write a thumbnail",
                        f"assetforge run image-prep --input {_quote(path)}")]
@@ -247,6 +253,18 @@ def _probe_image(path: Path) -> dict:
     recommend.append(_step("image-edit", "rework it by prompt at its own size (comfy-forge, GPU); a mask= limits where it changes",
                            f'assetforge run image-edit --input {_quote(path)} --set "prompt=..."'))
     return {"facts": facts, "findings": findings, "recommend": recommend}
+
+
+def _heightmap(path: Path, info: dict) -> str:
+    """A square greyscale picture that is 16-bit, or named like a heightmap."""
+    if info["width"] != info["height"] or info["width"] < 33:
+        return ""
+    if info["mode"] in ("I;16", "I;16B", "I;16L", "I"):
+        return "16-bit greyscale heightmap"
+    words = path.stem.lower().replace("-", "_").split("_")
+    if info["mode"] == "L" and any(word in ("height", "heightmap", "terrain", "elevation", "dem") for word in words):
+        return "8-bit greyscale heightmap (16-bit avoids stair-steps)"
+    return ""
 
 
 def _image_routes(path: Path, info: dict, facts: dict) -> list[dict]:

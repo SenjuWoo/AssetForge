@@ -31,6 +31,7 @@ STEP_NAMES = {
     "godot.physics",
     "godot.navmesh",
     "glb.web",
+    "terrain.generate",
     "glb.inspect",
     "glb.validate",
     "glb.optimize",

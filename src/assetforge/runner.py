@@ -35,6 +35,7 @@ from .steps.motion import _motion_generate
 from .steps.material import _material_export
 from .steps.navigation import _godot_navmesh
 from .steps.webpack import _glb_web
+from .steps.terrain import _terrain_generate
 from .steps.physics import _blender_collision, _godot_physics
 from .steps.web import (_img2threejs_codegen, _img2threejs_probe, _teardown_build, _teardown_capture, _teardown_capture_args)
 from .store import Job, Project, StoreError
@@ -128,6 +129,7 @@ HANDLERS = {
     "godot.physics": _godot_physics,
     "godot.navmesh": _godot_navmesh,
     "glb.web": _glb_web,
+    "terrain.generate": _terrain_generate,
     "glb.inspect": _glb_inspect,
     "glb.validate": _glb_validate,
     "glb.optimize": _glb_optimize,
@@ -246,6 +248,7 @@ STEP_PROVIDERS = {
     "godot.physics": ["godot"],
     "godot.navmesh": ["godot"],
     "glb.web": ["gltfpack"],
+    "terrain.generate": lambda params: ["godot?"] + (["terrain3d", "godot"] if str(params.get("target") or "") == "godot" else []),
     "glb.inspect": [], "glb.validate": ["gltf-validator?"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
     "blender.sample": ["blender"], "blender.gameready": ["blender"], "blender.convert": ["blender"],
     "blender.sprites": ["blender", "pillow"],
@@ -323,6 +326,13 @@ def _check_params(recipe: dict, params: dict) -> None:
                 lattice.validate_params(params, three_dimensional=three_dimensional)
             except lattice.LatticeError as exc:
                 raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+    if "terrain.generate" in recipe.get("steps", []):
+        from .steps.terrain import settings as terrain_settings
+
+        try:
+            terrain_settings(params)
+        except RunFailed as exc:
+            raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
     if "blender.jiggle" in recipe.get("steps", []):
         try:
             lattice.validate_jiggle_params(params)

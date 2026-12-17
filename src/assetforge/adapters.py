@@ -1145,3 +1145,64 @@ def teardown_capture(node: Path, root: Path, name: str, out_dir: Path, target: P
     if not target.is_file() or target.stat().st_size < 1000:
         raise AdapterError(f"teardown capture reported success but wrote no {target.suffix} file")
     return result
+
+
+def godot_terrain_sample(provider: dict, size: int, cell_m: float, layers: list[dict], out_dir: Path,
+                         timeout: float = 300) -> dict:
+    """Sample FastNoiseLite layers (terrain_generate.gd) into `<out_dir>/<layer>.f32` files:
+    little-endian float32, size x size, row = +Z. Returns the AF_RESULT payload plus `files`."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for layer in layers:
+        files[layer["name"]] = out_dir / f"noise-{layer['name']}.f32"
+        layer["out"] = str(files[layer["name"]])
+    with GodotProject(provider, "AssetForge terrain", prefix="assetforge-terrain-") as project:
+        settings = project.add("settings.json", json.dumps({"size": size, "cell_m": cell_m, "layers": layers}))
+        res = project.add_script("terrain_generate.gd")
+        result = project.script(res, [str(settings)], timeout=timeout, what="Godot terrain sampling")
+        result["engine_errors"] = project.errors[:20]
+    for name, path in files.items():
+        if not path.is_file() or path.stat().st_size != size * size * 4:
+            raise AdapterError(f"Godot terrain sampling wrote no full {name} layer ({path.name})")
+    result["files"] = files
+    result["engine"] = "godot"
+    result["engine_version"] = provider.get("version")
+    return result
+
+
+# Terrain3D's own ERROR when no camera is in the tree (headless runs have none); harmless.
+TERRAIN3D_BENIGN = ("Cannot find clipmap target or active camera",)
+
+
+def terrain3d_build(provider: dict, addon: Path, heights_f32: Path, control_u32: Path, out_folder: Path, *,
+                    size: int, region_size: int, spacing: float, origin: list[float], probes: list[list[int]],
+                    scene_text: str, folder: str, timeout: float = 300) -> dict:
+    """Import heights (float32 metres) and a control map (uint32) into Terrain3D region files
+    in a throwaway project with the addon, write the scene, then load that scene in a second
+    Godot process and read heights and control ids back at the probe points.
+
+    `out_folder` receives `data/*.res` and `terrain.tscn` (the folder a user copies to
+    res://<folder>)."""
+    with GodotProject(provider, "AssetForge Terrain3D", prefix="assetforge-t3d-") as project:
+        project.add_tree("addons/terrain_3d", addon)
+        project.import_assets(timeout=timeout, what="the Terrain3D addon")
+        data_dir = project.work / folder / "data"
+        settings = project.add("t3d.json", json.dumps({
+            "size": size, "region_size": region_size, "vertex_spacing": spacing, "origin": origin,
+            "heights": str(heights_f32), "control": str(control_u32), "data_dir": str(data_dir), "probes": probes}))
+        written = project.script(project.add_script("terrain3d_import.gd"), [str(settings)], timeout=timeout,
+                                 what="Terrain3D import")
+        project.add(f"{folder}/terrain.tscn", scene_text)
+        probe_file = project.add("probes.json", json.dumps({"origin": origin, "vertex_spacing": spacing,
+                                                            "probes": probes}))
+        before = len(project.errors)
+        loaded = project.script(project.add_script("terrain3d_load.gd"),
+                                [f"res://{folder}/terrain.tscn", str(probe_file)], timeout=timeout,
+                                what="Terrain3D scene load")
+        load_errors = [line for line in project.errors[before:] if not any(text in line for text in TERRAIN3D_BENIGN)]
+        if out_folder.exists():
+            shutil.rmtree(out_folder)
+        shutil.copytree(project.work / folder, out_folder)
+        errors = [line for line in project.errors if not any(text in line for text in TERRAIN3D_BENIGN)]
+    return {"written": written, "loaded": loaded, "load_errors": load_errors[:20], "engine_errors": errors[:20],
+            "engine": "godot", "engine_version": provider.get("version")}

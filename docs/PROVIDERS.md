@@ -39,6 +39,14 @@ No recipe installs it. The optimizer runs with simplification, compression, flat
 - Detect: `GLTFPACK_EXE` (a set variable is a decision; a wrong path is reported, not replaced), else `gltfpack` on `PATH`, else `.tools/gltfpack-1.3/gltfpack.exe`. Probe: `gltfpack -v`.
 - Setup: `assetforge tool-setup gltfpack` downloads the pinned release zip (1.5 MB), checks its SHA-256 before unpacking and refuses an entry that would land outside the folder; `--archive <zip>` installs a copy you downloaded. `assetforge tool-setup --list` shows every pin and whether it is installed.
 
+## Terrain3D (`terrain3d`)
+
+- Kind: Godot 4 GDExtension addon (Terrain3D 1.1.0, MIT), used only inside AssetForge's throwaway Godot projects.
+- Used for: `terrain-generate --set target=godot` (region files and a scene, reloaded as proof).
+- Detect: `TERRAIN3D_ADDON` (the `addons/terrain_3d` folder, or a folder holding it; a set variable is a decision), else `.tools/terrain3d-1.1.0/addons/terrain_3d`. Detection reads `plugin.cfg` and checks for `terrain.gdextension`; it never loads the addon.
+- Setup: `assetforge tool-setup terrain3d` downloads the pinned release zip (45.7 MB), checks its SHA-256 before unpacking.
+- Facts it relies on (Terrain3D 1.1.0 on Godot 4.8, headless): `data.import_images([height, control, null], position, 0, 1)` with FORMAT_RF heights in metres and the control map as raw uint32 bits (base id 32-28, overlay 27-23, blend 22-15; the encoding is compared with `Terrain3DUtil` on every run); `save_directory` needs the folder to exist; in a scene `data_directory` must come after `region_size` and `vertex_spacing`, because setting those after the data loads crashes the engine. The "Cannot find clipmap target or active camera" ERROR in a camera-less headless run is ignored.
+
 ## Khronos glTF Validator
 
 - Kind: Node package plus the packaged `validate_glb.mjs` bridge.

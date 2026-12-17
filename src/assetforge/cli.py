@@ -287,6 +287,9 @@ def cmd_doctor(args) -> int:
                 # provider is a WARNING: each fix keeps its first 160 characters (the command or
                 # variable comes first); --full and `providers --full` give the whole reason.
                 check["fix"] = _clip(check["fix"], 160)
+                # "not available" repeats what WARNING and the fix already say; on a bare
+                # machine it is 26 copies, so the bounded listing leaves it out.
+                del check["detail"]
         checks.append(check)
         if item.get("notice"):
             # Something beside the provider will mislead an agent, e.g. a stale pointer skill.
@@ -320,8 +323,8 @@ def cmd_doctor(args) -> int:
                 continue
             print(f"{group}:")
             for item in items:
-                print(f"  {item['status']:<9} {item['id']:<16} {item['detail']}")
-                if item.get("fix") and item["fix"] != item["detail"]:
+                print(f"  {item['status']:<9} {item['id']:<16} {item.get('detail') or item.get('fix', '')}")
+                if item.get("fix") and item["fix"] != item.get("detail", item["fix"]):
                     print(f"  {'':<9} {'':<16} fix: {item['fix']}")
     return EXIT_VALIDATION if failed else EXIT_OK
 
@@ -418,6 +421,7 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "physics-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "drop a GLB in headless Godot with Jolt Physics: engine, stable, no tunnelling, comes to rest"},
         {"id": "navmesh-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "bake a navmesh over a level GLB in headless Godot (Recast): walkable area, islands, spawn points reachable"},
         {"id": "glb-web", "status": "IMPLEMENTED", "provider": "gltfpack", "available": now["gltfpack"]["available"], "note": "pack a GLB for browsers with gltfpack: meshopt geometry, quantization, KTX2 or WebP textures; decode proven by glTF-Transform; LOADER.md for three.js/Babylon; install with tool-setup gltfpack"},
+        {"id": "terrain-generate", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "terrain heightmap + splat for unreal, unity, godot (Terrain3D, reload-checked) or generic; presets, erosion, 16-bit PNG/RAW"},
         {"id": "graphite-integration", "status": "PLANNED"},
         {"id": "mcp-server", "status": "IMPLEMENTED", "provider": "python", "available": True, "note": "opt-in stdio MCP server: `assetforge mcp` or `python forge_mcp.py` (plan, brief, capabilities, doctor, probe, recipe, run_recipe, job, cancel, validate, export, run); `assetforge gimp-mcp` serves GIMP"},
         {"id": "detached-jobs", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`run --detach` starts a job in its own process and returns its id; `status --wait` polls it (and exits with its code), `cancel` stops it and its tools, `jobs --active` lists what is running"},
