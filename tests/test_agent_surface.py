@@ -4,10 +4,10 @@ the real stdio server) in a temporary project."""
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,6 +62,7 @@ class BriefTests(unittest.TestCase):
 class DetachedJobTests(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="af-jobs-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)  # runs after a test's own cleanups (a child is killed first)
         self.assertEqual(run_cli(["init", "."], cwd=self.dir).returncode, 0)
         make_png(self.dir / "pic.png")
 
@@ -142,6 +143,7 @@ class DetachedJobTests(unittest.TestCase):
 class McpProtocolTests(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="af-mcp-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)  # runs after a test's own cleanups (a child is killed first)
         self.assertEqual(run_cli(["init", "."], cwd=self.dir).returncode, 0)
         make_png(self.dir / "pic.png")
 

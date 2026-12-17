@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -110,6 +111,7 @@ class EngineDetection(unittest.TestCase):
 class EnginesCommand(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="af-engines-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
 
     def test_engines_lists_all_three_with_routes(self):
         done = run_cli(["engines", "--json"], self.dir)
