@@ -3,8 +3,8 @@
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 Test counts: see the gate's own output.
 
-- **Version:** 0.23.0 (released)
-- **Last known-good:** tag `v0.23.0` (`0cf6440`); rollback `v0.22.0`
+- **Version:** 0.23.1 (candidate; released after CI + tag)
+- **Last known-good:** tag `v0.23.0` (`0cf6440`); rollback `v0.22.0`. 0.23.1 candidate `baec642`: Blender MCP pin 2.6.7 / addon protocol 22 (this PC's addon refreshed 2026-12-17, `.bak` kept)
 - **Active task:** none
 - **NEXT ACTION:** PLAN.md Q1 (build and score one organic hero) or G2 (buildable now), then P1/M6/U1
 
@@ -40,6 +40,7 @@ Test counts: see the gate's own output.
 - Deleting every non-largest island: silently fills a sealed hollow; only islands under 2% go.
 - Tagging the inner wall after smoothing: false wall holes at the rim; tag on the exact iso-surface first.
 - blender-mcp-ultra, TRELLIS.2 (>=24 GB), paid/keyed generators: rejected (`docs/UPSTREAM-EVALUATIONS.md`).
+- rust-blender-mcp 0.5.7 as a provider (2026-12-17): same tool-call count as mcp-for-blender on a real task, 78 KB schema vs 30 KB; revisit at 1.0.
 - Building `.venv` from whatever `python` is first on PATH: inside an agent session that was Hermes' private venv, which Hermes later pruned; `Install.ps1` now builds from a base interpreter and skips tool-private ones.
 
 ## Map

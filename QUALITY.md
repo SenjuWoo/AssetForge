@@ -4,16 +4,16 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.23.0
-Commit: 0cf6440
-Date: 2026-12-15
+Version: 0.23.1
+Commit: baec642
+Date: 2026-12-17
 Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code
 Verdict: usable-with-gaps
 Bar: glTF-Transform CLI and the Khronos validator for mesh checks; Substance/Blender bake workflows (selected-to-active, cage, map set) for baked maps; PrusaSlicer/Meshmixer-style printability analysis for print checks; Godot 4 and Unreal 5.9 import for meshes, morphs and clips; gh/uv for CLI contract, errors and reproducible verified releases
 
 | Dimension | Score | Evidence |
 |---|---|---|
-| Works as asked (every requested feature, end to end) | 4 | cmd: full suite on the 0.23.0 source 754 OK / 2 skipped (694 s, `.venv` on the system Python 3.14.11, Blender/GIMP/FFmpeg/audio tests ran); the test modules edited after it re-run OK; `assetforge verify --json` (full) 20 checks, failures [] (1.5 s). run: `brief --json` 5.9 KB with 45 recipes and the engines list; `doctor --json` 5.1 KB (31 KB before), `--full` 23.6 KB; `capabilities` 4.8 KB, `providers` 3.5 KB, `recipes --json` 3.9 KB, `blender-skills` 6.0 KB; `run --json` without a recipe exits 2 with stderr empty and `next: assetforge run --help`. Engine evidence unchanged from 0.22.0 (Unreal 5.9 import PASS, Godot PASS). NOT_TESTED: rendering inside an engine, a live Unreal MCP handshake, Unity import (no licence). |
+| Works as asked (every requested feature, end to end) | 4 | cmd: full suite on the 0.23.1 candidate 753 OK, 1 fixture assertion stale (fixed; `test_providers` re-run 17 OK); `assetforge verify --json` failures []; `providers --full --json` on this PC: `blender-mcp` available at 2.6.7 with the refreshed addon 2.9 / protocol 22. run: mcp-for-blender 2.6.7 live in Blender 5.3.1 (safe mode): `get_addon_status`, 100-object build, scene read, `look`, undo all answered (5 calls, 408 ms). Unchanged from 0.23.0 otherwise. NOT_TESTED: rendering inside an engine, a live Unreal MCP handshake, Unity import (no licence). |
 | Output quality (look, feel, sound, craft against the bar) | 3 | seen: (0.20.0 render, unchanged since) the baked organic GLB rendered in Cycles reads as a textured flesh tone with no black patches or seams; no asset built with `organic-hero` itself has been scored (PLAN Q1). Subsurface and sheen have no glTF map. |
 | Robustness (errors, edge cases, bad input, other mods/apps) | 4 | cmd: every `--json` error is one envelope with `fix` and `next` and an empty stderr (tests for a missing argument, a mistyped command, a bad choice, a recipe error, a missing project); listings stay under 8 KB with every provider missing (mocked bare machine); `run(end_tree=True)` leaves no grandchild running (Windows job test), which fixes a teardown-film cleanup race seen once under load; `doctor`'s `install` check warns when the recorded Python or the `.venv` base is gone (unit tests). |
 | Code and data health (structure, no dead or copied leftovers) | 4 | cmd: `ruff check --select F,E9 src tests scripts forge_mcp.py` clean; one output helper (`_emit`/`_dumps`) replaces 36 indented dumps; stale `VALIDATION.md`, `ROADMAP.md` and a committed Blender cache file removed; the full gate's log holds no stray job output. |
