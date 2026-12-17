@@ -36,6 +36,23 @@ Checked against upstream repository metadata on **2026-11-08**; integrated provi
 | [PyNifly](https://github.com/BadDogSkyrim/PyNifly) | GPL-3.0 | Active | **Planned** Skyrim/Fallout export path through Blender; separate GPL addon. |
 | [comfy-kit](https://github.com/SenjuWoo/comfy-kit) | MIT | Active owner | Optional generation/import adapter. AssetForge never owns its models, presets, nodes or configuration. |
 
+## 2026-12-17: "10 free GitHub repos for AAA games" list
+
+Checked against the GitHub API and each project's documentation on 2026-12-17. These are engines, engine plugins and C++ libraries a programmer links, not tools an agent drives: three are already inside Godot (Jolt, FastNoiseLite, Recast), only three expose a CLI (gltfpack, Material Maker export, Effekseer export), and none supplies the art, design or QA that makes a game AAA. Nothing is vendored or pinned.
+
+| Project | Licence | Upstream 2026-12-17 | Decision for AssetForge |
+| --- | --- | --- | --- |
+| [Wicked Engine](https://github.com/turanszkij/WickedEngine) | MIT | v0.72.156 (2026-12-02) | **Rejected.** Its own C++ engine, not an AssetForge target; no headless asset CLI. |
+| [Effekseer](https://github.com/effekseer/Effekseer) | MIT | 1.80.8 (2026-10-30) | **Rejected for now.** `-cui -in/-o/-e` exports `.efk` effects; no recipe serves them and no validator checks them. Engine plugins (UE, Unity, EffekseerForGodot4) and a community MCP (`laodeng000/effekseer-ai`, verified against 1.80.6) are the agent's route, not AssetForge's. |
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | MIT | v5.7.0 (2026-11-14) | **Rejected.** Physics is engine-side (same reason as Rapier, 2026-12-05); Godot 4.4+ ships it built in. |
+| [Terrain3D](https://github.com/TokisanGames/Terrain3D) | MIT | v1.1.0 (2026-10-30) | **Rejected.** Godot 4 editor plugin, not a conversion step. |
+| [godot_voxel](https://github.com/Zylann/godot_voxel) | MIT | v1.7 (2026-08-20) | **Rejected.** Godot module shipped as custom editor builds. |
+| [Material Maker](https://github.com/RodZill4/material-maker) | MIT | 1.8 (2026-10-25) | **Documented, T1.** `material_maker --export-material --target <target> -o <dir> <files.ptex>` (targets Blender, Godot, Unity, Unreal) ([manual](https://rodzill4.github.io/material-maker/doc/command_line.html)); headless run, size flags and map formats undocumented. A spike decides; `texture-pbr` and `texture-generate` cover the need meanwhile. |
+| [Recast Navigation](https://github.com/recastnavigation/recastnavigation) | Zlib | v1.6.0 (2023-05-21) | **Rejected.** Navmesh runtime the engines embed; no CLI, no official Python bindings. |
+| [ozz-animation](https://github.com/guillaumeblanc/ozz-animation) | MIT (README) | 0.17.0 (2026-08-01) | **Rejected.** `gltf2ozz`/`fbx2ozz` write ozz runtime binaries that no AssetForge target engine reads. |
+| [meshoptimizer / gltfpack](https://github.com/zeux/meshoptimizer) | MIT | v1.3 (2026-09-25) | **Already integrated through glTF-Transform; gltfpack not added.** Its defaults (quantize, merge meshes, collapse nodes) conflict with `glb-optimize`, and `-cc` output needs `EXT_meshopt_compression`, which its [README](https://github.com/zeux/meshoptimizer/blob/master/gltf/README.md) names for three.js and Babylon only. Candidate backend for T2 (KTX2) once E1 exists. |
+| [FastNoiseLite](https://github.com/Auburn/FastNoiseLite) | MIT | v1.1.1 (2024-03-05) | **Rejected.** Runtime noise library, built into Godot; agents call it from game code. |
+
 ## 2026-12-17: Blender MCP pin and rust-blender-mcp
 
 | Tool | Verdict | Evidence |

@@ -3,6 +3,10 @@
 Policy choices that outlive one release. Newest first. Task-level decisions stay with their plan in
 `PLAN.md`.
 
+## 2026-12-17
+
+- **No new provider, recipe or pin from the "10 GitHub repos for AAA games" list.** Engines, engine plugins and runtime libraries (Wicked Engine, Jolt, Terrain3D, godot_voxel, Recast, ozz-animation, FastNoiseLite) are not file-in/file-out steps. gltfpack conflicts with `glb-optimize` defaults (it quantizes, merges meshes and collapses nodes, which the recipe deliberately leaves off) and its `-cc` output needs `EXT_meshopt_compression`, which only web loaders name; it stays the candidate backend for T2 (KTX2 through its built-in Basis Universal) once E1 (web profile) exists and `engine-check` proves it. Material Maker stays T1, behind a spike (pinned 1.8, one `.ptex` exported with no window, maps checked). Evidence: `docs/UPSTREAM-EVALUATIONS.md`, 2026-12-17 sweep.
+
 ## 2026-12-06
 
 - **Text-to-motion belongs; runtime motion systems and RL training do not.** Kimodo (Apache-2.0 code;
