@@ -282,6 +282,11 @@ def cmd_doctor(args) -> int:
         if not item["available"]:
             # The reason already says what to install or which variable to set.
             check["fix"] = item.get("reason") or f"install {item['id']} or set the variable that selects it"
+            if not getattr(args, "full", False):
+                # The bounded listing stays under 8 KB on a bare machine, where every optional
+                # provider is a WARNING: each fix keeps its first 160 characters (the command or
+                # variable comes first); --full and `providers --full` give the whole reason.
+                check["fix"] = _clip(check["fix"], 160)
         checks.append(check)
         if item.get("notice"):
             # Something beside the provider will mislead an agent, e.g. a stale pointer skill.
@@ -495,7 +500,8 @@ def _short_provider(item: dict) -> dict:
     if item.get("available"):
         row["path"] = item.get("path")
     else:
-        row["reason"] = item.get("reason") or "not available"
+        # First 160 characters (what to install or set comes first); `providers --full` has the rest.
+        row["reason"] = _clip(item.get("reason") or "not available", 160)
     return row
 
 

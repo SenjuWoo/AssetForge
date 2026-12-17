@@ -158,9 +158,8 @@ def state(root: Path | None = None) -> dict:
                     "workaround": UPSTREAM_ISSUE},
     }
     if exe is None:
-        entry["reason"] = reason or (f"Material Maker is not installed; `assetforge material-maker-setup` installs the "
-                                     f"pinned {VERSION} (about {ZIP_BYTES // 1_000_000} MB, SHA-256 checked) into .tools, "
-                                     f"or set {VARIABLE}")
+        entry["reason"] = reason or (f"not installed: run `assetforge material-maker-setup` (pinned {VERSION}, "
+                                     f"{ZIP_BYTES // 1_000_000} MB, SHA-256 checked) or set {VARIABLE}")
         return entry
     entry["path"] = str(exe)
     entry["version"] = version_of(exe)
