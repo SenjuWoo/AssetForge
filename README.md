@@ -25,7 +25,8 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Motion from words, on your own rig.** `motion-generate` turns a prompt into a BVH clip (Kimodo-SOMA, local); `motion-retarget` puts any BVH on your rigged character and exports an animated GLB. The clip's rest pose is aligned to the character's first (Kimodo's SOMA rest, T-pose clips on A-pose rigs, clips facing another way), limbs are matched by skeleton structure where names mislead, and the motion is keyed back with its drift measured.
 - **Sculpts from code, checked for printing.** `sdf-sculpt` builds a model from a JSON tree of signed-distance shapes (smooth unions, crease cutters, hollow shells with an open rim), rejects a broken field before meshing, and writes a `.blend`, an STL, a GLB and clay previews. `print-qa` checks any mesh for printing with no triangle cap: watertight, sealed voids, inverted parts, islands, holes through a hollow wall. `blender-clay-sheet` renders clay views beside the reference; `blender-flatten` exports procedural materials as flat glTF values. Details in [docs/SCULPT.md](docs/SCULPT.md).
 - **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle in 1 to 16 facings, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
-- **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all.
+- **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all; `texture-procedural` exports a Material Maker node graph (43 examples included) as engine-ready maps and a material file for Godot, Unity, Unreal, Blender or glTF.
+- **Collision that is proven, not guessed.** `mesh-collision` adds convex hulls Godot imports as collision; `physics-check` drops the asset in headless Godot with Jolt Physics and checks it is stable, does not tunnel through the floor and comes to rest.
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
 - **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot or Unreal to prove it.
 - **JSON everywhere.** Every command takes `--json` (`mcp` and `gimp-mcp` are the exceptions: they are stdio servers). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}, "fix": ..., "next": ...}` envelope on stdout, stderr empty, with the message, the exit code, what to do and the exact command to run next; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
@@ -65,7 +66,8 @@ The installer needs Python 3.11 or newer (`python` or the `py` launcher) and wri
 | Blender MCP 2.6.7 (`mcp-for-blender`, pinned, optional) | nothing in AssetForge — live-Blender control for an agent chat; `doctor` reports uvx and the addon protocol |
 | Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize` and official glTF conformance |
 | comfy-forge | `texture-generate`, `sprite-generate`, `comfy-generate`, `comfy-3d`, `audio-music` |
-| Godot 4 | `engine-check` (headless import and load) |
+| Godot 4 (4.4+ for Jolt) | `engine-check` (headless import and load), `physics-check` and `mesh-collision` (Jolt drop test) |
+| [Material Maker](https://github.com/RodZill4/material-maker) 1.8 (`assetforge material-maker-setup`) | `texture-procedural` |
 | Unreal Engine 5.9 | `engine-check --engine unreal` (headless Interchange import); built-in Unreal MCP route reported by `engines` |
 | Unity 6 | `export --target unity` package; Unity-MCP route reported by `engines` |
 | GIMP 3 + [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) plug-in | `gimp-cutout` (fuzzy-select background removal) and `gimp-text` (text layers with drop shadow) |
@@ -104,7 +106,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-45 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+48 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
@@ -125,6 +127,8 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | A sprite from words | `sprite-generate`, then `pixel-art` for a pixel game |
 | A sprite from a picture | `image-cutout`, `pixel-art`, `sprite-slice`, `sprite-atlas` |
 | A material from words | `texture-generate` |
+| A procedural material from a node graph | `texture-procedural` (Material Maker; 43 example graphs; Godot, Unity, Unreal, Blender, glTF) |
+| Collision, proven in a physics engine | `mesh-collision` (convex hulls Godot imports as collision), `physics-check` (Jolt drop test in headless Godot) |
 | A seamless or PBR version of a picture | `texture-tileable`, `texture-pbr`, `texture-pack` (ORM) |
 | Resize, re-encode, DDS, TGA | `image-prep` |
 | One finish over a picture from mixed sources | `image-finish` |

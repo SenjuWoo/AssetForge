@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "id": "physics-check",
+  "title": "Drop a GLB in Godot with Jolt Physics and check it comes to rest",
+  "description": "Imports the GLB into a throwaway Godot project set to Jolt Physics, drops it from drop metres (tilted by tilt degrees) onto a floor and simulates seconds at 60 Hz, headless. Collision is the asset's own (Godot -colonly/-convcolonly hint nodes, e.g. from mesh-collision) or else one convex hull per mesh. Checks: PHYS-ENGINE (Jolt ran), PHYS-STABLE (no NaN, not flung), PHYS-TUNNEL (did not fall through the floor), PHYS-SETTLE (at rest; WARNING for a round shape that rolls on). Proves collision and physical sanity, not how the asset looks.",
+  "input": {
+    "name": "mesh",
+    "kind": "mesh",
+    "required": true
+  },
+  "params": {
+    "drop": {
+      "type": "string",
+      "default": "1.0"
+    },
+    "seconds": {
+      "type": "string",
+      "default": "10"
+    },
+    "tilt": {
+      "type": "string",
+      "default": "7"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 300
+    }
+  },
+  "steps": [
+    "glb.inspect",
+    "godot.physics",
+    "asset.record"
+  ]
+}

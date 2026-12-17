@@ -132,6 +132,58 @@ def godot_import_check(provider: dict, source: Path, timeout: float = 300) -> di
         shutil.rmtree(work, ignore_errors=True)
 
 
+GODOT_JOLT = "Jolt Physics"
+
+
+def godot_physics_check(provider: dict, source: Path, drop: float = 1.0, seconds: float = 10.0, tilt: float = 7.0,
+                        timeout: float = 300) -> dict:
+    """Drop a GLB onto a floor in a throwaway Godot project running Jolt Physics.
+
+    Two engine runs, like the import check: `--import`, then the physics script at a
+    fixed 60 Hz tick (`--fixed-fps 60`, so a 10 s drop simulates in well under that).
+    Collision comes from the asset's own collision nodes when it has them (Godot's
+    -colonly/-convcolonly import hints), else from a convex hull per mesh. The project
+    lives in a temporary folder and is removed; the source file is copied, never touched.
+    """
+    script = Path(__file__).resolve().parent / "data" / "godot" / "physics_check.gd"
+    godot = provider["path"]
+    work = Path(tempfile.mkdtemp(prefix="assetforge-physics-"))
+    try:
+        (work / "project.godot").write_text(
+            'config_version=5\n\n[application]\n\nconfig/name="AssetForgePhysicsCheck"\n\n'
+            f'[physics]\n\n3d/physics_engine="{GODOT_JOLT}"\n', encoding="utf-8")
+        shutil.copyfile(source, work / "asset.glb")
+        shutil.copyfile(script, work / "physics_check.gd")
+        imported = run([godot, "--headless", "--path", str(work), "--import"], timeout=timeout)
+        if imported["timed_out"]:
+            raise AdapterError(f"Godot import timed out after {timeout:g}s")
+        if imported["returncode"] != 0 or not sorted((work / ".godot" / "imported").glob("asset.glb-*.scn")):
+            tail = (imported.get("stderr") or imported.get("stdout") or "")[-800:]
+            raise AdapterError(f"Godot did not import the file (exit {imported['returncode']}): {tail}")
+        ran = run([godot, "--headless", "--path", str(work), "--fixed-fps", "60", "--script", "res://physics_check.gd",
+                   "--", f"{drop:g}", f"{seconds:g}", f"{tilt:g}"], timeout=timeout)
+        if ran["timed_out"]:
+            raise AdapterError(f"Godot physics run timed out after {timeout:g}s")
+        payload = None
+        for line in (ran.get("stdout") or "").splitlines():
+            if line.startswith("AF_RESULT "):
+                try:
+                    payload = json.loads(line[len("AF_RESULT "):])
+                except ValueError:
+                    payload = None
+        if not isinstance(payload, dict):
+            raise AdapterError("Godot ran but reported no physics result: " + ((ran.get("stderr") or ran.get("stdout") or "")[-800:]))
+        if not payload.get("ok"):
+            raise AdapterError(f"Godot could not run the drop test: {payload.get('error')}")
+        payload["engine"] = "godot"
+        payload["engine_version"] = provider.get("version")
+        payload["engine_errors"] = [line.strip() for line in ((imported.get("stderr") or "") + "\n" + (ran.get("stderr") or "")).splitlines()
+                                    if line.strip().startswith("ERROR")][:20]
+        return payload
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def unreal_import_check(provider: dict, source: Path, timeout: float = 300) -> dict:
     """Import a GLB into a throwaway Unreal project with UnrealEditor-Cmd.
 

@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "id": "mesh-collision",
+  "title": "Add convex collision to a GLB and prove it in Godot's Jolt physics",
+  "description": "Blender adds one convex hull per mesh (mode=single: one for the whole asset) named <mesh>-convcolonly, the import hint Godot turns into a StaticBody3D with a ConvexPolygonShape3D; each hull is capped at max_points (default 64, at most 255). Visual meshes, materials and animations are kept. Then the same drop test as physics-check runs on the new collision in headless Godot with Jolt Physics. Unity and Unreal ignore the hint: they build their own collision on import.",
+  "input": {
+    "name": "mesh",
+    "kind": "mesh",
+    "required": true
+  },
+  "params": {
+    "mode": {
+      "type": "string",
+      "default": "per-mesh",
+      "choices": [
+        "per-mesh",
+        "single"
+      ]
+    },
+    "max_points": {
+      "type": "integer",
+      "default": 64
+    },
+    "drop": {
+      "type": "string",
+      "default": "1.0"
+    },
+    "seconds": {
+      "type": "string",
+      "default": "10"
+    },
+    "tilt": {
+      "type": "string",
+      "default": "7"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 600
+    }
+  },
+  "steps": [
+    "glb.inspect",
+    "blender.collision",
+    "glb.validate",
+    "godot.physics",
+    "asset.record"
+  ]
+}

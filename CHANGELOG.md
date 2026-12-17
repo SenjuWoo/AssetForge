@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.24.0 — 2026-12-17
+
+Procedural materials from Material Maker graphs, and collision proven in Godot's Jolt Physics.
+
+### Added
+
+- Recipe `texture-procedural` and step `material.export`: a Material Maker `.ptex` graph (yours, or `--set example=<name>` for one of the 43 shipped examples) exported as the maps and material file an engine expects: `target=godot|godot-orm|unity|unity-urp|unity-hdrp|unreal|unreal4|blender|gltf`. `size=` scales PNG maps down from the 2048 render. Checks: `MM-EXPORT`, one `TEX-MAP` per map (square power of two, not flat, a normal map points outwards), `TEX-VISUAL` `NOT_TESTED`. A Material Maker window shows for a few seconds (no headless mode).
+- Provider `material-maker` and command `assetforge material-maker-setup [--archive ZIP] [--list]`: pinned 1.8 Windows zip from the official release, SHA-256 checked, unpacked into `.tools`; `MATERIAL_MAKER_EXE` selects another install. The setup writes `override.cfg` and `mm_wait_device.gd`, which fix 1.8's command-line export crash (upstream issue 1506: the shader compiled before the rendering device existed). An install AssetForge does not own is never written to; without the fix it is reported unavailable with the reason.
+- Recipe `physics-check` and step `godot.physics`: a headless Godot project with `physics/3d/physics_engine="Jolt Physics"` imports the GLB and drops it on a floor at a fixed 60 Hz. Checks `PHYS-ENGINE` (Jolt proven: `JoltPhysicsServer3D` registered), `PHYS-STABLE`, `PHYS-TUNNEL`, `PHYS-SETTLE`. Collision is the asset's own `-colonly`/`-convcolonly` nodes, else a convex hull per mesh.
+- Recipe `mesh-collision` and step `blender.collision`: Blender adds one convex hull per mesh (`mode=single` for one in total), capped at `max_points` (default 64, at most 255), named `<mesh>-convcolonly` for Godot's importer, then runs the drop test. Check `COLLISION-HULL`.
+- Capabilities rows for the three recipes; `tests/test_procedural_physics.py` (unit tests plus live Material Maker, Blender and Godot runs that skip when a tool is absent).
+
+### Changed
+
+- `DECISIONS.md`, `docs/UPSTREAM-EVALUATIONS.md`, `PLAN.md`: plan item T1 (Material Maker) is done; Jolt is used through Godot, still not linked.
+
 ## 0.23.1 — 2026-12-17
 
 The Blender MCP pin matches the bundle catalog again.

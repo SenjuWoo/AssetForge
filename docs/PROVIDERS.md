@@ -228,7 +228,8 @@ npx playwright install chromium
 - Detect: `GODOT_EXE`, `GODOT`, `GODOT4`, `PATH` (`godot`, `godot4`), the winget package folder, `%LOCALAPPDATA%\Programs\Godot`, `%ProgramFiles%\Godot`, the Steam `Godot Engine` folder, and `godot*/Godot*.exe` under a declared tool root. On Windows the console build is preferred because it prints to the terminal.
 - The probe runs `--version` and requires a version number in the output.
 - Used by: `assetforge engine-check FILE.glb`. It writes a throwaway project to the temporary folder, copies the GLB in, runs `godot --headless --path PROJECT --import`, then a second headless run loads and instantiates the imported scene and prints the node classes it holds. The project is deleted afterwards.
-- Evidence: import and load. Rendering, materials on screen, animation playback and physics are not tested and the report says so.
+- Evidence: import and load. Rendering, materials on screen and animation playback are not tested and the report says so.
+- Physics (`godot.physics`, in the `physics-check` and `mesh-collision` recipes): a second throwaway project sets `physics/3d/physics_engine="Jolt Physics"` (built into Godot 4.4 and later), imports the GLB and drops it on a floor with a fixed 60 Hz tick. `PHYS-ENGINE` passes only when `JoltPhysicsServer3D` is registered, which Godot does only when Jolt is the running engine. Collision is the asset's own `-colonly`/`-convcolonly` nodes, else one convex hull per mesh.
 - Godot is MIT software and remains independently installed.
 - Live control: `godot-mcp` (`npx -y @coding-solo/godot-mcp@0.1.1`) with `GODOT_PATH` set to the Godot executable. `assetforge engines --engine godot --print-config` prints the snippet for every agent host.
 
@@ -284,6 +285,16 @@ Measured on GIMP 3.2.6 with gimp-mcp 0.8.0, from a cold start: the MCP handshake
 - `providers` and `doctor` report the installed plug-in's own `PLUGIN_VERSION` as `details.plugin_version`, read from the file without importing it (`null` for plug-ins older than the constant). The gimp-mcp MCP server and plug-in must run the same version; AssetForge talks to the plug-in directly and does not use that server.
 - Evidence: both recipes ran against GIMP 3.2.6 on Windows with the gimp-mcp 0.6.0 plug-in, and again on 2026-12-03 with plug-in 0.8.0; the cut-out edge and the text pixels were checked from the exported PNG. The commands AssetForge sends (`check_server`, `open_image`, `list_images`, `export_image`, `close_image`, `call_api`, `add_text`, `apply_drop_shadow`) are unchanged in 0.8.0. The installed plug-in was updated to 0.9.0 on 2026-12-05 (`uvx gimp-mcp-plugin@latest install-plugin`, replacing 0.8.0): 0.8.1 keeps transparency on PNG/WebP/TIFF exports instead of flattening them, and 0.9.0 adds version-mismatch warnings on the MCP server side; AssetForge's plug-in protocol calls are unchanged, and its GIMP tests pass with 0.9.0 installed.
 - GIMP is GPL software and remains independently installed and maintained.
+
+## Material Maker (`material-maker`)
+
+- Kind: GUI application with a command-line exporter. Version 1.8 is pinned (MIT, built on Godot 4).
+- Detect: `MATERIAL_MAKER_EXE`, then `.tools/material-maker-*/*/material_maker.exe` in this checkout, then `%ProgramFiles%` and `%LOCALAPPDATA%\Programs`. A set variable is a decision: a wrong path makes it unavailable.
+- Install: `assetforge material-maker-setup` downloads the official 1.8 Windows zip from GitHub, checks its SHA-256, unpacks it into `.tools/material-maker-1.8` and writes the export fix. `--archive ZIP` uses a zip you already have; `--list` changes nothing.
+- The export fix: Material Maker 1.8's `--export-material` crashes (access violation) on every renderer because it compiles a shader before its rendering device exists ([issue 1506](https://github.com/RodZill4/material-maker/issues/1506)). AssetForge places `override.cfg` and `mm_wait_device.gd` beside the executable: an autoload that waits for the device. With it the export runs in about 5 seconds (the first run on a PC compiles shaders and takes about a minute). AssetForge writes these two files only into its own `.tools` install; an install elsewhere is reported unavailable until they are there.
+- A window opens for the few seconds of the export: Material Maker renders on the GPU and has no headless mode. Maps are 2048 px (the exporter ignores `--size`); `size=` scales the PNG maps down.
+- Export names (`target=`): `godot` (Godot 4 Standard), `godot-orm`, `unity`, `unity-urp`, `unity-hdrp`, `unreal` (UE5), `unreal4`, `blender`, `gltf`. They are read from the install's `nodes/material.mmg`, so an export the install does not offer is refused before it runs.
+- Used by: `texture-procedural`.
 
 ## FFmpeg
 
