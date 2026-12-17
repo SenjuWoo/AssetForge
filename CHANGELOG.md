@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.25.0 — 2026-12-17
+
+Level walkability proven by a navmesh bake, a web-packed GLB proven to decode, and one pinned-download command for external tools.
+
+### Added
+
+- Recipe `navmesh-check` and step `godot.navmesh`: a headless Godot project imports a level GLB and bakes a navigation mesh with `NavigationServer3D` (Recast) over its meshes and static colliders, for an agent `agent_radius` 0.5 m wide and `agent_height` 1.8 m tall that walks `max_slope` 45° and steps `max_climb` 0.25 m. Checks `NAV-BAKE` (FAIL at 0 polygons), `NAV-COVERAGE` (share of the upward floor the navmesh covers; WARNING below `min_coverage`), `NAV-CONNECTED` (largest island at least `min_connected` 95 % of the walkable area; every stray island named with its area and position), `NAV-SPAWN` per spawn point (`--set spawns="x,y,z;..."` or `--input spawns=file.json`; FAIL off the mesh or stranded), `NAV-SAVED` with `save_navmesh=true` (the `NavigationMesh` `.tres` reloads in a second Godot run). Writes the report, the polygons and a top-view island map (SVG). `probe` recommends it for a level-sized GLB.
+- Recipe `glb-web` and step `glb.web`: gltfpack 1.3 packs a GLB for browsers (meshopt geometry, quantization, `-cc`, names and extras kept) with KTX2/BasisU (`textures=ktx2`, default), WebP or untouched textures, `texture_quality`, `texture_limit`, `simplify`. Checks `WEB-PACK`, `WEB-DECODE` (glTF-Transform reads the file back; triangle counts match the source at `simplify=1`; node and material names kept), `WEB-EXT` (every required extension and the browser loader it needs), `WEB-TEXTURES`, `GLB-014` and `WEB-RENDER` `NOT_TESTED`. Writes `LOADER.md` (three.js `setMeshoptDecoder` + `KTX2Loader`, Babylon.js). The example sword packs 830 KB -> 143 KB with all 21,856 triangles. Godot 4.8 refuses meshopt glTF, so engines keep the `glb-optimize` output. `probe` recommends it for any GLB.
+- Provider `gltfpack` (`GLTFPACK_EXE`, `PATH`, `.tools/gltfpack-1.3`).
+- Command `assetforge tool-setup [TOOL] [--archive ZIP] [--list]` and `src/assetforge/pins.py`: one table of pinned downloads (id, version, URL, bytes, SHA-256, marker file) for `material-maker` 1.8, `gltfpack` 1.3 and `terrain3d` 1.1.0. The archive's SHA-256 is checked before anything is unpacked, an entry that would land outside the target is refused, the unpack is staged and moved into place, an existing install is kept, and a supplied archive is checked even then. `material-maker-setup` now uses it (same output).
+- `inspect_glb` reports `scene_bbox`: the default scene's bounding box in world space (node translation, rotation, scale and matrices applied); `probe` shows it as `scene_size`. The existing `bbox` (accessor ranges) is unchanged.
+- Shared headless-Godot runner `adapters.GodotProject` (temp project, settings, copied files, `--import`, `--script` with arguments, `AF_RESULT` line, `ERROR` lines, cleanup); `engine-check` and `physics-check` run on it with unchanged output.
+- `tests/test_navmesh.py`, `tests/test_glb_web.py`, `tests/test_pins.py`, `tests/test_godot_runner.py`.
+
+### Changed
+
+- Godot checks verified on Godot 4.8 (was 4.7.2). `docs/CAPABILITIES.md` names Unity 6000.7.0f1 beside 6000.6.8f1.
+- `docs/UPSTREAM-EVALUATIONS.md`: Recast (used through Godot), gltfpack (web target), Terrain3D (pinned, spike passed on Godot 4.8 headless) and FastNoiseLite (through Godot) move from rejected to used or planned; `docs/THIRD-PARTY-NOTICES.md` lists the pinned downloads.
+
 ## 0.24.0 — 2026-12-17
 
 Procedural materials from Material Maker graphs, and collision proven in Godot's Jolt Physics.

@@ -3,10 +3,11 @@
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 Test counts: see the gate's own output.
 
-- **Version:** 0.24.0 (released)
+- **Version:** 0.25.0 (release in progress: `navmesh-check`, `glb-web`, `tool-setup` pins, shared Godot runner, `scene_bbox`); previous release below
 - **Last known-good:** tag `v0.24.0` (`8b048c1`); rollback `v0.23.1`. 0.24.0 = `texture-procedural` (Material Maker 1.8, device-wait fix for upstream issue 1506), `mesh-collision` / `physics-check` (Godot Jolt drop test), bounded listings clip reasons to 160 chars. Evidence: full suite 776 OK / 2 skipped and `verify --json` on the final tree; verifier PASS (5 low findings fixed); CI 50005515952 success on `8b048c1` (first push `43b4d39` failed one bare-machine size test: doctor 8,259 bytes, fixed); alerts 0/0/0; release run 50006038913; `AssetForge-0.24.0.zip` sha256 `cacd401b…` = local rebuild from the tag, `sha256sum -c` 3/3, attestation verified; extracted zip `Install.ps1` exit 0, `--version` 0.24.0, doctor exit 0; this PC: `Install.ps1` (PS 5.1) exit 0, `assetforge --version` 0.24.0, `doctor` exit 0 (WARNING only: no project here, Blender VRM add-on; `material-maker` PASS)
-- **Active task:** none
-- **NEXT ACTION:** PLAN.md Q1 (build and score one organic hero) or G2 (buildable now), then P1/M6/U1
+- **Active task:** game-world wave (PLAN.md): R25 release 0.25.0, then TR1/TR2 `terrain-generate` and R26 release 0.26.0. Evidence so far for 0.25.0: full suite 807 OK / 2 skipped and `verify --json` failures [] on the pre-fix tree; verifier PASS with 4 low findings (NaN spawn, spawns-file message, `_scene_bbox` tests, DECISIONS wording), all fixed; live runs: `tool-setup gltfpack` / `terrain3d` real downloads with SHA-256 match, `glb-web` sword 830,584 -> 143,300 bytes with 21,856 triangles decoded, KTX2/WebP textures, Godot 4.8 `engine-check` refuses meshopt output (expected), `navmesh-check` slab/two-slab/pillar levels with the island map looked at.
+- **NEXT ACTION:** final gate on the fixed tree, QUALITY.md, commit, push, CI, release 0.25.0 (RELEASE.md to its end); then TR1 from the scratch prototype (terrain maths, presets, thermal erosion, Godot sampler).
+- **Machine (2026-12-17):** Godot 4.8 stable (winget), Unity 6000.7.0f1 beside 6000.6.8f1 (no licence), Unreal 5.9, Blender 5.3.1; gltfpack 1.3 and Terrain3D 1.1.0 in `.tools`.
 
 ## Known good (0.23.0, 2026-12-15)
 

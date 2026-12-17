@@ -22,14 +22,9 @@ names the two files it needs instead.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
-import shutil
-import tempfile
-import urllib.request
-import zipfile
 from pathlib import Path
 
 VERSION = "1.8"
@@ -222,57 +217,22 @@ def export(exe: Path, ptex: Path, target: str, out_dir: Path, timeout: float = 3
             "waited": "mm_wait_device: device" in log}
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def setup(root: Path | None = None, archive: Path | None = None, log=print) -> dict:
     """Install the pinned release into .tools/material-maker-<ver> and place the export fix.
 
-    `archive` uses an already downloaded zip (still SHA-256 checked); otherwise it is downloaded
-    from the official GitHub release. An existing install is kept and only gets the fix."""
-    target = install_dir(root)
-    existing = sorted(target.glob(f"*/{EXE_NAME}"))
-    if existing:
-        if archive is not None:
-            if not Path(archive).is_file():
-                raise MaterialMakerError(f"no such archive: {archive}")
-            digest = _sha256(Path(archive))
-            if digest != ZIP_SHA256:
-                raise MaterialMakerError(f"{Path(archive).name} SHA-256 {digest} does not match the pinned {ZIP_SHA256}")
-            log(f"Material Maker {VERSION} is already installed at {existing[0].parent}; the archive matches and is not needed")
-        if not workaround_present(existing[0]):
-            place_workaround(existing[0])
-        return {"installed": False, "path": str(existing[0]), "version": VERSION, "workaround": True}
-    work = Path(tempfile.mkdtemp(prefix="assetforge-mm-"))
+    The download, SHA-256 check and unpack are `pins.install("material-maker")`; `archive`
+    uses an already downloaded zip (still checked). An existing install is kept and only
+    gets the fix."""
+    from . import pins
+
     try:
-        zip_path = Path(archive) if archive else work / ZIP_NAME
-        if archive is None:
-            log(f"downloading {ZIP_URL} ({ZIP_BYTES / 1e6:.0f} MB)")
-            with urllib.request.urlopen(ZIP_URL, timeout=120) as response, open(zip_path, "wb") as handle:
-                shutil.copyfileobj(response, handle, 1 << 20)
-        digest = _sha256(zip_path)
-        if digest != ZIP_SHA256:
-            raise MaterialMakerError(f"{zip_path.name} SHA-256 {digest} does not match the pinned {ZIP_SHA256}")
-        staging = work / "extract"
-        with zipfile.ZipFile(zip_path) as bundle:
-            for member in bundle.namelist():
-                try:
-                    (staging / member).resolve().relative_to(staging.resolve())
-                except ValueError:
-                    raise MaterialMakerError(f"refusing an archive entry outside the target: {member}") from None
-            bundle.extractall(staging)
-        exes = sorted(staging.glob(f"*/{EXE_NAME}"))
-        if not exes:
-            raise MaterialMakerError(f"{ZIP_NAME} holds no */{EXE_NAME}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(staging), str(target))
-        exe = sorted(target.glob(f"*/{EXE_NAME}"))[0]
+        result = pins.install("material-maker", root=root, archive=archive, log=log)
+    except pins.PinError as exc:
+        raise MaterialMakerError(str(exc)) from exc
+    exe = Path(result["path"])
+    if not workaround_present(exe):
         place_workaround(exe)
-        return {"installed": True, "path": str(exe), "version": VERSION, "sha256": digest, "workaround": True}
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    out = {"installed": result["installed"], "path": str(exe), "version": VERSION, "workaround": True}
+    if result.get("sha256"):
+        out["sha256"] = result["sha256"]
+    return out

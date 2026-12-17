@@ -29,6 +29,8 @@ STEP_NAMES = {
     "material.export",
     "blender.collision",
     "godot.physics",
+    "godot.navmesh",
+    "glb.web",
     "glb.inspect",
     "glb.validate",
     "glb.optimize",

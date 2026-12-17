@@ -203,6 +203,59 @@ def _bbox(doc: dict):
     return {"min": low, "max": high, "size": [round(high[i] - low[i], 6) for i in range(3)]}
 
 
+def _node_matrix(node: dict) -> list[float]:
+    """Column-major 4x4 local matrix of a glTF node (matrix, or T * R * S)."""
+    matrix = node.get("matrix")
+    if isinstance(matrix, list) and len(matrix) == 16:
+        return [float(v) for v in matrix]
+    tx, ty, tz = (node.get("translation") or [0, 0, 0])[:3]
+    qx, qy, qz, qw = (node.get("rotation") or [0, 0, 0, 1])[:4]
+    sx, sy, sz = (node.get("scale") or [1, 1, 1])[:3]
+    return [(1 - 2 * (qy * qy + qz * qz)) * sx, (2 * (qx * qy + qz * qw)) * sx, (2 * (qx * qz - qy * qw)) * sx, 0.0,
+            (2 * (qx * qy - qz * qw)) * sy, (1 - 2 * (qx * qx + qz * qz)) * sy, (2 * (qy * qz + qx * qw)) * sy, 0.0,
+            (2 * (qx * qz + qy * qw)) * sz, (2 * (qy * qz - qx * qw)) * sz, (1 - 2 * (qx * qx + qy * qy)) * sz, 0.0,
+            float(tx), float(ty), float(tz), 1.0]
+
+
+def _mat_mul(a: list[float], b: list[float]) -> list[float]:
+    return [sum(a[k * 4 + r] * b[c * 4 + k] for k in range(4)) for c in range(4) for r in range(4)]
+
+
+def _scene_bbox(doc: dict):
+    """Bounding box of the default scene in world space: each mesh's accessor box
+    corners through its node's full transform. None when nothing is placed."""
+    meshes = doc.get("meshes") or []
+    nodes = doc.get("nodes") or []
+    scenes = doc.get("scenes") or []
+    scene = scenes[doc.get("scene", 0)] if isinstance(doc.get("scene", 0), int) and 0 <= doc.get("scene", 0) < len(scenes) else None
+    roots = (scene or {}).get("nodes") or ([] if scenes else list(range(len(nodes))))
+    low, high, found = [float("inf")] * 3, [float("-inf")] * 3, False
+    stack = [(int(i), [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0], 0) for i in roots if isinstance(i, int)]
+    while stack:
+        index, parent, depth = stack.pop()
+        if not 0 <= index < len(nodes) or depth > 64:
+            continue
+        node = nodes[index]
+        world = _mat_mul(parent, _node_matrix(node))
+        mesh_index = node.get("mesh")
+        if isinstance(mesh_index, int) and 0 <= mesh_index < len(meshes):
+            for primitive in meshes[mesh_index].get("primitives", []):
+                box = _bbox({"meshes": [{"primitives": [primitive]}], "accessors": doc.get("accessors") or []})
+                if not box:
+                    continue
+                for corner in range(8):
+                    p = [box["max"][a] if corner >> a & 1 else box["min"][a] for a in range(3)]
+                    for axis in range(3):
+                        v = world[axis] * p[0] + world[4 + axis] * p[1] + world[8 + axis] * p[2] + world[12 + axis]
+                        low[axis], high[axis] = min(low[axis], v), max(high[axis], v)
+                    found = True
+        stack.extend((int(child), world, depth + 1) for child in node.get("children") or [] if isinstance(child, int))
+    if not found:
+        return None
+    return {"min": [round(v, 6) for v in low], "max": [round(v, 6) for v in high],
+            "size": [round(high[i] - low[i], 6) for i in range(3)]}
+
+
 def _read_indices(doc: dict, binary: bytes, accessor_index: int, limit: int | None = None):
     """Return index values, at most `limit` of them, or None when the
     accessor layout is unsupported or malformed."""
@@ -1098,6 +1151,7 @@ def _inspect(path: Path, parsed=None) -> dict:
         "modes": sorted(modes),
         "missing_normals": missing_normals,
         "bbox": _bbox(doc),
+        "scene_bbox": _scene_bbox(doc),
         "bin_bytes": len(binary),
         "image_details": details,
         "max_texture_size": max((max(item["width"] or 0, item["height"] or 0) for item in details), default=0),

@@ -48,9 +48,12 @@ The detail behind the README: what each capability has proven, which external pr
 | img2threejs reconstruction | PLANNED | Image-to-spec review gates remain agent-driven |
 | Roblox / Godot / generic export | VERIFIED packaging | Mesh and texture-only packages; the export itself runs no engine, so its engine import stays `NOT_TESTED` |
 | Unreal / Unity export | VERIFIED packaging | Mesh, texture-only and audio packages with engine import steps (`IMPORT.md`); the export runs no engine, so engine import stays `NOT_TESTED` |
-| Godot import check | VERIFIED | `engine-check`: Godot 4.7.2 headless imports the GLB, then loads and instantiates it; rendering and playback are not tested |
+| Godot import check | VERIFIED | `engine-check`: Godot 4.8 headless imports the GLB, then loads and instantiates it; rendering and playback are not tested |
+| Collision and physics proof | VERIFIED | `mesh-collision` / `physics-check`: Blender convex hulls, then a Jolt Physics drop test in headless Godot 4.8 (engine, stable, no tunnelling, at rest); looks are not tested |
+| Web packing | VERIFIED | `glb-web`: gltfpack 1.3 packs the example sword 830 KB -> 143 KB, glTF-Transform decodes all 21,856 triangles, KTX2 and WebP textures checked by MIME type; browser rendering is `NOT_TESTED`, Godot 4.8 refuses the output by design |
+| Navmesh check | VERIFIED | `navmesh-check`: Godot 4.8 bakes with Recast over a level GLB; one 20 m slab gives one island and passing spawns, two slabs warn and fail the stranded spawn, the saved `NavigationMesh` reloads; path quality is not tested |
 | Unreal 5.9 import check | VERIFIED | `engine-check --engine unreal`: UnrealEditor-Cmd 5.9.0 imports the GLB through Interchange into a throwaway project (StaticMesh + MaterialInstanceConstant saved); a garbage GLB fails (exit 5); rendering and playback are not tested |
-| Unity 6 engine | DETECTED + export target | Unity 6000.6.8f1 detected; Unity-MCP route reported per project; batchmode needs an activated Unity license, so no Unity import check is claimed |
+| Unity 6 engine | DETECTED + export target | Unity 6000.7.0f1 and 6000.6.8f1 detected; Unity-MCP route reported per project; batchmode needs an activated Unity license, so no Unity import check is claimed |
 | Engine MCP routes | VERIFIED read-only | `engines`: Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`, Unreal Assistant runs Claude Code/Codex/Cursor/OpenCode or a custom ACP agent), Unity-MCP and godot-mcp, with snippets for Claude, Codex, Antigravity, Hermes, Grok, Kimi; nothing is registered or started |
 | teardown simulator page | VERIFIED | Upstream example bundled through `teardown-build`; page opens offline (`PAGE-001`) |
 | teardown film | VERIFIED | Upstream example rendered to MP4 in headless Chromium through `teardown-film`; visual review stays `NOT_TESTED` |
@@ -82,6 +85,7 @@ AssetForge detects providers without installing or reconfiguring them.
 | GIMP 3 + gimp-mcp plug-in | Fuzzy-select cut-outs and text layers through GIMP's own engine; `assetforge gimp-mcp` serves gimp-mcp's tools to AI chats with GIMP headless | The GIMP recipes exit with code `4`; a closed GIMP is started headless for the job and ended afterwards |
 | audio-speech / audio-sfx / audio-kokoro | Local voice and sound-effect models, installed by `assetforge audio-setup` | `audio-voice` / `audio-sfx` exit with code `4` and name the setup command |
 | kimodo | Text-to-motion generation, installed by `assetforge motion-setup`; generation also needs a text-encoder route (HF access to the gated Llama repo, or the local drop-in folder) | `motion-generate` exits with code `4` naming the missing fact (runtime, smoke test, or encoder route) |
+| gltfpack 1.3 | Web packing: meshopt geometry, quantization, KTX2 or WebP textures; installed by `assetforge tool-setup gltfpack` | `glb-web` exits with code `4` and names the setup command |
 | Material Maker 1.8 | Procedural PBR materials from node graphs, installed by `assetforge material-maker-setup` (adds the command-line export fix) | `texture-procedural` exits with code `4` and names the setup command |
 | FFmpeg | Audio finishing and measurement, video encoding | Audio recipes exit with code `4` |
 | ImageMagick | DDS output | `image-prep format=dds` exits with code `4` |

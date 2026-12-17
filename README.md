@@ -26,7 +26,7 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Sculpts from code, checked for printing.** `sdf-sculpt` builds a model from a JSON tree of signed-distance shapes (smooth unions, crease cutters, hollow shells with an open rim), rejects a broken field before meshing, and writes a `.blend`, an STL, a GLB and clay previews. `print-qa` checks any mesh for printing with no triangle cap: watertight, sealed voids, inverted parts, islands, holes through a hollow wall. `blender-clay-sheet` renders clay views beside the reference; `blender-flatten` exports procedural materials as flat glTF values. Details in [docs/SCULPT.md](docs/SCULPT.md).
 - **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle in 1 to 16 facings, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all; `texture-procedural` exports a Material Maker node graph (43 examples included) as engine-ready maps and a material file for Godot, Unity, Unreal, Blender or glTF.
-- **Collision that is proven, not guessed.** `mesh-collision` adds convex hulls Godot imports as collision; `physics-check` drops the asset in headless Godot with Jolt Physics and checks it is stable, does not tunnel through the floor and comes to rest.
+- **Collision that is proven, not guessed.** `mesh-collision` adds convex hulls Godot imports as collision; `physics-check` drops the asset in headless Godot with Jolt Physics and checks it is stable, does not tunnel through the floor and comes to rest. `navmesh-check` bakes a Recast navmesh over a level and checks it is connected and every spawn point can reach the rest. `glb-web` packs a GLB for browsers (meshopt, KTX2/WebP) and proves it decodes.
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
 - **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot or Unreal to prove it.
 - **JSON everywhere.** Every command takes `--json` (`mcp` and `gimp-mcp` are the exceptions: they are stdio servers). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}, "fix": ..., "next": ...}` envelope on stdout, stderr empty, with the message, the exit code, what to do and the exact command to run next; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
@@ -57,16 +57,17 @@ assetforge doctor
 npm ci --prefix node-tools && ln -s node-tools .tools   # optional: glTF-Transform and the Khronos validator, pinned
 ```
 
-The installer needs Python 3.11 or newer (`python` or the `py` launcher) and writes only inside the AssetForge folder. `-WithNodeTools` installs the pinned glTF-Transform and Khronos validator into `.tools` with `npm ci`. It does not install Blender, ComfyUI or model weights: `doctor` finds what you have and names the variable that selects anything it cannot find (`BLENDER_EXE`, `GODOT_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`). A missing optional provider is a `WARNING`, and only the recipes that need it exit with code `4`.
+The installer needs Python 3.11 or newer (`python` or the `py` launcher) and writes only inside the AssetForge folder. `-WithNodeTools` installs the pinned glTF-Transform and Khronos validator into `.tools` with `npm ci`. It does not install Blender, ComfyUI or model weights: `doctor` finds what you have and names the variable that selects anything it cannot find (`BLENDER_EXE`, `GODOT_EXE`, `GLTFPACK_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`). A missing optional provider is a `WARNING`, and only the recipes that need it exit with code `4`.
 
 | Optional provider | Unlocks |
 |---|---|
 | Blender 5.2+ | `mesh-convert`, `mesh-gameready`, `mesh-lattice`, `sprite-render`, the `blender-*` recipes |
 | [blender-skills](https://github.com/EL4CTEO/blender-skills) | the Blender QA gate, PBR presets, export pipelines, LODs, retopology and UV packing |
 | Blender MCP 2.6.7 (`mcp-for-blender`, pinned, optional) | nothing in AssetForge — live-Blender control for an agent chat; `doctor` reports uvx and the addon protocol |
-| Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize` and official glTF conformance |
+| Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize`, official glTF conformance, the `glb-web` decode check |
+| [gltfpack](https://github.com/zeux/meshoptimizer) 1.3 (`assetforge tool-setup gltfpack`) | `glb-web` |
 | comfy-forge | `texture-generate`, `sprite-generate`, `comfy-generate`, `comfy-3d`, `audio-music` |
-| Godot 4 (4.4+ for Jolt) | `engine-check` (headless import and load), `physics-check` and `mesh-collision` (Jolt drop test) |
+| Godot 4 (4.4+ for Jolt) | `engine-check` (headless import and load), `physics-check` and `mesh-collision` (Jolt drop test), `navmesh-check` (Recast bake) |
 | [Material Maker](https://github.com/RodZill4/material-maker) 1.8 (`assetforge material-maker-setup`) | `texture-procedural` |
 | Unreal Engine 5.9 | `engine-check --engine unreal` (headless Interchange import); built-in Unreal MCP route reported by `engines` |
 | Unity 6 | `export --target unity` package; Unity-MCP route reported by `engines` |
@@ -106,7 +107,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-48 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+50 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
@@ -129,7 +130,9 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | A material from words | `texture-generate` |
 | A procedural material from a node graph | `texture-procedural` (Material Maker; 43 example graphs; Godot, Unity, Unreal, Blender, glTF) |
 | Collision, proven in a physics engine | `mesh-collision` (convex hulls Godot imports as collision), `physics-check` (Jolt drop test in headless Godot) |
+| Level walkability, proven by a navmesh bake | `navmesh-check` (Recast through headless Godot: islands, coverage, spawn reachability, saved `NavigationMesh`) |
 | A seamless or PBR version of a picture | `texture-tileable`, `texture-pbr`, `texture-pack` (ORM) |
+| A small GLB for a web page | `glb-web` (gltfpack: meshopt geometry, KTX2 or WebP textures, three.js/Babylon loader code) |
 | Resize, re-encode, DDS, TGA | `image-prep` |
 | One finish over a picture from mixed sources | `image-finish` |
 | Fuzzy-select cut-out or text in GIMP | `gimp-cutout`, `gimp-text` |
