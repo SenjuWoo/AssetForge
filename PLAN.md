@@ -27,4 +27,5 @@ optional and independently installed; everything else supports that path.
 | T1 | Material Maker interchange for procedural PBR graphs, once a stable contract exists | pending | upstream contract | run: one graph round-trip | - |
 | T2 | Texture compression and channel validation, only with a verified official backend | pending | backend choice | run: compressed set validated by that backend | - |
 | R1 | Optional remote GPU execution (never a core requirement) | pending | - | run: one GPU recipe on a remote host | - |
+| X1 | Blender MCP pin 2.5.0 -> 2.6.7 (same as the bundle catalog), addon protocol read from the 2.6.7 addon source; README + UPSTREAM-EVALUATIONS rows for rust-blender-mcp, skillopt, taste-skill; release 0.23.1 | pending | bundle S1/S2 | cmd: `python -m unittest discover -s tests`; `assetforge verify --json` | - |
 | S1 | Split the gate into a no-provider quick suite and the full provider suite (measure first: Blender tests dominate the 12-minute run) | pending | - | cmd: timed quick and full runs | - |

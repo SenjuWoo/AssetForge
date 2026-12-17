@@ -979,9 +979,9 @@ def _detect_blender_skills(ctx: _Context) -> list[dict]:
 # surface mid-session. AssetForge never launches the server (detection is
 # read-only); it only reports whether the pinned server could run and whether
 # the addon inside Blender matches it.
-BLENDER_MCP_VERSION = "2.5.0"
+BLENDER_MCP_VERSION = "2.6.7"
 BLENDER_MCP_PACKAGE = f"mcp-for-blender@{BLENDER_MCP_VERSION}"
-BLENDER_MCP_ADDON_PROTOCOL = 18
+BLENDER_MCP_ADDON_PROTOCOL = 22
 BLENDER_MCP_ENV = {"BLENDER_MCP_DISABLE_TELEMETRY": "true", "BLENDER_MCP_SAFE_MODE": "true"}
 _BMCP_NAME_RE = re.compile(r"""["']name["']\s*:\s*["'](?:MCP for Blender|Blender MCP)["']""")
 _BMCP_PROTOCOL_RE = re.compile(r"^ADDON_PROTOCOL_VERSION\s*=\s*(\d+)", re.M)

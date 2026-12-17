@@ -36,6 +36,13 @@ Checked against upstream repository metadata on **2026-11-08**; integrated provi
 | [PyNifly](https://github.com/BadDogSkyrim/PyNifly) | GPL-3.0 | Active | **Planned** Skyrim/Fallout export path through Blender; separate GPL addon. |
 | [comfy-kit](https://github.com/SenjuWoo/comfy-kit) | MIT | Active owner | Optional generation/import adapter. AssetForge never owns its models, presets, nodes or configuration. |
 
+## 2026-12-17: Blender MCP pin and rust-blender-mcp
+
+| Tool | Verdict | Evidence |
+|---|---|---|
+| [mcp-for-blender](https://github.com/ahujasid/mcp-for-blender) 2.6.7 | **Pin moved 2.5.0 -> 2.6.7** (same as the bundle catalog) | PyPI wheel SHA-256 `9c44fa23...6f810e`; addon 2.9, protocol 22 read from the wheel's bundled `addon.py` and `addon_manager.EXPECTED_ADDON_PROTOCOL_VERSION`; this PC's addon refreshed from protocol 18 with `install-addon` (a `.bak` kept). Live on Blender 5.3.1, safe mode on: `get_addon_status` 0.8 s, 100 objects + 100 materials, scene read, `look`, undo in 5 calls / 408 ms. Still detected, never called. |
+| [rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp) 0.5.7 (Apache-2.0, 14 days old) | **Not a provider; documented** | SHA256SUMS verified; run through its `launch` command (no extension installed). Coexists with mcp-for-blender in one Blender (its own named pipe; the other addon on 9876). Same task: 5 calls, 269 ms; server start 18 ms vs 1.5-3.7 s. `tools/list`: 21 tools, 78,350 compact schema bytes against 29,865. Its micro-latency does not change agent wall time, its schema costs about 12k tokens per request while registered, and Windows is not in its e2e CI. Revisit at 1.0. Download removed after the test. |
+
 ## 2026-11-13: audio
 
 | Candidate | Licence | Decision |

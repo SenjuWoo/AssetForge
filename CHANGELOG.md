@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.1 — 2026-12-17
+
+The Blender MCP pin matches the bundle catalog again.
+
+### Changed
+
+- Provider `blender-mcp`: pinned to `mcp-for-blender` 2.6.7 (was 2.5.0; the bundle catalog had already moved to 2.6.4 and now 2.6.7). The addon must speak protocol 22 (addon 2.9); an older addon is a `WARNING` naming `uvx mcp-for-blender@2.6.7 install-addon`. Measured live on Blender 5.3.1 in safe mode: 13 tools, 29,865 compact schema bytes, `get_addon_status` answers. `docs/PROVIDERS.md` and the README row follow.
+
+### Evaluated
+
+- rust-blender-mcp 0.5.7: not a provider. It coexists with the socket-9876 addons and is fast per call, but needs the same number of tool calls for a real task and advertises 78,350 schema bytes (2.6x mcp-for-blender). Record in `docs/UPSTREAM-EVALUATIONS.md`.
+
 ## 0.23.0 — 2026-12-15
 
 The agent surface costs fewer tokens and says what to do next: listings stay under 8 KB unless asked for everything, JSON is compact when an agent reads it, and every `--json` error is one envelope naming the fix and the next command. The installer builds `.venv` from a base Python, never from another tool's private one.
