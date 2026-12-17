@@ -15,6 +15,7 @@ Procedural materials from Material Maker graphs, and collision proven in Godot's
 ### Changed
 
 - `DECISIONS.md`, `docs/UPSTREAM-EVALUATIONS.md`, `PLAN.md`: plan item T1 (Material Maker) is done; Jolt is used through Godot, still not linked.
+- Bounded `doctor --json` and `providers --json` clip each missing provider's fix/reason to 160 characters (the command or variable comes first; `--full` has the whole text), so a bare machine's listing stays under 8 KB however long the reasons are. One more provider row had tipped a bare-machine `doctor` to 8,259 bytes in CI. Regression test added.
 
 ## 0.23.1 — 2026-12-17
 

@@ -77,6 +77,25 @@ class BoundedListings(unittest.TestCase):
                     self.assertIn(code, (0, 5), err)
                     self.assertLess(len(out.encode("utf-8")), CEILING, f"{argv}: {len(out)} bytes")
 
+    def test_long_reasons_cannot_push_a_listing_over_the_ceiling(self):
+        # 0.24.0 CI: one more provider row tipped a bare-machine `doctor --json` to 8,259 bytes.
+        # Bounded listings clip each reason/fix to 160 characters, so their size no longer
+        # depends on how long a machine's "not found" reasons are.
+        real = providers.detect(None)
+        bare = [dict(item, available=False, version=None, path=None,
+                     reason=f"{item['id']} was not found here; " + "set the variable that selects it " * 12)
+                for item in real]
+        with mock.patch.object(providers, "detect", return_value=bare), \
+                mock.patch.object(providers, "detect_cached", return_value=bare), \
+                mock.patch.dict(os.environ, PLAIN):
+            for argv in (["brief", "--json"], ["doctor", "--json"], ["providers", "--json"], ["capabilities", "--json"]):
+                with self.subTest(argv=" ".join(argv)):
+                    code, out, err = in_process(argv)
+                    self.assertIn(code, (0, 5), err)
+                    self.assertLess(len(out.encode("utf-8")), CEILING, f"{argv}: {len(out)} bytes")
+            code, out, _ = in_process(["doctor", "--json", "--full"])
+            self.assertIn("variable that selects it set the variable", out)
+
     def test_full_restores_the_whole_listing(self):
         doctor = json.loads(run_cli(["doctor", "--json", "--full"], self.dir, PLAIN).stdout)
         self.assertIsInstance(doctor["providers"], list)
