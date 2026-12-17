@@ -7,6 +7,7 @@ import os
 import socket
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +29,8 @@ def _dead_pid() -> int:
 class BriefTests(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="af-brief-"))
+        # Each test made a project in TEMP and never removed it (26 left behind by 0.24.0's gates).
+        self.addCleanup(shutil.rmtree, self.dir, True)
         self.assertEqual(run_cli(["init", "."], cwd=self.dir).returncode, 0)
 
     def test_brief_is_small_and_names_every_recipe(self):
