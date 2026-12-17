@@ -3,8 +3,8 @@
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 Test counts: see the gate's own output.
 
-- **Version:** 0.23.1 (candidate; released after CI + tag)
-- **Last known-good:** tag `v0.23.0` (`0cf6440`); rollback `v0.22.0`. 0.23.1 candidate `baec642`: Blender MCP pin 2.6.7 / addon protocol 22 (this PC's addon refreshed 2026-12-17, `.bak` kept)
+- **Version:** 0.23.1 (released)
+- **Last known-good:** tag `v0.23.1` (`99ca56e`); rollback `v0.23.0`. 0.23.1 = Blender MCP pin 2.6.7 / addon protocol 22 (this PC's addon refreshed 2026-12-17, `.bak` kept). Evidence: CI 49982436789 + CodeQL success on `99ca56e`, alerts 0/0/0; release run 49982876106; `AssetForge-0.23.1.zip` sha256 `40445177…` = local rebuild from the tag, `sha256sum -c` 3/3, attestation verified; this PC: `Install.ps1` (PS 5.1) exit 0, `assetforge --version` 0.23.1, `doctor` exit 0 (WARNING only: no project here, Blender VRM add-on)
 - **Active task:** none
 - **NEXT ACTION:** PLAN.md Q1 (build and score one organic hero) or G2 (buildable now), then P1/M6/U1
 
