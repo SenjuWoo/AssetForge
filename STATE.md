@@ -3,9 +3,9 @@
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 Test counts: see the gate's own output.
 
-- **Version:** 0.24.0 (release candidate; 0.23.1 is the last released)
-- **Last known-good:** tag `v0.23.1` (`99ca56e`); rollback `v0.23.0`. 0.23.1 = Blender MCP pin 2.6.7 / addon protocol 22 (this PC's addon refreshed 2026-12-17, `.bak` kept). Evidence: CI 49982436789 + CodeQL success on `99ca56e`, alerts 0/0/0; release run 49982876106; `AssetForge-0.23.1.zip` sha256 `40445177…` = local rebuild from the tag, `sha256sum -c` 3/3, attestation verified; this PC: `Install.ps1` (PS 5.1) exit 0, `assetforge --version` 0.23.1, `doctor` exit 0 (WARNING only: no project here, Blender VRM add-on)
-- **Active task:** 0.24.0 release: `texture-procedural` (Material Maker 1.8 + device-wait fix), `mesh-collision` / `physics-check` (Godot Jolt); gate green on the tree, then push, CI, tag, verify, install
+- **Version:** 0.24.0 (released)
+- **Last known-good:** tag `v0.24.0` (`8b048c1`); rollback `v0.23.1`. 0.24.0 = `texture-procedural` (Material Maker 1.8, device-wait fix for upstream issue 1506), `mesh-collision` / `physics-check` (Godot Jolt drop test), bounded listings clip reasons to 160 chars. Evidence: full suite 776 OK / 2 skipped and `verify --json` on the final tree; verifier PASS (5 low findings fixed); CI 50005515952 success on `8b048c1` (first push `43b4d39` failed one bare-machine size test: doctor 8,259 bytes, fixed); alerts 0/0/0; release run 50006038913; `AssetForge-0.24.0.zip` sha256 `cacd401b…` = local rebuild from the tag, `sha256sum -c` 3/3, attestation verified; extracted zip `Install.ps1` exit 0, `--version` 0.24.0, doctor exit 0; this PC: `Install.ps1` (PS 5.1) exit 0, `assetforge --version` 0.24.0, `doctor` exit 0 (WARNING only: no project here, Blender VRM add-on; `material-maker` PASS)
+- **Active task:** none
 - **NEXT ACTION:** PLAN.md Q1 (build and score one organic hero) or G2 (buildable now), then P1/M6/U1
 
 ## Known good (0.23.0, 2026-12-15)
