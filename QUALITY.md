@@ -4,10 +4,10 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.26.1
-Commit: 050ad157ba7c
-Date: 2026-12-17
-Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code
+Version: 0.26.2
+Commit: 42380fc6a14e
+Date: 2026-12-18
+Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code; 0.26.2 changes only the shipped `AGENTS.md` (learning loop), so the 0.26.1 scores stand: on 42380fc `assetforge verify --quick --json` failures [], `test_fleet_surface` (incl. the 6 KB AGENTS.md ceiling), `test_agent_contract`, `test_repo_hygiene` and `test_upgrade_process` OK locally; the full suite runs in CI
 Verdict: usable-with-gaps
 Bar: Gaea/World Machine-style terrain output (16-bit heightmap, splat masks, erosion) and each engine's own heightmap import rules (Unreal Landscape sizes and scale, Unity TerrainData, Terrain3D regions); gltfpack's own CLI and three.js/Babylon loaders for web GLBs; Godot 4 NavigationServer3D (Recast) baking for navmeshes; Material Maker's own exporter for procedural PBR sets; Godot 4 + Jolt rigid-body behaviour for collision; glTF-Transform CLI and the Khronos validator for mesh checks; Substance/Blender bake workflows (selected-to-active, cage, map set) for baked maps; PrusaSlicer/Meshmixer-style printability analysis for print checks; Godot 4 and Unreal 5.9 import for meshes, morphs and clips; gh/uv for CLI contract, errors and reproducible verified releases
 
