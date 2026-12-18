@@ -21,6 +21,7 @@ from pathlib import Path
 from .util import first_line, read_json, run
 from . import blenderskills
 from . import gimp
+from .engines import UNITY_MCP_INSTALL
 
 MARKERS = {
     "comfy-forge": ("TOOLS/image-stack.ps1", "presets/presets.json"),
@@ -1555,7 +1556,7 @@ def _detect_unity(ctx: _Context) -> list[dict]:
                 "cli": shutil.which("unity-mcp-cli"),
                 "project_server": server,
                 "project_config": config,
-                "install": "npx -y unity-mcp-cli@1.11.1 install-plugin <project> --plugin-version 1.11.1",
+                "install": UNITY_MCP_INSTALL,
             },
         }
     available = unity_exe is not None

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.26.1 — 2026-12-17
+
+blender-skills 2.1.1: the routes follow upstream's consolidated skill set.
+
+### Fixed
+
+- `assetforge blender-skills --route texturing|lighting|recipes` answer on a 2.x checkout. Upstream 2.0 folded `blender-texturing` into `blender-pbr-materials`, `blender-time-of-day` into `blender-weather-fx` and `blender-workflow-recipes` into `blender-pipeline-automation`; `recipes` resolved to nothing and `texturing` led with a skill that no longer exists. The 1.x names stay as later fallbacks, so an older checkout still resolves.
+
+### Added
+
+- Routes `camera` (`blender-camera-framing`), `compositing` (`blender-compositing`) and `splats` (`blender-gaussian-splats`), the three skills new in 2.x; `rendering` also lists compositing.
+- `upstreams.json`: every external dependency AssetForge pins or documents as tested (kind, source, `tested`, the file where the pin lives, and `hold` for a deliberate stay). The Ultimate AI Starter Bundle's update watch reads it; it ships in the release archive. `tests/test_upstreams_manifest.py` checks it offline and fails when `tested` disagrees with the real `==` pin. `docs/PROVIDERS.md` has an "Update watch" section.
+
+### Changed
+
+- Tested blender-skills release moves from 1.4.2 to 2.1.1 (`164b01d`): `validate_skills.py` OK, 146 of 146 upstream headless tests on Blender 5.3.1, 28 skills, the scripts AssetForge runs unchanged in path. `docs/UPSTREAM-EVALUATIONS.md` records it and the evaluation of `arjun988/blender-skills` (documented, not integrated).
+- Pins the update watch found behind, adopted with a real run: gimp-mcp plug-in 0.9.0 -> 0.12.0 (GIMP tests and a live text-with-shadow run on headless GIMP 3.2.6), img2threejs v2.0.1 -> v2.5.0 `6717911` (probe and codegen recipes succeed; the two scripts AssetForge calls are unchanged), Unity-MCP CLI and plug-in 1.11.1 -> 2.1.0 (`install-plugin` run on a scratch project; one constant, `engines.UNITY_MCP_VERSION`, now feeds the install hint in `engines` and `providers`), MOSS-TTS `934d682` -> `6d24d68` (metadata-only commit; `audio-setup sfx` rebuilt it and a real `audio-sfx` run passed every check).
+- Held with the reason recorded in `upstreams.json` and `docs/UPSTREAM-EVALUATIONS.md`: torch and torchaudio 2.9.1 (torchaudio ends at 2.11.1 and three audio packages import it; torch 2.16 for Python 3.14 on Windows is a CUDA 13.2 build only), transformers per runtime (exact upstream pins: 4.57.1 with diffusers 0.37.1 for MOSS, 4.57.3 for qwen-tts, 5.1.0 for Kimodo; Kokoro's 5.23.0 until a run proves 5.25's default Hub kernels are off), Playwright 1.58.2 (teardown's own pin) and dcc-mcp-blender 0.2.30 (0.2.31 needs a newer core and a live Blender proof). The three transformers runtimes the old note listed are now entries of their own.
+- `docs/CAPABILITIES.md`: the GIMP row named only plug-ins 0.6.0 and 0.8.0, and the img2threejs row still said v2.0.1.
+
 ## 0.26.0 — 2026-12-17
 
 Game terrains for Unreal, Unity and Godot: a heightmap with splat layers, laid out for the engine and, for Godot, proven by a Terrain3D reload.

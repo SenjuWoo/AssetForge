@@ -46,7 +46,7 @@ RUNTIMES = {
         ],
         # Installed without its own pins: upstream pins numpy 1.26 and gradio,
         # which do not install on Python 3.14 and are not needed to infer.
-        "no_deps": ["moss-soundeffect-v2 @ git+https://github.com/OpenMOSS/MOSS-TTS.git@934d6826b084c46a0d033402174d5f8ac4ed2519#subdirectory=moss_soundeffect_v2"],
+        "no_deps": ["moss-soundeffect-v2 @ git+https://github.com/OpenMOSS/MOSS-TTS.git@6d24d68d3cb785c9ce8b627e18e1ae83c162c7f0#subdirectory=moss_soundeffect_v2"],
         "modules": ["moss_soundeffect_v2", "transformers"],
         "engines": ["moss-sfx", "clap"],
         "models": ["OpenMOSS-Team/MOSS-SoundEffect-v2.0", "laion/larger_clap_general"],

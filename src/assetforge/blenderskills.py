@@ -17,14 +17,17 @@ CORE = "blender-core"
 QA = "blender-asset-qa"
 
 # Route names map AssetForge work to the skill that owns it. The values are
-# ordered: the first available skill is the primary recommendation.
+# ordered: the first available skill is the primary recommendation. Names that
+# only exist in 1.x checkouts (blender-texturing, blender-time-of-day,
+# blender-workflow-recipes: folded into pbr-materials, weather-fx and
+# pipeline-automation in 2.0) stay as later fallbacks, so both lines resolve.
 ROUTES = {
     "core": ["blender-core"],
     "scene": ["blender-scene-setup"],
     "modeling": ["blender-hardsurface-modeling", "blender-geometry-nodes", "blender-environment-kits"],
     "sculpting": ["blender-sculpting"],
     "uv": ["blender-retopology-uv"],
-    "texturing": ["blender-texturing", "blender-pbr-materials"],
+    "texturing": ["blender-pbr-materials", "blender-texturing"],
     "materials": ["blender-pbr-materials", "blender-texturing"],
     "baking": ["blender-texture-baking"],
     "rigging": ["blender-character-rigging", "blender-facial-shapekeys"],
@@ -32,8 +35,11 @@ ROUTES = {
     "optimization": ["blender-game-optimization"],
     "export": ["blender-export-pipelines"],
     "qa": ["blender-asset-qa"],
-    "rendering": ["blender-rendering", "blender-lighting-lookdev"],
-    "lighting": ["blender-lighting-lookdev", "blender-time-of-day"],
+    "rendering": ["blender-rendering", "blender-lighting-lookdev", "blender-compositing"],
+    "lighting": ["blender-lighting-lookdev", "blender-weather-fx", "blender-time-of-day"],
+    "camera": ["blender-camera-framing"],
+    "compositing": ["blender-compositing"],
+    "splats": ["blender-gaussian-splats"],
     "simulation": ["blender-simulation"],
     "clothing": ["blender-clothing"],
     "hair": ["blender-hair-grooming"],
@@ -43,7 +49,7 @@ ROUTES = {
     "video": ["blender-video-editing"],
     "addon": ["blender-addon-development"],
     "pipeline": ["blender-pipeline-automation", "blender-workflow-recipes"],
-    "recipes": ["blender-workflow-recipes"],
+    "recipes": ["blender-workflow-recipes", "blender-pipeline-automation"],
 }
 
 

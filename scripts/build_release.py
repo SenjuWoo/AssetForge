@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PAYLOAD = [
     "VERSION", "CHANGELOG.md", "LICENSE", "README.md", "SECURITY.md", "AGENTS.md", "CLAUDE.md",
     "DECISIONS.md", "QUALITY.md", "RELEASE.md", "WORKSPACE_OWNERSHIP.md",
-    "pyproject.toml", "uabs-companion.json",
+    "pyproject.toml", "uabs-companion.json", "upstreams.json",
     "START-HERE.bat", "Install.ps1", "Update.ps1", "assetforge.cmd", "assetforge", "forge_mcp.py",
     "bin", "src", "schemas", "docs", "examples", "integration", "node-tools", "scripts",
 ]

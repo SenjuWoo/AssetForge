@@ -15,7 +15,11 @@ ENGINES = ("unreal", "unity", "godot")
 
 UNREAL_ENDPOINT = "http://127.0.0.1:8000/mcp"
 GODOT_MCP_PACKAGE = "@coding-solo/godot-mcp@0.1.1"
-UNITY_MCP_CLI = "unity-mcp-cli@1.11.1"
+# Unity-MCP's CLI and plugin share one version line; upstreams.json `unity-mcp-cli`
+# records the tested value.
+UNITY_MCP_VERSION = "2.1.0"
+UNITY_MCP_CLI = f"unity-mcp-cli@{UNITY_MCP_VERSION}"
+UNITY_MCP_INSTALL = f"npx -y {UNITY_MCP_CLI} install-plugin <project> --plugin-version {UNITY_MCP_VERSION}"
 
 # Agent hosts that read the same JSON entry: {"mcpServers": {name: {...}}}.
 JSON_HOSTS = {
@@ -75,11 +79,11 @@ def route(engine_id: str, provider: dict | None = None) -> dict:
             "kind": "stdio",
             "command": "{project}\\Library\\mcp-server\\win-x64\\gamedev-mcp-server.exe",
             "args": ["port={unity_port}", "plugin-timeout={unity_timeout_ms}", "client-transport=stdio", "authorization=none"],
-            "server": "Unity-MCP 1.x (IvanMurzak/Unity-MCP): live Unity editor control, one server per project",
+            "server": f"Unity-MCP {UNITY_MCP_VERSION} (IvanMurzak/Unity-MCP): live Unity editor control, one server per project",
             "installed": True if server else None,
             "live": None,
             "starts": f"the Unity package downloads the server into the project's Library/mcp-server on first editor load; "
-                      f"install with `npx -y {UNITY_MCP_CLI} install-plugin <project> --plugin-version 1.11.1`, open the "
+                      f"install with `{UNITY_MCP_INSTALL}`, open the "
                       f"project in Unity once, then Window > AI Game Dev: Connection Custom, Transport stdio",
             "config": "<project>\\UserSettings\\AI-Game-Developer-Config.json holds the project's port and timeout",
             "parked": "per project by construction: the executable exists only inside a Unity project that installed the package",

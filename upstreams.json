@@ -1,0 +1,303 @@
+{
+  "schema": 1,
+  "owner": "asset-forge",
+  "upstreams": [
+    {
+      "id": "blender-skills",
+      "kind": "git-clone",
+      "source": "https://github.com/EL4CTEO/blender-skills",
+      "path": "blender-skills",
+      "path_env": "BLENDER_SKILLS_ROOT",
+      "tested": "v2.1.1",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Read-only checkout of the agent workflows; the tested revision is 164b01d."
+    },
+    {
+      "id": "pillow",
+      "kind": "pypi",
+      "source": "Pillow",
+      "tested": "10.3",
+      "adopt": "pyproject.toml",
+      "note": "Range pin (>=10.3) in the images and dev extras."
+    },
+    {
+      "id": "numpy",
+      "kind": "pypi",
+      "source": "numpy",
+      "tested": "1.26",
+      "adopt": "pyproject.toml",
+      "note": "Range pin (>=1.26) in the images and dev extras."
+    },
+    {
+      "id": "jsonschema",
+      "kind": "pypi",
+      "source": "jsonschema",
+      "tested": "4",
+      "adopt": "pyproject.toml",
+      "note": "Range pin (>=4) in the dev extra."
+    },
+    {
+      "id": "gltf-transform-cli",
+      "kind": "npm",
+      "source": "@gltf-transform/cli",
+      "tested": "4.5.1",
+      "adopt": "node-tools/package-lock.json"
+    },
+    {
+      "id": "gltf-validator",
+      "kind": "npm",
+      "source": "gltf-validator",
+      "tested": "2.0.0-dev.3.10",
+      "adopt": "node-tools/package-lock.json"
+    },
+    {
+      "id": "material-maker",
+      "kind": "github-release",
+      "source": "RodZill4/material-maker",
+      "tested": "1.8",
+      "adopt": "src/assetforge/pins.py",
+      "note": "Pinned zip with SHA-256."
+    },
+    {
+      "id": "gltfpack",
+      "kind": "github-release",
+      "source": "zeux/meshoptimizer",
+      "tested": "v1.3",
+      "adopt": "src/assetforge/pins.py",
+      "note": "Pinned zip with SHA-256."
+    },
+    {
+      "id": "terrain3d",
+      "kind": "github-release",
+      "source": "TokisanGames/Terrain3D",
+      "tested": "v1.1.0-stable",
+      "adopt": "src/assetforge/pins.py",
+      "note": "Pinned zip with SHA-256."
+    },
+    {
+      "id": "mcp-for-blender",
+      "kind": "pypi",
+      "source": "mcp-for-blender",
+      "tested": "2.6.7",
+      "adopt": "src/assetforge/providers.py",
+      "note": "Run pinned through uvx; same pin as the bundle catalog."
+    },
+    {
+      "id": "unity-mcp-cli",
+      "kind": "npm",
+      "source": "unity-mcp-cli",
+      "tested": "2.1.0",
+      "adopt": "src/assetforge/engines.py",
+      "note": "UNITY_MCP_VERSION: the CLI and plug-in version in the install hint for a Unity project."
+    },
+    {
+      "id": "moss-tts",
+      "kind": "github-commit",
+      "source": "OpenMOSS/MOSS-TTS",
+      "tested": "6d24d68d3cb785c9ce8b627e18e1ae83c162c7f0",
+      "adopt": "src/assetforge/audio.py",
+      "note": "Sound-effect runtime installed at this commit."
+    },
+    {
+      "id": "kimodo",
+      "kind": "github-commit",
+      "source": "nv-tlabs/kimodo",
+      "tested": "e1c219c99b4b94ba48be1fb6a1cbc64ecee4c954",
+      "adopt": "src/assetforge/motion.py",
+      "note": "Motion runtime installed at this commit; not on PyPI."
+    },
+    {
+      "id": "img2threejs",
+      "kind": "github-commit",
+      "source": "img2threejs/img2threejs",
+      "tested": "6717911d843785cbd9c7f5dadc2f1730c4fc4830",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Tested revision of v2.5.0; detected in a tool root or under ~/.img2threejs/releases."
+    },
+    {
+      "id": "teardown",
+      "kind": "github-commit",
+      "source": "elvarofficial/teardown",
+      "tested": "a91262ac1109051e014662d42ecb0b7bc1f113b1",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Tested revision; upstream has no tagged release."
+    },
+    {
+      "id": "gimp-mcp-plugin",
+      "kind": "pypi",
+      "source": "gimp-mcp-plugin",
+      "tested": "0.12.0",
+      "adopt": "docs/UPSTREAM-EVALUATIONS.md",
+      "note": "Plug-in version the recipes were last run against."
+    },
+    {
+      "id": "qwen-tts",
+      "kind": "pypi",
+      "source": "qwen-tts",
+      "tested": "0.1.1",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Version in the tested audio runtime."
+    },
+    {
+      "id": "kokoro",
+      "kind": "pypi",
+      "source": "kokoro",
+      "tested": "0.9.4",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Version in the tested audio runtime."
+    },
+    {
+      "id": "torch",
+      "kind": "pypi",
+      "source": "torch",
+      "tested": "2.9.1",
+      "adopt": "src/assetforge/audio.py",
+      "note": "Installed by audio-setup and motion-setup (CUDA 12.8 build on GPU machines); TORCH in audio.py and the motion-setup step.",
+      "hold": "torchaudio ends at 2.11.1 while torch is at 2.16.0 (Windows Python 3.14 wheels only for CUDA 13.2, 572 MB each) and qwen-tts, descript-audiotools, moss-soundeffect-v2 and the worker import torchaudio; lifts when the audio stack runs without torchaudio or a matching torchaudio ships, and the owner clears the download and end-to-end reruns of all four runtimes."
+    },
+    {
+      "id": "transformers-sfx",
+      "kind": "pypi",
+      "source": "transformers",
+      "tested": "4.57.1",
+      "adopt": "src/assetforge/data/audio/sfx.txt",
+      "note": "Sound-effect runtime; also in RUNTIMES['sfx'] in audio.py.",
+      "hold": "moss-soundeffect-v2 at the tested MOSS-TTS commit requires transformers==4.57.1 exactly; lifts when MOSS-TTS moves that pin."
+    },
+    {
+      "id": "transformers-speech",
+      "kind": "pypi",
+      "source": "transformers",
+      "tested": "4.57.3",
+      "adopt": "src/assetforge/data/audio/speech.txt",
+      "note": "Speech runtime (Qwen3-TTS, Dia, Whisper).",
+      "hold": "qwen-tts 0.1.1, still its newest release, requires transformers==4.57.3 exactly; lifts when qwen-tts moves that pin."
+    },
+    {
+      "id": "transformers-kokoro",
+      "kind": "pypi",
+      "source": "transformers",
+      "tested": "5.23.0",
+      "adopt": "src/assetforge/data/audio/kokoro.txt",
+      "note": "Kokoro runtime; Kokoro itself leaves transformers unpinned.",
+      "hold": "transformers 5.25 made kernels a base dependency and loads Hub kernels by default in from_pretrained; lifts after a run proves the Kokoro runtime with Hub kernels off and a real Kokoro generation."
+    },
+    {
+      "id": "transformers-kimodo",
+      "kind": "pypi",
+      "source": "transformers",
+      "tested": "5.1.0",
+      "adopt": "src/assetforge/motion.py",
+      "note": "Kimodo motion runtime; comes from Kimodo's own dependency pin at the tested Kimodo commit.",
+      "hold": "Kimodo at the tested commit (its main) requires transformers==5.1.0 exactly; lifts when Kimodo moves that pin."
+    },
+    {
+      "id": "diffusers",
+      "kind": "pypi",
+      "source": "diffusers",
+      "tested": "0.37.1",
+      "adopt": "src/assetforge/data/audio/sfx.txt",
+      "note": "Sound-effect runtime; also in RUNTIMES['sfx'] in audio.py.",
+      "hold": "moss-soundeffect-v2 at the tested MOSS-TTS commit requires diffusers==0.37.1 exactly; lifts when MOSS-TTS moves that pin."
+    },
+    {
+      "id": "torchaudio",
+      "kind": "pypi",
+      "source": "torchaudio",
+      "tested": "2.9.1",
+      "adopt": "src/assetforge/audio.py",
+      "note": "Paired with torch.",
+      "hold": "Built for one torch release (2.11.1 needs torch 2.11) and held with torch; lifts with the torch hold."
+    },
+    {
+      "id": "godot-mcp",
+      "kind": "npm",
+      "source": "@coding-solo/godot-mcp",
+      "tested": "0.1.1",
+      "adopt": "src/assetforge/engines.py",
+      "note": "Run pinned through npx for live Godot control."
+    },
+    {
+      "id": "playwright",
+      "kind": "npm",
+      "source": "playwright",
+      "tested": "1.58.2",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Pinned in the teardown checkout; Chromium 145 build.",
+      "hold": "teardown's own package.json pins playwright 1.58.2 at the tested teardown revision, still its main, and AssetForge never runs npm there; lifts when teardown moves its pin."
+    },
+    {
+      "id": "dcc-mcp-blender",
+      "kind": "github-release",
+      "source": "dcc-mcp/dcc-mcp-blender",
+      "tested": "0.2.30",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Extension addon and wheel installed at this release.",
+      "hold": "0.2.31 needs dcc-mcp-core 0.22.2 (installed 0.20.55) and no AssetForge recipe calls it; lifts in a session cleared to reinstall it in the Blender user profile and the headless venv and rerun the live gateway proof."
+    },
+    {
+      "id": "blender-lab-mcp",
+      "kind": "manual",
+      "source": "https://www.blender.org/lab/mcp-server/",
+      "tested": "1.0.3",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Addon release mcp-1.0.3.zip; no GitHub or PyPI source."
+    },
+    {
+      "id": "blender",
+      "kind": "manual",
+      "source": "https://www.blender.org/",
+      "tested": "5.3.1",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Version shown by blender --version; tested on Windows."
+    },
+    {
+      "id": "godot",
+      "kind": "manual",
+      "source": "https://godotengine.org/",
+      "tested": "4.8",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Version shown by godot --version; engine-check, terrain and physics tests."
+    },
+    {
+      "id": "unreal-engine",
+      "kind": "manual",
+      "source": "https://www.unrealengine.com/",
+      "tested": "5.9.0",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Version shown in the engine's About dialog; import check evidence."
+    },
+    {
+      "id": "unity",
+      "kind": "manual",
+      "source": "https://unity.com/",
+      "tested": "6",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Detected only; never launched, so no import test ran."
+    },
+    {
+      "id": "ffmpeg",
+      "kind": "manual",
+      "source": "https://ffmpeg.org/",
+      "tested": "9.0.2",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Version shown by ffmpeg -version."
+    },
+    {
+      "id": "gimp",
+      "kind": "manual",
+      "source": "https://www.gimp.org/",
+      "tested": "3.2.6",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Version shown by gimp --version; 3.2 or newer required."
+    },
+    {
+      "id": "comfy-forge",
+      "kind": "manual",
+      "source": "comfy-forge",
+      "tested": "0.8.0",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Sibling tool root; version shown in its VERSION file."
+    }
+  ]
+}
