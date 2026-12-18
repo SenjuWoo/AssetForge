@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.2 — 2026-12-18
+
+Agent contract: the learning loop.
+
+### Changed
+
+- `AGENTS.md` (shipped in the release archive): before changing code, read `lesson-inbox/` and judge each lesson on its merits (reproduce a defect with a failing test and fix it, apply anything else that holds, close it with `lesson.py done`, or reject it with a reason). Anything learned about another owner's tool, forge or skill that the next agent should not have to rediscover goes to that owner with the bundle's `lesson.py drop <owner>`; defects are one case, not the scope. No code change.
+
 ## 0.26.1 — 2026-12-17
 
 blender-skills 2.1.1: the routes follow upstream's consolidated skill set.
