@@ -52,6 +52,34 @@ class BlenderSkillsTests(unittest.TestCase):
                 self.assertEqual(items[0]["version"], "1.2.0")
                 self.assertTrue(items[0]["skill_md"].endswith("SKILL.md"))
 
+    def test_routes_resolve_on_the_1x_and_the_2x_skill_set(self):
+        def items(*names):
+            return [{"name": name} for name in names]
+
+        # 2.x folded texturing into pbr-materials, time-of-day into weather-fx and
+        # workflow-recipes into pipeline-automation, and added three skills.
+        two = items("blender-pbr-materials", "blender-weather-fx", "blender-lighting-lookdev",
+                    "blender-pipeline-automation", "blender-camera-framing", "blender-compositing",
+                    "blender-gaussian-splats", "blender-rendering")
+        def first(route, skills):
+            return [item["name"] for item in blenderskills.route(route, skills)]
+
+        self.assertEqual(first("texturing", two), ["blender-pbr-materials"])
+        self.assertEqual(first("recipes", two), ["blender-pipeline-automation"])
+        self.assertEqual(first("lighting", two), ["blender-lighting-lookdev", "blender-weather-fx"])
+        self.assertEqual(first("camera", two), ["blender-camera-framing"])
+        self.assertEqual(first("compositing", two), ["blender-compositing"])
+        self.assertEqual(first("splats", two), ["blender-gaussian-splats"])
+        one = items("blender-texturing", "blender-pbr-materials", "blender-time-of-day",
+                    "blender-workflow-recipes", "blender-pipeline-automation")
+        self.assertEqual(first("recipes", one)[0], "blender-workflow-recipes")
+        self.assertIn("blender-texturing", first("texturing", one))
+        self.assertEqual(first("weather", one), ["blender-time-of-day"])
+        for name in blenderskills.ROUTES:
+            if name not in ("camera", "compositing", "splats"):
+                continue
+            self.assertEqual(first(name, one), [], name)
+
     def test_project_relative_integration_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_skills(Path(tmp))

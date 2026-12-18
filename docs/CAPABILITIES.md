@@ -12,7 +12,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Sprite atlases | VERIFIED | Deterministic grid, frames copied into the asset, JSON frame rectangles; the JSON ships with the export |
 | Seamless textures and PBR sets | VERIFIED | `texture-generate` ran through a real SwarmUI render; seam measured; derived maps stay `TEX-DERIVED` `NOT_TESTED` |
 | Cut-outs, pixel art, sheet slicing | VERIFIED | Unit and recipe tests; colour-key cut-out needs a plain background |
-| GIMP raster edits | VERIFIED | `gimp-cutout` and `gimp-text` ran through a real GIMP 3.2.6 with the gimp-mcp 0.6.0 and 0.8.0 plug-ins; the exported pixels were inspected (transparent corners, opaque subject, rendered text) |
+| GIMP raster edits | VERIFIED | `gimp-cutout` and `gimp-text` ran through a real GIMP 3.2.6 with the gimp-mcp 0.6.0, 0.8.0, 0.9.0 and (2026-12-17) 0.12.0 plug-ins; the exported pixels were inspected (transparent corners, opaque subject, rendered text) |
 | Sprites from a GLB | VERIFIED | `sprite-render` on real Blender 5.3: facing directions, anchors, animations and one shared scale checked from the pixels |
 | Image to 3D | IMPLEMENTED | `comfy-3d` drives comfy-forge 0.11.0's `model3d.py`; tested against a stand-in, the collapse step on a real Pixal3D mesh |
 | Texture-only export | VERIFIED packaging | Generic/Godot/Roblox packages contain PNGs and no mesh; engine import `NOT_TESTED` |
@@ -37,12 +37,12 @@ The detail behind the README: what each capability has proven, which external pr
 | Silhouette fidelity | VERIFIED | `measure-profile` on a synthetic photo (widths exact), `fidelity` IoU 0.97+ on a matching cube, FAIL (exit 5) on a wrong outline, 0.83 on a noised profile sculpt |
 | Game-ready mesh collapse | VERIFIED | `mesh-gameready` decimates a GLB in Blender and fails above the budget cap (default 20,000 triangles). Real Blender 5.3 runs: a 699,878-triangle GLB to 17,000 (official validator 0 errors) and the 21,856-triangle showcase sword to 16,951 (glTF checks PASS=14, FAIL=0). Engine import remains `NOT_TESTED` |
 | Blender background export | VERIFIED | Real Blender 5.3.0 (earlier 5.2.3); `blender-sample` and upstream export pipeline executed |
-| blender-skills catalog and routing | VERIFIED | 28 skills detected at upstream v1.3.1 (`b1b21df`); CLI list/route tested |
+| blender-skills catalog and routing | VERIFIED | 28 skills detected at upstream v2.1.1 (`164b01d`); CLI list/route tested on the 1.x and 2.x skill sets |
 | SDF sculpt and print checks | VERIFIED geometry, gated visual | `sdf-sculpt` on an open hollow test shape passes every `PRINT-*` check and the official glTF validator; its sealed twin fails `PRINT-VOIDS`; `print-qa` reads the stored rim from the `.blend` (Blender 5.3.1) |
 | Blender asset QA gate | VERIFIED | Upstream `blender-asset-qa`: 108 tris, 0 errors, 0 warnings; review sheets generated and explicitly approved after inspection |
 | Blender optimization and retopo/UV | VERIFIED | `blender-optimize` and `blender-retopo-uv` execute whitelisted `blender-game-optimization` and `blender-retopology-uv` scripts on real Blender; mutating operations create new `.blend` artifacts |
 | comfy-forge image generation | VERIFIED | `comfy-generate` and `texture-generate` through comfy-forge's running SwarmUI; starting SwarmUI for a job is covered by tests, not by a live run |
-| img2threejs probe | VERIFIED | Upstream v2.0.1; technical probe only; reconstruction remains agent-driven |
+| img2threejs probe | VERIFIED | Upstream v2.5.0 (`6717911`); technical probe only; reconstruction remains agent-driven |
 | img2threejs spec-to-Three.js codegen | VERIFIED | Upstream deterministic generator; consumes an ObjectSculptSpec, not a raw image |
 | Roblox Studio import | NOT TESTED | No Studio run is automated |
 | img2threejs reconstruction | PLANNED | Image-to-spec review gates remain agent-driven |

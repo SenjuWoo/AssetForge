@@ -35,7 +35,7 @@ Recipes: `assetforge recipes --json` (one row each), `recipes --search WORDS`, `
 
 ## External tools
 
-`assetforge providers --json` is the truth. A missing tool is a `WARNING` whose fix names the variable that selects it (`BLENDER_EXE`, `GODOT_EXE`, `UNREAL_ENGINE_ROOT`, `UNITY_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, ...). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of an installed program; point its variable at it. Audio runtimes: `assetforge audio-setup` (needs uv, about 35 GB). Material Maker: `assetforge material-maker-setup` (pinned 1.8, SHA-256 checked, adds the export fix). GPU jobs queue on one AssetForge-wide lock and record other GPU tenants (`GPU-TENANTS`). Per tool: `docs/PROVIDERS.md`.
+`assetforge providers --json` is the truth. A missing tool is a `WARNING` whose fix names the variable that selects it (`BLENDER_EXE`, `GODOT_EXE`, `UNREAL_ENGINE_ROOT`, `UNITY_EXE`, `FFMPEG_EXE`, `MAGICK_EXE`, `GIMP_EXE`, `COMFY_FORGE_ROOT`, `BLENDER_SKILLS_ROOT`, ...). A set variable is a decision: a wrong path makes the tool unavailable, it is not bypassed. Never download a second copy of an installed program; point its variable at it. Audio runtimes: `assetforge audio-setup` (needs uv, about 35 GB). Material Maker: `assetforge material-maker-setup` (pinned 1.8, SHA-256 checked, adds the export fix). GPU jobs queue on one AssetForge-wide lock and record other GPU tenants (`GPU-TENANTS`). Per tool: `docs/PROVIDERS.md`. Pins: `upstreams.json` (move `tested` with the pin, or add a `hold`).
 
 ## Boundaries
 
