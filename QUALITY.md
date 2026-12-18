@@ -4,8 +4,8 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.26.0
-Commit: 86761c5
+Version: 0.26.1
+Commit: b85c65131b94
 Date: 2026-12-17
 Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code
 Verdict: usable-with-gaps
