@@ -120,6 +120,30 @@ class DetachedJobTests(unittest.TestCase):
         after = run_cli(["status", job_id, "--json"], cwd=self.dir)
         self.assertEqual(json.loads(after.stdout)["status"], "CANCELLED")
 
+    def test_wait_holds_a_finished_job_until_its_worker_records_the_exit_code(self):
+        # The runner saves SUCCEEDED, then the worker's CLI saves its exit code
+        # (5 when a check failed). `status --wait` landing between the two once
+        # answered exit 0 with exit_code None (Windows CI, 3.15).
+        folder = self.dir / ".assetforge" / "jobs" / "20990101T000000-late01"
+        folder.mkdir(parents=True)
+        record = {
+            "schema": 1, "id": "20990101T000000-late01", "recipe": "image-prep", "status": "SUCCEEDED",
+            "started": "2099-01-01T00:00:00+00:00", "finished": "2099-01-01T00:00:01+00:00", "params": {},
+            "asset": None, "sources": {}, "steps": [], "error": None, "pid": None, "host": socket.gethostname(),
+            "detached": True, "command": None, "current": None, "exit_code": None, "created_ns": 1,
+        }
+        writer = ("import json, sys, time; p = sys.argv[1]; time.sleep(1.5); d = json.load(open(p, encoding='utf-8'));"
+                  "d['exit_code'] = 5; open(p, 'w', encoding='utf-8').write(json.dumps(d)); time.sleep(0.5)")
+        job_file = folder / "job.json"
+        child = subprocess.Popen([sys.executable, "-c", writer, str(job_file)], start_new_session=True)
+        self.addCleanup(lambda: child.poll() is None and child.kill())
+        record["pid"] = child.pid
+        job_file.write_text(json.dumps(record), encoding="utf-8")
+        waited = run_cli(["status", "20990101T000000-late01", "--wait", "30", "--summary"], cwd=self.dir)
+        self.assertEqual(waited.returncode, 5, waited.stdout + waited.stderr)
+        self.assertEqual(json.loads(waited.stdout)["exit_code"], 5)
+        child.wait(timeout=30)
+
     def test_dead_worker_is_reconciled_failed(self):
         folder = self.dir / ".assetforge" / "jobs" / "20990101T000000-dead01"
         folder.mkdir(parents=True)
