@@ -103,13 +103,36 @@ def reconcile(project: Project, job: Job) -> Job:
     return fresh
 
 
+# How long `wait` gives a worker whose job is already terminal to record its
+# own exit code: the runner saves SUCCEEDED first and the CLI then saves the
+# code (5 when a check failed), a few milliseconds to a second apart.
+EXIT_CODE_GRACE = 10.0
+
+
+def _settling(job: Job) -> bool:
+    """A terminal job whose worker on this host is still running and has not
+    recorded its exit code yet."""
+    pid = job.data.get("pid")
+    return (not isinstance(job.data.get("exit_code"), int) and _ours(job) and bool(pid)
+            and pid_alive(pid))
+
+
 def wait(project: Project, job_id: str, seconds: float) -> Job:
-    """Poll a job until it finishes or `seconds` pass. Returns the latest record."""
+    """Poll a job until it finishes or `seconds` pass. Returns the latest record.
+    A finished job is returned once its worker has recorded its exit code (or
+    exited, or EXIT_CODE_GRACE passed), so the caller never reads a SUCCEEDED
+    record whose real exit code is about to say a check failed."""
     job = Job.load(project, job_id)
     deadline = time.monotonic() + max(0.0, seconds)
+    settle_until = None
     while True:
         job = reconcile(project, job)
-        if job.data.get("status") in TERMINAL or time.monotonic() >= deadline:
+        if job.data.get("status") in TERMINAL:
+            if settle_until is None:
+                settle_until = time.monotonic() + EXIT_CODE_GRACE
+            if not _settling(job) or time.monotonic() >= settle_until:
+                return job
+        elif time.monotonic() >= deadline:
             return job
         time.sleep(0.25)
         try:

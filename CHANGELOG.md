@@ -10,6 +10,10 @@ Sound effects: a stray second hit in a one-shot's tail is caught.
 - `audio-process` takes the same `tail` param (default `keep`: voice pauses and music rests would read as tail hits).
 - `assetforge audio first-event SRC OUT [--fade 0.08]`: the same cut for a clip that already exists; a clip with no tail hit is written whole, and the JSON names the hit and the cut.
 
+### Fixed
+
+- `status <id> --wait` could return the moment a detached job turned `SUCCEEDED`, before its worker recorded its own exit code: the view showed `exit_code: null` and the command exited 0 even when the worker was about to report 5 (a failed check). `wait` now holds a finished job until its live worker records the code, exits, or 10 s pass. Seen once on Windows CI (Python 3.15).
+
 ### Changed
 
 - Takes are still ranked by CLAP alone: ranking a take down for a tail hit would trade prompt match for a clean end that `tail=trim` gives anyway.
