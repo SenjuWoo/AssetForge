@@ -5,9 +5,9 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.27.0
-Commit: e3f479c
+Commit: f4d0e5e
 Date: 2026-12-18
-Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code. 0.27.0 adds the SFX tail-hit check (`AUDIO-TAIL`, `tail=warn|trim|keep`, `audio first-event`); everything else is unchanged, so the other scores stand from 0.26.x. On e3f479c: full suite 842 OK / 2 skipped (Blender, GIMP, FFmpeg and audio stub tests ran), `verify --json` failures [], `Install.ps1 -DryRun` names 0.27.0 and the base Python, `build_release.py HEAD` builds `AssetForge-0.27.0.zip`
+Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code. 0.27.0 adds the SFX tail-hit check (`AUDIO-TAIL`, `tail=warn|trim|keep`, `audio first-event`); everything else is unchanged, so the other scores stand from 0.26.x. On e3f479c: full suite 842 OK / 2 skipped (Blender, GIMP, FFmpeg and audio stub tests ran), `verify --json` failures [], `Install.ps1 -DryRun` names 0.27.0 and the base Python, `build_release.py HEAD` builds `AssetForge-0.27.0.zip`. f4d0e5e adds the `status --wait` exit-code race fix (CI flake on Windows 3.15): its regression test fails without the fix and passes with it; `test_agent_surface`, `test_fleet_surface`, `test_agent_contract`, `test_repo_hygiene`, `test_upgrade_process` 115 OK; `verify --quick` failures []
 Verdict: usable-with-gaps
 Bar: Gaea/World Machine-style terrain output (16-bit heightmap, splat masks, erosion) and each engine's own heightmap import rules (Unreal Landscape sizes and scale, Unity TerrainData, Terrain3D regions); gltfpack's own CLI and three.js/Babylon loaders for web GLBs; Godot 4 NavigationServer3D (Recast) baking for navmeshes; Material Maker's own exporter for procedural PBR sets; Godot 4 + Jolt rigid-body behaviour for collision; glTF-Transform CLI and the Khronos validator for mesh checks; Substance/Blender bake workflows (selected-to-active, cage, map set) for baked maps; PrusaSlicer/Meshmixer-style printability analysis for print checks; Godot 4 and Unreal 5.9 import for meshes, morphs and clips; gh/uv for CLI contract, errors and reproducible verified releases
 
