@@ -53,12 +53,16 @@ STUB_WORKER = r'''
 import json, math, struct, sys, wave
 from pathlib import Path
 
-def tone(path, seconds=0.8, rate=24000, amp=0.25):
+def tone(path, seconds=0.8, rate=24000, amp=0.25, second=False):
+    # second: a stray hit 0.6 s after the tone ends, 6 dB quieter (what MOSS fills a one-shot's window with).
     path.parent.mkdir(parents=True, exist_ok=True)
     frames = bytearray()
-    for n in range(int((0.3 + seconds + 0.3) * rate)):
+    end = 0.3 + seconds
+    for n in range(int((end + (0.9 if second else 0.0) + 0.3) * rate)):
         t = n / rate
-        v = amp * math.sin(2 * math.pi * 330 * t) if 0.3 <= t < 0.3 + seconds else 0.0
+        v = amp * math.sin(2 * math.pi * 330 * t) if 0.3 <= t < end else 0.0
+        if second and end + 0.6 <= t < end + 0.75:
+            v = amp * 0.5 * math.sin(2 * math.pi * 330 * t)
         frames += struct.pack("<h", int(v * 32767))
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(bytes(frames))
@@ -81,7 +85,7 @@ elif job in ("speech", "sfx"):
             # "hush": the best (last) take is silent; "mute": every take is.
             last = k == int(req.get("takes") or 1) - 1
             silent = "mute" in item["name"] or ("hush" in item["name"] and last)
-            p = out / "takes" / f"{item['name']}-take{k + 1}.wav"; tone(p, amp=0.0 if silent else 0.25)
+            p = out / "takes" / f"{item['name']}-take{k + 1}.wav"; tone(p, amp=0.0 if silent else 0.25, second="slam" in item["name"])
             takes.append({"seed": k + 1, "path": str(p), "score": float(k), "clap": 0.31 + 0.01 * k})
         entry = {"name": item["name"], "text": item["text"], "best": takes[-1]["path"], "seed": takes[-1]["seed"], "score": 1.0, "takes": takes}
         if job == "speech" and req.get("asr"):
@@ -563,6 +567,36 @@ class Recipes(unittest.TestCase):
         clap = [c for c in manifest["validation"] if c["id"] == "AUDIO-CLAP"]
         self.assertEqual(clap[0]["status"], "PASS")
         self.assertEqual(manifest["primary"]["audio"].rsplit("/", 1)[-1], "door.wav")
+
+    def test_a_stray_second_hit_is_flagged_and_tail_trim_cuts_it(self):
+        prompts = self.root / "sfx.txt"
+        prompts.write_text("slam: a heavy door slams\ndoor: a door creaks\n", encoding="utf-8")
+        result, payload = self.run_recipe("audio-sfx", "--input", str(prompts), "--set", "format=wav")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        manifest, folder = self.manifest(payload)
+        tail = {c["artifact"]: c for c in manifest["validation"] if c["id"] == "AUDIO-TAIL"}
+        self.assertEqual({k: c["status"] for k, c in tail.items()}, {"slam.wav": "WARNING", "door.wav": "PASS"})
+        self.assertIn("tail=trim", tail["slam.wav"]["detail"])
+        long = json.loads((folder / "outputs" / "audio.json").read_text(encoding="utf-8"))
+        long = {i["name"]: i["seconds"] for i in long["items"]}
+        self.assertGreater(long["slam"], 1.6)  # the tone, the gap and the stray hit
+
+        trimmed, payload = self.run_recipe("audio-sfx", "--input", str(prompts), "--set", "format=wav", "--set", "tail=trim")
+        self.assertEqual(trimmed.returncode, 0, trimmed.stderr + trimmed.stdout)
+        manifest, folder = self.manifest(payload)
+        tail = {c["artifact"]: c for c in manifest["validation"] if c["id"] == "AUDIO-TAIL"}
+        self.assertEqual({k: c["status"] for k, c in tail.items()}, {"slam.wav": "PASS", "door.wav": "PASS"})
+        self.assertIn("cut at", tail["slam.wav"]["detail"])
+        report = json.loads((folder / "outputs" / "audio.json").read_text(encoding="utf-8"))
+        cut = {i["name"]: i["seconds"] for i in report["items"]}
+        self.assertLess(cut["slam"], 1.0)  # the 0.8 s tone and its fade; the stray hit is gone
+        self.assertAlmostEqual(cut["door"], long["door"], delta=0.02)  # one event: untouched
+
+    def test_tail_is_not_checked_on_voice_lines(self):
+        result, payload = self.run_recipe("audio-voice", "--set", "text=Hello there.", "--set", "voice=calm", "--set", "takes=1")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        manifest, _ = self.manifest(payload)
+        self.assertFalse(any(c["id"] == "AUDIO-TAIL" for c in manifest["validation"]))
 
     def test_unfinishable_best_take_falls_back_and_the_batch_goes_on(self):
         prompts = self.root / "sfx.txt"

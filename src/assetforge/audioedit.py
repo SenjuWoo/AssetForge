@@ -132,6 +132,90 @@ def onset(samples, rate: int, threshold_db: float = -24.0) -> float | None:
     return None
 
 
+# Tail-hit detection for one-shot sound effects. A generated one-shot is cropped from a fixed window, so the model
+# often fills the rest with a second, unrelated hit after the main sound has died away; CLAP scores the whole clip
+# and can keep such a take. A tail hit is a re-rise after the main event decayed deep: the envelope falls at least
+# TAIL_GAP_DB under the clip's peak, then climbs at least TAIL_RISE_DB above that trough to within TAIL_LEVEL_DB of
+# the peak. Calibrated on 15 finished MOSS-SoundEffect takes from one game: it found a stray hit in 5 of the 9 a
+# person shortened by ear (the other 4 have no re-rise after the decay), and flagged none of the 6 left whole nor
+# any hand-cut file; ripples inside one sound (a slime splat, a burrowing rumble) rise 9-12 dB and stay under the gap.
+TAIL_HOP = 0.01
+TAIL_SMOOTH = 3
+TAIL_MAIN_DB = 12.0
+TAIL_GAP_DB = 35.0
+TAIL_RISE_DB = 15.0
+TAIL_LEVEL_DB = 30.0
+TAIL_FADE = 0.08
+
+
+def envelope_db(samples, rate: int, hop: float = TAIL_HOP, smooth: int = TAIL_SMOOTH) -> list[float]:
+    """RMS level per `hop` window in dBFS (16-bit full scale), averaged in power over the last `smooth` windows."""
+    import math
+    import operator
+
+    size = max(1, int(rate * hop))
+    power = []
+    for start in range(0, len(samples), size):
+        part = samples[start:start + size]
+        power.append(sum(map(operator.mul, part, part)) / len(part))
+    out = []
+    for index in range(len(power)):
+        window = power[max(0, index - smooth + 1):index + 1]
+        mean = sum(window) / len(window)
+        out.append(10.0 * math.log10(mean / 32768.0 ** 2) if mean > 0 else -120.0)
+    return out
+
+
+def tail_hit(samples, rate: int, hop: float = TAIL_HOP) -> dict | None:
+    """The first hit that starts again after the main event has died away, or None (also for a silent clip).
+    Times are seconds from the clip start: `main` the first window within TAIL_MAIN_DB of the peak, `hit` where the
+    re-rise crosses into a new event, `cut` the quietest point between them (where a one-shot should end);
+    `hit_db` (the hit's loudest 10 ms in its first 100 ms) and `gap_db` (the trough) are levels relative to the peak."""
+    env = envelope_db(samples, rate, hop)
+    if not env:
+        return None
+    peak = max(env)
+    if peak <= -90.0:
+        return None
+    start = next(i for i, v in enumerate(env) if v >= peak - TAIL_MAIN_DB)
+    low, low_at = float("inf"), None
+    for index in range(start, len(env)):
+        value = env[index]
+        if low_at is not None and low <= peak - TAIL_GAP_DB and value >= peak - TAIL_LEVEL_DB and value - low >= TAIL_RISE_DB:
+            top = max(env[index:index + max(1, round(0.1 / hop)) + 1])  # the hit's own level, not its first edge
+            return {"main": round(start * hop, 3), "hit": round(index * hop, 3), "cut": round(low_at * hop, 3),
+                    "hit_db": round(top - peak, 1), "gap_db": round(low - peak, 1)}
+        if value < low:
+            low, low_at = value, index
+    return None
+
+
+def find_tail_hit(ffmpeg: str, src: Path) -> dict | None:
+    """tail_hit() for a file on disk."""
+    return tail_hit(_samples(ffmpeg, src), ANALYSIS_RATE)
+
+
+def first_event(ffmpeg: str, src: Path, out: Path, fade: float = TAIL_FADE) -> dict:
+    """Keep only the first event of a one-shot: when a second hit starts after the main sound has died away (see
+    tail_hit), end the clip at the quiet point before it with a `fade` second fade-out. A clip with no tail hit is
+    written unchanged in length. The result says what was found (`tail`) and where the clip now ends (`cut`)."""
+    found = find_tail_hit(ffmpeg, src)
+    if found is None:
+        _write(ffmpeg, src, out)
+        result = info(ffmpeg, out)
+        result.update(tail=None, cut=None)
+        return result
+    cut = found["cut"]
+    length = max(0.0, min(fade, cut))
+    filters = f"atrim=end={cut:.6f},asetpts=PTS-STARTPTS"
+    if length > 0:
+        filters += f",afade=t=out:st={cut - length:.6f}:d={length:.6f}"
+    _write(ffmpeg, src, out, filters=filters)
+    result = info(ffmpeg, out)
+    result.update(tail=found, cut=cut, fade=round(length, 4))
+    return result
+
+
 def _write(ffmpeg: str, src: Path, out: Path, filters: str | None = None, extra: list[str] | None = None) -> None:
     codec = _codec(out)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -31,7 +31,7 @@ assetforge probe PATH --json      what a file or folder is, and the recipe comma
 3. `assetforge validate <asset|file.glb> --json`, then `assetforge export <asset> --target roblox|godot|unreal|unity|generic|minecraft --dry-run --json`.
 4. On a failure: `assetforge status --last --summary` names the failed step and the tool's own message.
 
-Recipes: `assetforge recipes --json` (one row each), `recipes --search WORDS`, `recipes show ID --json` (the contract). What you cannot draw, a recipe makes: `texture-generate`, `texture-procedural`, `sprite-generate`, `image-edit`, `comfy-3d`, `sdf-sculpt`, `motion-generate` then `motion-retarget`, `audio-voice|sfx|music`. Guide: `docs/RECIPES.md`. No project needed: `audio info|trim|loop|muffle|fade`, `video info|edit|loop|retime|timecode|frames`, `engine-check FILE.glb [--engine godot|unreal]`, `engines`, `measure-profile`, `fidelity`.
+Recipes: `assetforge recipes --json` (one row each), `recipes --search WORDS`, `recipes show ID --json` (the contract). What you cannot draw, a recipe makes: `texture-generate`, `texture-procedural`, `sprite-generate`, `image-edit`, `comfy-3d`, `sdf-sculpt`, `motion-generate` then `motion-retarget`, `audio-voice|sfx|music`. Guide: `docs/RECIPES.md`. No project needed: `audio info|trim|first-event|loop|muffle|fade`, `video info|edit|loop|retime|timecode|frames`, `engine-check FILE.glb`, `engines`, `measure-profile`, `fidelity`.
 
 ## External tools
 

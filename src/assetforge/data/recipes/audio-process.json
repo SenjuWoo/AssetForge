@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "audio-process",
   "title": "Trim, level and convert existing audio",
-  "description": "Finishes an audio file or every audio file directly in a folder: trims edge silence, fades the cut ends, applies one gain to reach a loudness target (or peak level) under a true-peak ceiling, converts sample rate and channels, encodes, then measures each result. No AI model runs.",
+  "description": "Finishes an audio file or every audio file directly in a folder: trims edge silence, fades the cut ends, applies one gain to reach a loudness target (or peak level) under a true-peak ceiling, converts sample rate and channels, encodes, then measures each result. tail=trim ends a one-shot before a second hit that follows its decay (tail=warn only flags it). No AI model runs.",
   "input": {
     "name": "source",
     "kind": "file",
@@ -38,6 +38,15 @@
     "trim": {
       "type": "boolean",
       "default": true
+    },
+    "tail": {
+      "type": "string",
+      "default": "keep",
+      "choices": [
+        "warn",
+        "trim",
+        "keep"
+      ]
     },
     "highpass": {
       "type": "integer",

@@ -383,9 +383,12 @@ Sound effects from prompts. Input: `--input prompts=<file>` or `--set prompt=...
 | `loudness` | peak | `peak`, or a LUFS target |
 | finishing params | as above | |
 | `check` | true | run the CLAP prompt check |
+| `tail` | warn | a second hit after the sound has died away: `warn` flags it (`AUDIO-TAIL` WARNING), `trim` ends the one-shot at the quiet point before it with an 80 ms fade, `keep` skips the check |
 | `timeout` | 3600 | seconds for the whole batch; left at 3600 it grows to 120 s per take |
 
-Steps: `audio.sfx` → `audio.finish` → `asset.record`. Validation adds `AUDIO-CLAP` per sound.
+Steps: `audio.sfx` → `audio.finish` → `asset.record`. Validation adds `AUDIO-CLAP` and `AUDIO-TAIL` per sound.
+
+CLAP scores the whole clip, so it can keep a take in which the model filled the rest of the window with a second, unrelated hit after the main sound faded (a slam, then a stray thud 1.5 s later). `AUDIO-TAIL` flags that; for one-shot game sounds pass `--set tail=trim`. Leave it at `warn` for sounds that are meant to repeat (footsteps, knocks), which trimming would cut to the first event.
 
 A take with no sound in it (loudest sample under -40 dBFS) is never chosen while another take has sound, even when it matched the prompt better; prompts that say "quiet" or "soft" are prone to this.
 
@@ -469,7 +472,7 @@ assetforge engine-check assets/<asset>/outputs/hero-motion.glb
 
 ## `audio-process`
 
-Finish existing audio: one file, every audio file directly in a folder (`.wav .ogg .mp3 .flac .m4a .aac .opus .aif .aiff`), or the takes listed in an `audio-generation.json` / `music-generation.json` report. No model runs. The params are the finishing params, with `loudness` defaulting to `peak`. Steps: `audio.source` → `audio.finish` → `asset.record`.
+Finish existing audio: one file, every audio file directly in a folder (`.wav .ogg .mp3 .flac .m4a .aac .opus .aif .aiff`), or the takes listed in an `audio-generation.json` / `music-generation.json` report. No model runs. The params are the finishing params, with `loudness` defaulting to `peak` and `tail` to `keep` (set `warn` or `trim` for one-shot effects; voice pauses would read as tail hits). Steps: `audio.source` → `audio.finish` → `asset.record`.
 
 ## Textures and sprites
 
