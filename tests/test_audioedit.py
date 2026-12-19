@@ -1,4 +1,5 @@
 """assetforge audio: transient detection (pure) and, when FFmpeg is installed, real trims and loops."""
+import math
 import shutil
 import struct
 import subprocess
@@ -29,9 +30,51 @@ class Onset(unittest.TestCase):
 
     def test_parser_has_every_op(self):
         parser = build_parser()
-        for op in ("info", "trim", "loop", "muffle", "fade"):
+        for op in ("info", "trim", "first-event", "loop", "muffle", "fade"):
             argv = ["audio", op, "a.wav"] + ([] if op == "info" else ["b.ogg"])
             self.assertEqual(parser.parse_args(argv).op, op)
+
+
+def _burst(seconds: float, amp: int, rate: int = 48000) -> list[int]:
+    return [int(amp * math.sin(2 * math.pi * 330 * n / rate)) for n in range(int(seconds * rate))]
+
+
+def _decay(seconds: float, amp: int, half_life: float, rate: int = 48000) -> list[int]:
+    return [int(amp * 0.5 ** (n / rate / half_life) * math.sin(2 * math.pi * 330 * n / rate)) for n in range(int(seconds * rate))]
+
+
+class TailHit(unittest.TestCase):
+    """The stray-hit detector on synthetic one-shots (pure, no FFmpeg)."""
+
+    RATE = 48000
+
+    def test_a_hit_after_the_sound_died_is_found(self):
+        samples = [0] * 4800 + _burst(0.5, 20000) + [0] * 48000 + _burst(0.2, 8000) + [0] * 4800
+        hit = audioedit.tail_hit(samples, self.RATE)
+        self.assertIsNotNone(hit)
+        self.assertAlmostEqual(hit["main"], 0.1, delta=0.02)
+        self.assertAlmostEqual(hit["hit"], 1.6, delta=0.03)
+        self.assertTrue(0.6 <= hit["cut"] < hit["hit"], hit)
+        self.assertAlmostEqual(hit["hit_db"], -8.0, delta=1.0)
+
+    def test_one_event_with_a_long_decay_is_not_a_tail_hit(self):
+        self.assertIsNone(audioedit.tail_hit(_decay(2.0, 20000, 0.15) + [0] * 4800, self.RATE))
+
+    def test_ripples_inside_one_sound_are_not_tail_hits(self):
+        # A splat: four bursts 6-10 dB apart that never fall near silence between them.
+        samples = []
+        for amp in (20000, 9000, 16000, 7000):
+            samples += _burst(0.12, amp) + _burst(0.08, amp // 4)
+        self.assertIsNone(audioedit.tail_hit(samples, self.RATE))
+
+    def test_a_quiet_rustle_after_the_sound_is_not_a_tail_hit(self):
+        # 40 dB under the peak: under the level a listener hears as a second hit.
+        samples = _burst(0.4, 20000) + [0] * 24000 + _burst(0.3, 200)
+        self.assertIsNone(audioedit.tail_hit(samples, self.RATE))
+
+    def test_silence_and_empty_clips_have_no_tail_hit(self):
+        self.assertIsNone(audioedit.tail_hit([0] * 9600, self.RATE))
+        self.assertIsNone(audioedit.tail_hit([], self.RATE))
 
 
 def _read(path: Path) -> list[int]:
@@ -72,6 +115,26 @@ class RealRun(unittest.TestCase):
         seam = abs(samples[0] - samples[-1])
         # The jump from the last sample back to the first is no bigger than the clip's own large steps.
         self.assertLessEqual(seam, steps[int(len(steps) * 0.99)])
+
+    def test_first_event_cuts_the_stray_hit_with_a_fade(self):
+        src = self.dir / "slam.wav"
+        samples = [0] * 4800 + _burst(0.5, 20000) + [0] * 48000 + _burst(0.2, 8000) + [0] * 4800
+        with wave.open(str(src), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(48000)
+            w.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+        out = self.dir / "slam-first.wav"
+        result = audioedit.first_event(self.ff, src, out)
+        self.assertIsNotNone(result["tail"])
+        self.assertAlmostEqual(result["duration"], result["cut"], delta=0.01)
+        self.assertLess(result["duration"], 1.6)
+        self.assertIsNone(audioedit.find_tail_hit(self.ff, out))
+        cut = _read(out)
+        self.assertLess(max(abs(v) for v in cut[-48:]), 200)  # faded out, no click at the cut
+        again = audioedit.first_event(self.ff, out, self.dir / "again.wav")
+        self.assertIsNone(again["tail"])
+        self.assertAlmostEqual(again["duration"], result["duration"], delta=0.01)
 
     def test_unknown_output_type_is_refused(self):
         src = self.dir / "a.wav"

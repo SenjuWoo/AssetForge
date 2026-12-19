@@ -1,6 +1,19 @@
 # Changelog
 
-## 0.26.2 — 2026-12-18
+## 0.27.0 — 2026-12-18
+
+Sound effects: a stray second hit in a one-shot's tail is caught.
+
+### Added
+
+- `AUDIO-TAIL` check on `audio-sfx` (param `tail`, default `warn`): MOSS-SoundEffect fills a fixed window, so a take can end with a second, unrelated hit after the main sound has died away, and CLAP, which scores the whole clip, can still pick that take. A tail hit is a re-rise after the sound fell at least 35 dB under its peak, climbing at least 15 dB to within 30 dB of the peak. `tail=warn` flags it with the cut point, `tail=trim` ends the one-shot at the quiet point before the hit with an 80 ms fade (and reports where), `tail=keep` skips the check. Leave `warn` for sounds meant to repeat (footsteps, knocks). Calibrated on 15 finished takes from a real game batch: a stray hit found in 5 of the 9 a person had shortened by ear, none flagged among the 6 kept whole or the hand-cut files.
+- `audio-process` takes the same `tail` param (default `keep`: voice pauses and music rests would read as tail hits).
+- `assetforge audio first-event SRC OUT [--fade 0.08]`: the same cut for a clip that already exists; a clip with no tail hit is written whole, and the JSON names the hit and the cut.
+
+### Changed
+
+- Takes are still ranked by CLAP alone: ranking a take down for a tail hit would trade prompt match for a clean end that `tail=trim` gives anyway.
+
 
 Agent contract: the learning loop.
 

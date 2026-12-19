@@ -368,7 +368,7 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "glb-validate-official", "status": "IMPLEMENTED", "provider": "gltf-validator", "available": now["gltf-validator"]["available"]},
         {"id": "glb-optimize", "status": "IMPLEMENTED", "provider": "gltf-transform", "available": now["gltf-transform"]["available"]},
         {"id": "source-probe", "status": "IMPLEMENTED", "provider": "core", "available": True},
-        {"id": "audio-edit", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "assetforge audio: info, trim a hit to its transient, seamless crossfade loop, muffle presets (sand, wall, underwater), fade"},
+        {"id": "audio-edit", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "assetforge audio: info, trim a hit to its transient, keep a one-shot's first event, seamless crossfade loop, muffle presets (sand, wall, underwater), fade"},
         {"id": "video-edit", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "assetforge video: info, edit (cut, crop, scale, speed, reverse, boomerang), seamless loop, exact-length motion-interpolated retime, timecode strip stamp/read, frames for atlases; H.264 yuv420p out"},
         {"id": "glb-rig-validation", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "skin, weight and animation data consistency; deformation is not rendered"},
         {"id": "glb-material-validation", "status": "IMPLEMENTED", "provider": "core", "available": True},
@@ -980,6 +980,8 @@ def cmd_audio(args) -> int:
             result = audioedit.info(ff, src)
         elif args.op == "trim":
             result = audioedit.trim(ff, src, out, pre=args.pre, threshold_db=args.threshold)
+        elif args.op == "first-event":
+            result = audioedit.first_event(ff, src, out, fade=args.fade)
         elif args.op == "loop":
             result = audioedit.loop(ff, src, out, fade=args.fade, start=args.start, end=args.end)
         elif args.op == "muffle":
@@ -1687,7 +1689,7 @@ def build_parser():
     gmcp.add_argument("--root", help="a gimp-mcp checkout (default GIMP_MCP_ROOT, else the published package "
                                      "at the installed plug-in's version)")
 
-    aud = command("audio", "edit an audio clip with FFmpeg: info, trim to the hit, seamless loop, muffle, fade (no project needed)",
+    aud = command("audio", "edit an audio clip with FFmpeg: info, trim to the hit, keep the first event, seamless loop, muffle, fade (no project needed)",
                   cmd_audio, json_flag=False)
     asub = aud.add_subparsers(dest="op", required=True)
     a = command("info", "codec, sample rate, channels, duration", None, parent=asub)
@@ -1697,6 +1699,10 @@ def build_parser():
     a.add_argument("out")
     a.add_argument("--pre", type=float, default=0.04, help="seconds kept before the transient (default 0.04)")
     a.add_argument("--threshold", type=float, default=-24.0, help="dB below the peak that counts as the transient (default -24)")
+    a = command("first-event", "end a one-shot before a second hit that starts after it died away", None, parent=asub)
+    a.add_argument("src")
+    a.add_argument("out")
+    a.add_argument("--fade", type=float, default=0.08, help="fade-out seconds before the cut (default 0.08)")
     a = command("loop", "seamless loop: crossfade the tail into the head", None, parent=asub)
     a.add_argument("src")
     a.add_argument("out")

@@ -11,7 +11,7 @@ import shutil
 
 from pathlib import Path
 
-from .. import adapters, audio, comfybackend, providers
+from .. import adapters, audio, audioedit, comfybackend, providers
 from .base import _provider, Context, ProviderMissing, RunFailed
 
 
@@ -306,6 +306,27 @@ def _audio_source(ctx: Context) -> dict:
     return {"status": "PASS", "detail": f"{len(copies)} audio file(s)"}
 
 
+def _tail_check(ffmpeg: str, target: Path, cut: dict | None) -> dict:
+    """AUDIO-TAIL for one finished one-shot: PASS when no second hit follows the main sound (or tail=trim cut it
+    off), WARNING when one does. Times in the detail are seconds into the finished file."""
+    name = target.name
+    try:
+        hit = audioedit.find_tail_hit(ffmpeg, target)
+    except audioedit.AudioEditError as exc:
+        return {"artifact": name, "id": "AUDIO-TAIL", "status": "NOT_TESTED", "detail": f"could not read the file: {exc}"}
+    if hit:
+        return {"artifact": name, "id": "AUDIO-TAIL", "status": "WARNING",
+                "detail": f"a second hit starts at {hit['hit']:.2f} s ({hit['hit_db']:g} dB under the peak) after the sound fell "
+                          f"{-hit['gap_db']:g} dB; for a one-shot pass tail=trim (ends it at {hit['cut']:.2f} s with a fade), or "
+                          f"assetforge audio first-event"}
+    found = (cut or {}).get("tail")
+    if found:
+        return {"artifact": name, "id": "AUDIO-TAIL", "status": "PASS",
+                "detail": f"cut at {found['cut']:.2f} s of the take with a {cut.get('fade', 0):g} s fade, before a second hit at "
+                          f"{found['hit']:.2f} s ({found['hit_db']:g} dB under the peak)"}
+    return {"artifact": name, "id": "AUDIO-TAIL", "status": "PASS", "detail": "one event: no second hit after the sound dies away"}
+
+
 def _audio_finish(ctx: Context) -> dict:
     items = ctx.outputs.get("audio_items")
     if not items:
@@ -327,6 +348,11 @@ def _audio_finish(ctx: Context) -> dict:
     if sample_rate not in (22050, 24000, 32000, 44100, 48000) or channels not in (1, 2):
         raise RunFailed("sample_rate must be 22050, 24000, 32000, 44100 or 48000 and channels 1 or 2")
     trim = bool(ctx.params.get("trim", True))
+    # tail: what to do with a second hit after a one-shot has died away (audioedit.tail_hit). Only recipes that
+    # declare the param check it; voice pauses and music rests would read as tail hits.
+    tail = str(ctx.params.get("tail") or "keep")
+    if tail not in ("warn", "trim", "keep"):
+        raise RunFailed("tail must be warn, trim or keep")
     work = _audio_work(ctx, "finish")
     summary, failed, first, lost = [], 0, None, []
     asr_checked = asr_failed = 0
@@ -340,7 +366,13 @@ def _audio_finish(ctx: Context) -> dict:
         used, errors = None, []
         for take in [chosen, *(item.get("alternates") or [])]:
             source = Path(take["path"])
+            cut = None
             try:
+                if tail == "trim" and not item.get("loop_bar"):
+                    staged = work / f"{target.stem}.first-event.wav"
+                    cut = audioedit.first_event(ffmpeg, source, staged)
+                    if cut.get("tail"):
+                        source = staged
                 applied = audio.finish(ffmpeg, source, target, fmt=fmt, loudness=loudness, true_peak=true_peak,
                                        sample_rate=sample_rate, channels=channels, trim=trim,
                                        highpass=int(ctx.params.get("highpass") or 0), work=work,
@@ -348,8 +380,8 @@ def _audio_finish(ctx: Context) -> dict:
                 found, info = audio.checks(ffmpeg, target, loudness=loudness, true_peak=true_peak, sample_rate=sample_rate, channels=channels)
                 used = take
                 break
-            except audio.AudioError as exc:
-                errors.append(f"{source.name}: {exc}")
+            except (audio.AudioError, audioedit.AudioEditError) as exc:
+                errors.append(f"{Path(take['path']).name}: {exc}")
                 target.unlink(missing_ok=True)
         if used is None:
             lost.append(item["name"])
@@ -369,6 +401,8 @@ def _audio_finish(ctx: Context) -> dict:
                               "detail": f"{Path(used['path']).name} was not checked; only the take that could not be finished was"})
         if item.get("lyrics"):
             found.append(dict(item["lyrics"], artifact=target.name))
+        if tail != "keep" and not applied.get("loop"):
+            found.append(_tail_check(ffmpeg, target, cut))
         if applied.get("loop"):
             loop = applied["loop"]
             trimmed = loop["source_bars"] - (loop["last_bar"] - loop["first_bar"] + 1)
