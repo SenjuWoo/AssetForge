@@ -28,20 +28,7 @@ optional and independently installed; everything else supports that path.
 | R1 | Optional remote GPU execution (never a core requirement) | pending | - | run: one GPU recipe on a remote host | - |
 | S1 | Split the gate into a no-provider quick suite and the full provider suite (measure first: Blender tests dominate the 12-minute run) | pending | - | cmd: timed quick and full runs | - |
 
-## Game-world wave (decided 2026-12-17, `DECISIONS.md`)
-
-Three recipes from the second review of the "10 repos" list: `navmesh-check` and `glb-web` ship as 0.25.0, `terrain-generate` as 0.26.0. Route: headless Godot does the engine work (the `physics-check` pattern), Python owns file formats and verdicts. Nothing is always-loaded: no edit to `AGENTS.md`, `uabs-companion.json`, the MCP tool list or any bundle file.
-
-Rules for every package: recipes stay JSON step lists with argument lists only; a new step is added to all four registries (`runner.HANDLERS`, `runner.STEP_PROVIDERS`, `recipes.STEP_NAMES`, the enum in `schemas/recipe.schema.json`) plus the `cli.py` capabilities table; a missing provider exits 4 naming the fix; verdict functions are pure and unit-tested with a stub result, live tests skip when the tool is absent; the source file is never modified. Tiers: implementer = Opus, researcher/verifier = Sonnet, runner = Haiku.
-
-| ID | Task | Status | Tier | Depends on | Files owned | Done-check (live runs on this PC named) | Effort |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-
-Parallel: GD0, PN0, TRR and TR0 share no file and can run at once. NV1, GW1, TR1 and TR2 all edit the registries, `cli.py` and the docs, so they run in that order in one implementer chat. Total: about 8.5 working days (0.25.0 after about 3.5).
-
-Verified upstream facts the packages build on (2026-12-17): Terrain3D API `Terrain3DData.import_images(images, global_position, offset, scale)` (array order height, control, color; values not normalized), `save_directory(dir)`, `load_directory(dir)`, `get_height(pos)`, `get_control(pos)`, `Terrain3DUtil.enc_base/enc_overlay/enc_blend/enc_auto/as_float`, `Terrain3D.generate_nav_mesh_source_geometry(aabb, require_nav)` ([API](https://terrain3d.readthedocs.io/en/stable/api/class_terrain3ddata.html)); 1024 regions in a 32 x 32 grid; control maps are Terrain3D's own packed format. Godot: `NavigationServer3D.parse_source_geometry_data` must run on the main thread; `bake_from_source_geometry_data` and its `_async` twin; most server changes apply after the next physics frame, so island and spawn math is done on the baked polygons, not through `map_get_path` ([docs](https://docs.godotengine.org/en/stable/tutorials/navigation/navigation_using_navigationmeshes.html)). gltfpack v1.3 flags `-cc -tc -tu -tw -tq -tl -si -kn -km -ke -noq -r` and the "built without BasisU support" error come from `gltf/gltfpack.cpp` at the tag. Not verified, owned by a package: Terrain3D under `--headless` (TR0), Godot's importer extension list (TRR), Unreal and Unity numbers (TRR), whether the gltfpack release binary carries Basis (GW1's first live run).
-
-Later, after the wave (not scheduled):
+## Later (not scheduled)
 
 | ID | Task | Status | Depends on | Verify | Evidence |
 | --- | --- | --- | --- | --- | --- |
