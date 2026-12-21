@@ -222,6 +222,13 @@ class McpProtocolTests(unittest.TestCase):
         self.assertIn("mcpServers", result.stdout)
         self.assertIn("forge_mcp.py", result.stdout)
         self.assertIn("[mcp_servers.assetforge]", result.stdout)
+        entry = json.loads(result.stdout.split("\n\n#", 1)[0])["mcpServers"]["assetforge"]
+        # A stdio host spawns the command without a shell: Windows .cmd shims and
+        # POSIX shell wrappers cannot be that command, so the snippet names the
+        # interpreter that is running assetforge.
+        if os.name == "nt":
+            self.assertEqual(entry["command"], sys.executable)
+        self.assertEqual(entry["args"][-1], "mcp")
 
 
 if __name__ == "__main__":

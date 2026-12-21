@@ -17,7 +17,7 @@ UNREAL_ENDPOINT = "http://127.0.0.1:8000/mcp"
 GODOT_MCP_PACKAGE = "@coding-solo/godot-mcp@0.1.1"
 # Unity-MCP's CLI and plugin share one version line; upstreams.json `unity-mcp-cli`
 # records the tested value.
-UNITY_MCP_VERSION = "2.1.0"
+UNITY_MCP_VERSION = "2.1.1"
 UNITY_MCP_CLI = f"unity-mcp-cli@{UNITY_MCP_VERSION}"
 UNITY_MCP_INSTALL = f"npx -y {UNITY_MCP_CLI} install-plugin <project> --plugin-version {UNITY_MCP_VERSION}"
 

@@ -980,9 +980,9 @@ def _detect_blender_skills(ctx: _Context) -> list[dict]:
 # surface mid-session. AssetForge never launches the server (detection is
 # read-only); it only reports whether the pinned server could run and whether
 # the addon inside Blender matches it.
-BLENDER_MCP_VERSION = "2.6.7"
+BLENDER_MCP_VERSION = "2.7.0"
 BLENDER_MCP_PACKAGE = f"mcp-for-blender@{BLENDER_MCP_VERSION}"
-BLENDER_MCP_ADDON_PROTOCOL = 22
+BLENDER_MCP_ADDON_PROTOCOL = 23
 BLENDER_MCP_ENV = {"BLENDER_MCP_DISABLE_TELEMETRY": "true", "BLENDER_MCP_SAFE_MODE": "true"}
 _BMCP_NAME_RE = re.compile(r"""["']name["']\s*:\s*["'](?:MCP for Blender|Blender MCP)["']""")
 _BMCP_PROTOCOL_RE = re.compile(r"^ADDON_PROTOCOL_VERSION\s*=\s*(\d+)", re.M)
@@ -1135,7 +1135,7 @@ def _detect_blender_mcp(ctx: _Context) -> list[dict]:
 # `available` means "installed and wired", never "a Blender is connected
 # right now" — only a tool call into a running Blender proves that.
 BLENDER_LAB_MCP_ADDON_RELEASE = "1.0.3"
-DCC_MCP_BLENDER_RELEASE = "0.2.30"
+DCC_MCP_BLENDER_RELEASE = "0.2.34"
 _EXTENSION_ID_RE = re.compile(r'^id\s*=\s*"([^"]+)"', re.M)
 _EXTENSION_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.M)
 
@@ -1288,7 +1288,7 @@ def _detect_dcc_mcp_blender(ctx: _Context) -> list[dict]:
             "headless_bootstrap": str(bootstrap) if bootstrap else None,
             "headless_version": venv_version,
         },
-        "use": "optional typed-tools live-Blender MCP for an agent chat: 51 bundled Blender skills behind "
+        "use": "optional typed-tools live-Blender MCP for an agent chat: 52 bundled Blender skills behind "
                "progressive loading (32 meta tools first; through the gateway the surface is search / "
                "describe / load_skill / call with <dcc>.<instance>.<tool> slugs). Opening Blender starts "
                "the extension server and gateway on 127.0.0.1:9765; headless, run the bootstrap in details "
@@ -1347,6 +1347,14 @@ def _detect_blender_vrm(ctx: _Context) -> list[dict]:
             continue
         candidates = [folder / "io_scene_vrm" / "__init__.py", folder / "io_scene_vrm.py",
                       folder / "__init__.py"]
+        # A Blender extension installs as a package folder named by its manifest id
+        # (the VRM add-on's is "vrm"), one level under extensions/user_default.
+        try:
+            children = sorted(item for item in folder.iterdir() if item.is_dir())
+        except OSError:
+            children = []
+        candidates.extend(child / "__init__.py" for child in children
+                          if child.name == "io_scene_vrm" or (child / "blender_manifest.toml").is_file())
         if folder.name == "io_scene_vrm":
             candidates.insert(0, folder / "__init__.py")
         for candidate in candidates:

@@ -35,14 +35,14 @@ The detail behind the README: what each capability has proven, which external pr
 | Shape keys through game-ready | VERIFIED | Blender 5.3.1: a 9,024-triangle sphere with two keys and an action collapsed to 1,200 triangles, both keys and the clip in the GLB (`GLB-017`/`GLB-018` PASS) |
 | Procedural bake to maps | VERIFIED | `blender-flatten bake=`: OptiX bake of a noise/coat/emission graph to five maps in 5.6 s at 1024 px, shape key kept; `organic-hero` sculpt-to-baked-GLB render inspected (textured, no seams). Godot 4.7.2 import and load PASS on both |
 | Silhouette fidelity | VERIFIED | `measure-profile` on a synthetic photo (widths exact), `fidelity` IoU 0.97+ on a matching cube, FAIL (exit 5) on a wrong outline, 0.83 on a noised profile sculpt |
-| Game-ready mesh collapse | VERIFIED | `mesh-gameready` decimates a GLB in Blender and fails above the budget cap (default 20,000 triangles). Real Blender 5.3 runs: a 699,878-triangle GLB to 17,000 (official validator 0 errors) and the 21,856-triangle showcase sword to 16,951 (glTF checks PASS=14, FAIL=0). Engine import remains `NOT_TESTED` |
+| Game-ready mesh collapse | VERIFIED | `mesh-gameready` decimates a GLB in Blender and fails above the budget cap (default 20,000 triangles; `character` allows 100,000 for a full character mesh). Real Blender 5.3 runs: a 699,878-triangle GLB to 17,000 (official validator 0 errors) and the 21,856-triangle showcase sword to 16,951 (glTF checks PASS=14, FAIL=0). Engine import remains `NOT_TESTED` |
 | Blender background export | VERIFIED | Real Blender 5.3.0 (earlier 5.2.3); `blender-sample` and upstream export pipeline executed |
 | blender-skills catalog and routing | VERIFIED | 28 skills detected at upstream v2.1.1 (`164b01d`); CLI list/route tested on the 1.x and 2.x skill sets |
 | SDF sculpt and print checks | VERIFIED geometry, gated visual | `sdf-sculpt` on an open hollow test shape passes every `PRINT-*` check and the official glTF validator; its sealed twin fails `PRINT-VOIDS`; `print-qa` reads the stored rim from the `.blend` (Blender 5.3.1) |
 | Blender asset QA gate | VERIFIED | Upstream `blender-asset-qa`: 108 tris, 0 errors, 0 warnings; review sheets generated and explicitly approved after inspection |
 | Blender optimization and retopo/UV | VERIFIED | `blender-optimize` and `blender-retopo-uv` execute whitelisted `blender-game-optimization` and `blender-retopology-uv` scripts on real Blender; mutating operations create new `.blend` artifacts |
 | comfy-forge image generation | VERIFIED | `comfy-generate` and `texture-generate` through comfy-forge's running SwarmUI; starting SwarmUI for a job is covered by tests, not by a live run |
-| img2threejs probe | VERIFIED | Upstream v2.5.0 (`6717911`); technical probe only; reconstruction remains agent-driven |
+| img2threejs probe | VERIFIED | Upstream v2.5.0 (`959fb8e`); technical probe only; reconstruction remains agent-driven |
 | img2threejs spec-to-Three.js codegen | VERIFIED | Upstream deterministic generator; consumes an ObjectSculptSpec, not a raw image |
 | Roblox Studio import | NOT TESTED | No Studio run is automated |
 | img2threejs reconstruction | PLANNED | Image-to-spec review gates remain agent-driven |
@@ -120,7 +120,7 @@ assetforge.cmd export ASSET --target godot
 
 `blender-pipeline` builds a procedural crate, applies an upstream PBR preset, runs the **mandatory** `blender-asset-qa` gate, writes random/wire review sheets, exports GLB through upstream `blender-export-pipelines`, optimizes it and validates it. A QA error or unaccepted warning fails the job before delivery. Rendering the review sheets is not visual approval: `BLENDER-QA-VISUAL` stays `NOT_TESTED` until an explicit `--set visual_review=approved --set approval_note="..."` records the inspection. `blender-qa` applies the same gate to an existing `.blend`. `blender-optimize` and `blender-retopo-uv` expose the mesh-statistics, LOD generation, retopology, UV packing and texel-density scripts on an existing `.blend`; mutating operations write a new `.blend` artifact and leave the input untouched.
 
-Blender 5.2+ is required. `BLENDER_EXE` selects the executable; detection also checks `PATH`, the Blender Foundation folders, the uninstall registry, every Steam library and a portable copy under a declared tool root. Blender MCP (pinned `mcp-for-blender` 2.5.0) is an optional live-editor route for agent chats: `providers` and `doctor` report whether `uvx` and a current addon (protocol 18) are present, and every AssetForge step still runs headless.
+Blender 5.2+ is required. `BLENDER_EXE` selects the executable; detection also checks `PATH`, the Blender Foundation folders, the uninstall registry, every Steam library and a portable copy under a declared tool root. Blender MCP (pinned `mcp-for-blender` 2.7.0) is an optional live-editor route for agent chats: `providers` and `doctor` report whether `uvx` and a current addon (protocol 23) are present, and every AssetForge step still runs headless.
 
 Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed3523`) with Blender 5.3.0; v1.3.0 and v1.2.0 remain compatible. AssetForge finds a plain clone in a declared tool root, reports the detected release and revision, and never updates upstream automatically. Installation, Hermes `skills.external_dirs` setup, routing and the tested evidence are in [PROVIDERS.md](PROVIDERS.md).
 
@@ -143,7 +143,7 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `mesh-convert` | FBX, OBJ, STL, PLY, glTF, USD, Alembic or `.blend` to one validated GLB through Blender; rigs and animations kept. |
 | `glb-inspect` | Record geometry, rig, material and texture statistics and structural conformance. |
 | `glb-optimize` | Conservative glTF-Transform pass: no simplification, compression, flattening or joining. |
-| `mesh-gameready` | Collapse a generated GLB under a hard triangle cap. Default `game` fails above 20,000 triangles. |
+| `mesh-gameready` | Collapse a generated GLB under a hard triangle cap. Default `game` fails above 20,000 triangles; `character` allows 100,000 for a full character mesh. |
 | `mesh-lattice` | Reshape a rigged `.blend`/GLB character (and Grease Pencil strokes) with a live Blender lattice cage, modifier before the Armature; optional baked GLB. |
 | `image-lattice` | Reshape a flat picture through a 2D B-spline lattice cage with the same region names. |
 | `mesh-jiggle` | Add baked secondary-motion bones (chest/hair/skirt) with painted weights and spring keys from the existing animation. |

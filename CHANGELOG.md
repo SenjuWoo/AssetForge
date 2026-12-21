@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.28.0 — 2026-12-21
+
+Character budget, current Blender/Unity/GIMP pins, the VRM add-on, and MCP wiring that starts on Windows.
+
+### Added
+
+- `mesh-gameready` budget `character`: 100,000 triangles and texture 2048 for a full character mesh on Unity, Godot or Unreal (not a Roblox mesh). `game` stays the default at 20,000; `hero` 30,000 and `accessory` 4,000 are unchanged. A request above the budget is still refused before Blender starts.
+- `blender-vrm-addon` now finds a Blender 4.2+ extension install: the VRM add-on's extension id is `vrm`, not `io_scene_vrm`, so the scan checks extension package folders too. The add-on (4.10.6) was installed on the development machine and `doctor` reports it available.
+
+### Changed
+
+- Blender MCP (`mcp-for-blender`) pin 2.6.7 -> 2.7.0: addon 2.11, protocol 23 (the provider now requires 23), 14 tools (`rig_model` added).
+- Unity-MCP CLI and plug-in pin 2.1.0 -> 2.1.1 (`engines.UNITY_MCP_VERSION`).
+- img2threejs tested revision `6717911` -> `959fb8e` (v2.5.0; only a download-stats workflow and the npm CLI version changed; probe and codegen recipes rerun).
+- `assetforge mcp --print-config` names a command a stdio host can spawn without a shell: on Windows the running interpreter (`python -m assetforge mcp`) instead of the `assetforge` command, which is a `.cmd` shim there and fails to start; the Claude Code line quotes a command path with spaces.
+- `upstreams.json`: dcc-mcp-blender hold lifted and 0.2.30 -> 0.2.34 (core 0.22.6, extension and headless venv updated, live gateway search proved a backend tool and 52 skills); the `.tools/gimp-mcp` checkout updated from 0.9.0 to 0.12.0 to match the plug-in (the version-mismatch warning is gone); new `blender-vrm-addon` entry; comfy-forge (0.18.4) and FFmpeg (9.0.1-11) manual rows corrected to the installed versions.
+- Docs updated to match (`PROVIDERS`, `GAME-READY`, `RECIPES`, `CAPABILITIES`, `UPSTREAM-EVALUATIONS`, `AGENT-SURFACE`, `README`).
+
 ## 0.27.0 — 2026-12-18
 
 Sound effects: a stray second hit in a one-shot's tail is caught.

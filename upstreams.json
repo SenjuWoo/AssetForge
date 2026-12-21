@@ -78,15 +78,15 @@
       "id": "mcp-for-blender",
       "kind": "pypi",
       "source": "mcp-for-blender",
-      "tested": "2.6.7",
+      "tested": "2.7.0",
       "adopt": "src/assetforge/providers.py",
-      "note": "Run pinned through uvx; same pin as the bundle catalog."
+      "note": "Run pinned through uvx."
     },
     {
       "id": "unity-mcp-cli",
       "kind": "npm",
       "source": "unity-mcp-cli",
-      "tested": "2.1.0",
+      "tested": "2.1.1",
       "adopt": "src/assetforge/engines.py",
       "note": "UNITY_MCP_VERSION: the CLI and plug-in version in the install hint for a Unity project."
     },
@@ -110,7 +110,7 @@
       "id": "img2threejs",
       "kind": "github-commit",
       "source": "img2threejs/img2threejs",
-      "tested": "6717911d843785cbd9c7f5dadc2f1730c4fc4830",
+      "tested": "959fb8ee7efb1d6a3fa29c670866517c60c0814f",
       "adopt": "docs/PROVIDERS.md",
       "note": "Tested revision of v2.5.0; detected in a tool root or under ~/.img2threejs/releases."
     },
@@ -230,10 +230,17 @@
       "id": "dcc-mcp-blender",
       "kind": "github-release",
       "source": "dcc-mcp/dcc-mcp-blender",
-      "tested": "0.2.30",
+      "tested": "0.2.34",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Extension addon and wheel installed at this release.",
-      "hold": "0.2.31 needs dcc-mcp-core 0.22.2 (installed 0.20.55) and no AssetForge recipe calls it; lifts in a session cleared to reinstall it in the Blender user profile and the headless venv and rerun the live gateway proof."
+      "note": "Extension addon and wheel installed at this release; runs with dcc-mcp-core 0.22.6."
+    },
+    {
+      "id": "blender-vrm-addon",
+      "kind": "github-release",
+      "source": "saturday06/VRM-Addon-for-Blender",
+      "tested": "v4.10.6",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "Blender extension zip; installed for .vrm import/export, detected read-only."
     },
     {
       "id": "blender-lab-mcp",
@@ -279,7 +286,7 @@
       "id": "ffmpeg",
       "kind": "manual",
       "source": "https://ffmpeg.org/",
-      "tested": "9.0.2",
+      "tested": "9.0.1-11-ge47273f4d9-20260831",
       "adopt": "docs/PROVIDERS.md",
       "note": "Version shown by ffmpeg -version."
     },
@@ -295,9 +302,9 @@
       "id": "comfy-forge",
       "kind": "manual",
       "source": "comfy-forge",
-      "tested": "0.8.0",
+      "tested": "0.18.4",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Sibling tool root; version shown in its VERSION file."
+      "note": "Sibling tool root; version shown in its VERSION file (detected at 0.18.4; the image, music and image-to-3D adapters were last run end to end on 0.8.0)."
     }
   ]
 }

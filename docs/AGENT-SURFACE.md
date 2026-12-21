@@ -51,6 +51,8 @@ python forge_mcp.py               the same server, for hosts that register a fil
 python forge_mcp.py --check       self-check without a host
 ```
 
+`--print-config` names a command a stdio host can spawn without a shell: `assetforge` on POSIX, and the interpreter running the command (`python -m assetforge mcp`) on Windows, where the PATH launcher is a `.cmd` shim and cannot be the spawned program.
+
 Standard library only, like the rest of AssetForge: the server speaks JSON-RPC over stdio and shells out to the CLI, so a tool call, a terminal command and a script all run identical code with identical exit codes. Both protocol eras are served: modern clients (2026-07-28: stateless, `server/discover`, `protocolVersion` in each request's `_meta`, `resultType: "complete"` answers) and legacy clients (`initialize` handshake, 2024-11-05 to 2025-11-25). Requests run on a thread pool, so a recipe taking minutes does not block a `ping`; at EOF the server drains in-flight calls before exiting.
 
 Tools (all prefixed `assetforge_` by hosts):

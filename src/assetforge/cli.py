@@ -850,10 +850,15 @@ def cmd_mcp(args) -> int:
 
         forge_root = Path(__file__).resolve().parents[2]
         entry = shutil.which("assetforge")
-        if entry:
+        # On Windows the PATH launcher is a .cmd shim (or a POSIX-only script),
+        # which a stdio MCP host spawns without a shell and fails to start. The
+        # interpreter running this command always starts the server.
+        if entry and os.name != "nt":
             command, mcp_args = "assetforge", ["mcp"]
         else:
             command, mcp_args = sys.executable, ["-m", "assetforge", "mcp"]
+        cli_command = f'"{command}"' if " " in command else command
+        cli_args = " ".join(f'"{arg}"' if " " in arg else arg for arg in mcp_args)
         print(json.dumps({"mcpServers": {"assetforge": {
             "command": command, "args": mcp_args,
             "env": {"ASSETFORGE_PROJECT": "<folder with assetforge.json, optional>"}}}}, indent=2))
@@ -861,7 +866,7 @@ def cmd_mcp(args) -> int:
               f"command = {json.dumps(command)}\nargs = {json.dumps(mcp_args)}\n")
         print("# Grok (~/.grok/config.toml) takes the same table as Codex.\n")
         print("# Antigravity (~/.gemini/config/mcp_config.json) and Kimi (~/.kimi-code/mcp.json) take the mcpServers JSON above.\n")
-        print(f"# Claude Code\nclaude mcp add assetforge -- {command} {' '.join(mcp_args)}\n")
+        print(f"# Claude Code\nclaude mcp add assetforge -- {cli_command} {cli_args}\n")
         print("# Hermes (config.yaml)\nmcp_servers:\n  assetforge:\n"
               f"    command: {command}\n    args: {json.dumps(mcp_args)}\n")
         print(f"# Or the standalone bridge in a source checkout:\n#   command: {sys.executable}\n#   args: [\"{forge_root / 'forge_mcp.py'}\"]")

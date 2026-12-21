@@ -1,4 +1,4 @@
-"""Triangle and texture caps for one generated prop.
+"""Triangle and texture caps for one generated prop or character.
 
 Engines count triangles. A quad is two. The default cap is 20,000 triangles:
 the Roblox MeshPart ceiling (Creator Hub general specifications, updated
@@ -6,6 +6,8 @@ the Roblox MeshPart ceiling (Creator Hub general specifications, updated
 Unreal, which publish no single axe number. hero (30,000) is a close-up
 override and is not a Roblox mesh. accessory (4,000) is the Roblox worn
 accessory ceiling (rigid accessory specifications, updated 2026-06-16).
+character (100,000) is this pipeline's ceiling for a full character mesh on
+Unity, Godot or Unreal; it is not an engine limit and not a Roblox mesh.
 
 A 700,000-triangle file is a sculpt. It is not a budget, and it does not ship.
 """
@@ -22,6 +24,7 @@ BUDGETS = {
     "game": {"tris": 20_000, "texture": 1024},
     "hero": {"tris": 30_000, "texture": 2048},
     "accessory": {"tris": 4_000, "texture": 1024},
+    "character": {"tris": 100_000, "texture": 2048},
 }
 
 

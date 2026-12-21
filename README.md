@@ -64,7 +64,7 @@ The installer needs Python 3.11 or newer (`python` or the `py` launcher) and wri
 |---|---|
 | Blender 5.2+ | `mesh-convert`, `mesh-gameready`, `mesh-lattice`, `sprite-render`, the `blender-*` recipes |
 | [blender-skills](https://github.com/EL4CTEO/blender-skills) | the Blender QA gate, PBR presets, export pipelines, LODs, retopology and UV packing |
-| Blender MCP 2.6.7 (`mcp-for-blender`, pinned, optional) | nothing in AssetForge — live-Blender control for an agent chat; `doctor` reports uvx and the addon protocol |
+| Blender MCP 2.7.0 (`mcp-for-blender`, pinned, optional) | nothing in AssetForge — live-Blender control for an agent chat; `doctor` reports uvx and the addon protocol |
 | Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize`, official glTF conformance, the `glb-web` decode check |
 | [gltfpack](https://github.com/zeux/meshoptimizer) 1.3 (`assetforge tool-setup gltfpack`) | `glb-web` |
 | [Terrain3D](https://github.com/TokisanGames/Terrain3D) 1.1.0 (`assetforge tool-setup terrain3d`) | `terrain-generate --set target=godot` |
@@ -115,7 +115,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 |---|---|
 | Any mesh to one validated GLB | `mesh-convert` (FBX, OBJ, STL, PLY, glTF, USD, Alembic, `.blend`; rigs and animations kept) |
 | Inspect, validate, optimize a GLB | `glb-inspect`, `glb-optimize` |
-| Under a triangle budget | `mesh-gameready` (`budget=game` 20,000, `hero` 30,000, `accessory` 4,000) |
+| Under a triangle budget | `mesh-gameready` (`budget=game` 20,000, `hero` 30,000, `accessory` 4,000, `character` 100,000) |
 | Reshape a character's proportions | `mesh-lattice` (3D/Grease Pencil cage in Blender), `image-lattice` (2D cage on a picture): `region=hips\|thighs\|chest\|waist\|belly\|glutes\|hourglass` |
 | Secondary motion for chest, hair, skirts | `mesh-jiggle` (secondary bones + baked spring keys, no addon at runtime) |
 | Motion on your character | `motion-generate` (text to BVH, Kimodo), then `motion-retarget` (BVH onto your rig, animated GLB) |

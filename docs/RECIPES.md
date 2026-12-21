@@ -123,19 +123,20 @@ Import a GLB in Blender, collapse it under a hard triangle cap, shrink textures,
 
 | Parameter | Type | Default |
 | --- | --- | --- |
-| `budget` | `game`, `hero`, `accessory` | `game` (20,000 triangles, texture 1024) |
+| `budget` | `game`, `hero`, `accessory`, `character` | `game` (20,000 triangles, texture 1024) |
 | `tris` | integer | `0` (use the budget; a value above the cap is rejected) |
 | `texture` | integer | `0` (use the budget; a larger request is clamped down) |
 | `animations` | boolean | `true` (keep skeletal and morph animation; shape keys are rebuilt on the collapsed mesh) |
 | `expect_genus` | string | empty (report only; a number fails `GLB-019` on another genus) |
 | `timeout` | integer | `900` |
 
-`hero` is 30,000 triangles and texture 2048. It is not a Roblox mesh. `accessory` is 4,000 triangles and texture 1024.
+`hero` is 30,000 triangles and texture 2048. It is not a Roblox mesh. `accessory` is 4,000 triangles and texture 1024. `character` is 100,000 triangles and texture 2048, this pipeline's ceiling for a full character mesh on Unity, Godot or Unreal; it is not a Roblox mesh.
 
 ```bash
 assetforge run mesh-gameready --input mesh=model.glb
 assetforge run mesh-gameready --input mesh=model.glb --set budget=hero
 assetforge run mesh-gameready --input mesh=model.glb --set budget=accessory
+assetforge run mesh-gameready --input mesh=model.glb --set budget=character
 ```
 
 Needs the Blender provider. Missing Blender exits `4`. `glb-optimize` is a different, conservative pass and does not replace this recipe.

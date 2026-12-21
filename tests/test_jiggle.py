@@ -449,6 +449,29 @@ class VrmDetectorTests(unittest.TestCase):
             self.assertFalse(found["available"])
             self.assertIn("BLENDER_VRM_ADDON_DIR", found["reason"])
 
+    def test_extension_install_folder_is_found_without_the_env(self):
+        # Blender 4.2+ extensions install as extensions/user_default/<manifest id>/;
+        # the VRM add-on's id is "vrm", not "io_scene_vrm".
+        import os
+        from unittest import mock
+
+        from assetforge import providers as prov
+
+        with tempfile.TemporaryDirectory() as tmp:
+            extensions = Path(tmp) / "extensions" / "user_default"
+            package = extensions / "vrm"
+            package.mkdir(parents=True)
+            (package / "__init__.py").write_text(
+                'bl_info = {\n    "name": "VRM format",\n    "version": (4, 10, 6),\n}\n', encoding="utf-8")
+            (package / "blender_manifest.toml").write_text(
+                'schema_version = "1.0.0"\nid = "vrm"\nversion = "4.10.6"\n', encoding="utf-8")
+            env = {key: value for key, value in os.environ.items() if key != "BLENDER_VRM_ADDON_DIR"}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(prov, "_blender_mcp_addon_dirs", lambda: [extensions]):
+                found = prov.get("blender-vrm-addon")
+            self.assertTrue(found["available"], found)
+            self.assertEqual(found["version"], "4.10.6")
+
 
 if __name__ == "__main__":
     unittest.main()
