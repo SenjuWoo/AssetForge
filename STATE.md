@@ -3,11 +3,11 @@
 Current truth only. Release narrative: `CHANGELOG.md` and git history. Open work: `PLAN.md`.
 Test counts: see the gate's own output.
 
-- **Version:** 0.30.0 in the tree (budgets, routing, fast refusals; see `CHANGELOG.md`), committed locally, not pushed or released.
-- **Last known-good release:** tag `v0.29.1` (`3883249`): CI and CodeQL green, release zip attested and equal to a local rebuild, installed on this PC. Rollback `v0.29.0`.
+- **Version:** 0.30.1 (Blender renders no longer write the open `.blend` path into the PNG). Released when tag `v0.30.1` exists; otherwise finish `RELEASE.md` from step 2.
+- **Last known-good release:** tag `v0.30.0` (`0ab47c7`): CI and CodeQL green, release zip attested and equal to `SHA256SUMS`, installed on this PC.
 - **CharBaby WIP (optional):** CharBaby 0.1.0 at `.tools/charbaby` (`cc93f6225e5e929a9e40f76e92c49c9fb28e04a9`; pinned in `providers.CHARBABY_PIN` and `upstreams.json`, drift reported by `providers --full` as `revision`/`pin_matches`) with its isolated `.venv`; MPFB assets, `faceunits01` and `visemes01` target packs are copied into Blender's extension user-data (and `.tools/charbaby/mpfb-data`). The worker, recipe, body fit and mocked contract tests exist; a raw portrait build was run by hand through CharBaby (base 67 morphs after the target packs, skin and hair), but no full `character-generate` job has completed through AssetForge and no game-budget/engine-import/preview approval exists. `CHARACTER-VISUAL` stays `NOT_TESTED`.
-- **NEXT ACTION:** release 0.30.0 by `RELEASE.md` when the owner says so, then PLAN.md C1 (CharBaby WIP validation), Q1 organic hero, U1 Unity engine-check once licensed, M6 VRM/Rigify retarget, and the later terrain items.
-- **Machine (2026-12-22):** Blender 5.3.1 with Blender MCP addon 2.11 (server 2.7.0 via uvx), VRM Add-on 4.10.6, dcc-mcp-blender 0.2.34, Blender Lab MCP 1.0.3; GIMP 3.2.6 with gimp-mcp 0.12.0 (checkout in `.tools/gimp-mcp`); Godot 4.8; Unity 6000.7.0f1 (no licence); Unreal 5.9; img2threejs 2.5.0 at `959fb8ee`; comfy-forge 0.18.4; FFmpeg 9.1; uv/uvx 0.13.5; gltfpack 1.3 and Terrain3D 1.1.0 in `.tools`.
+- **NEXT ACTION:** PLAN.md C1 (CharBaby WIP validation), Q1 organic hero, U1 Unity engine-check once licensed, M6 VRM/Rigify retarget, and the later terrain items.
+- **Machine (2026-12-22):** Blender 5.3.1 with Blender MCP addon 2.11 (server 2.7.0 via uvx), VRM Add-on 4.10.6, dcc-mcp-blender 0.2.34, Blender Lab MCP 1.0.3; GIMP 3.2.6 with gimp-mcp 0.12.0 (checkout in `.tools/gimp-mcp`); Godot 4.8; Unity 6000.7.0f1 (no licence); Unreal 5.9; img2threejs 2.5.0 at `959fb8ee`; comfy-forge 0.19.0; FFmpeg 9.1; uv/uvx 0.13.5; gltfpack 1.3 and Terrain3D 1.1.0 in `.tools`.
 
 ## Engine and tool facts (from 0.22.0-0.23.0, still valid)
 
@@ -15,7 +15,7 @@ Test counts: see the gate's own output.
 
 ## Open limits (evidence gaps, not known defects)
 
-- `comfy-3d` end to end unproven live (four attempts hit a shared GPU); PLAN G1. Provider detection rechecked with comfy-forge 0.18.4; the image, music and image-to-3D adapters were last run end to end on 0.8.0.
+- `comfy-3d` end to end unproven live (four attempts hit a shared GPU); PLAN G1. Provider detection rechecked with comfy-forge 0.19.0; the image, music and image-to-3D adapters were last run end to end on 0.8.0.
 - SwarmUI started by AssetForge for an image job is covered by mocked tests only.
 - Roblox Studio and Unity imports never executed; `engine-check` proves Godot import/load and Unreal import, not rendering. The Unreal MCP route was not handshaken against a running editor.
 - Blender MCP 2.7.0 live Blender tool calls and the dcc-mcp-blender GUI route were not rerun on the new versions (tools/list and the headless gateway proof only).
