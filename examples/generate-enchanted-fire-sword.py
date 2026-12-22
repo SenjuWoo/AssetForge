@@ -397,6 +397,7 @@ def main():
     scene = bpy.context.scene
     scene.render.filepath = args.png
     scene.render.image_settings.file_format = "PNG"
+    bpy.context.scene.render.use_stamp_filename = False  # Blender writes the open .blend's full path into the PNG
     bpy.ops.render.render(write_still=True)
     print(json.dumps({
         "blend": args.blend,

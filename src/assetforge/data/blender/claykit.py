@@ -143,6 +143,7 @@ def render_still(scene, path: str, width: int, height: int) -> str:
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = path
+    bpy.context.scene.render.use_stamp_filename = False  # Blender writes the open .blend's full path into the PNG
     bpy.ops.render.render(write_still=True)
     if not os.path.isfile(path):
         raise RuntimeError(f"the render reported success but wrote no file: {path}")

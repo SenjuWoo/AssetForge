@@ -45,6 +45,7 @@ def _still(scene, path):
     reports success either way."""
     path = os.path.abspath(path)
     scene.render.filepath = path
+    bpy.context.scene.render.use_stamp_filename = False  # Blender writes the open .blend's full path into the PNG
     bpy.ops.render.render(write_still=True)
     if not os.path.isfile(path):
         raise RuntimeError(f"the render reported success but wrote no file: {path}")

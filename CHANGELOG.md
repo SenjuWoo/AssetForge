@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Pictures rendered through Blender no longer carry the full path of the open `.blend` in their PNG metadata, and the example sword picture is stripped of it.
+
 ## 0.30.0 — 2026-12-22
 
 Budgets that follow the engine instead of holding you down, better routing, and wrong input answered in a moment instead of a minute.
