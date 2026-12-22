@@ -300,3 +300,9 @@ The bundle's `upstream_watch.py` compared every `upstreams.json` entry with upst
 | [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) | server checkout 0.9.0 vs plug-in 0.12.0 | **both 0.12.0** | `.tools/gimp-mcp` replaced from the v0.12.0 tag and the plug-in reinstalled from it; `assetforge gimp-mcp --root .tools/gimp-mcp` reported server 0.12.0, listed 86 tools, `get_gimp_info` returned `mcp_plugin_version` 0.12.0 on GIMP 3.2.6 with no version-mismatch warning, and the headless GIMP ended with the session. | **Fixed.** The server comes from `--root`, so it has to match the plug-in. |
 | [comfy-forge](https://github.com/SenjuWoo/comfy-forge) | manifest said 0.8.0 | **0.18.4 installed** | `doctor` detects 0.18.4 PASS; the image, music and image-to-3D adapters were last run end to end on 0.8.0. | **Manifest corrected.** |
 | [FFmpeg](https://ffmpeg.org/) | manifest said 9.0.2 | **9.0.1-11-ge47273f4d9-20260831 installed** | `doctor` reports this build PASS. | **Manifest corrected.** |
+
+## 2026-12-22: CharBaby pin
+
+| Project | Licence | Upstream state 2026-12-22 | Decision for AssetForge |
+|---|---|---|---|
+| [CharBaby](https://github.com/directed-games/charbaby) | MIT | commit `cc93f6225e5e929a9e40f76e92c49c9fb28e04a9` (2026-12-20), version 0.1.0, no tagged release | **Pinned as a WIP optional provider** for `character-generate` only. Upstream is under active development; `providers.CHARBABY_PIN` records the tested commit, and `providers` reports the checkout's `revision` and `pin_matches` so drift is visible. Re-run the contract and visual checks before moving the pin. Nothing is vendored; the checkout and its isolated `.venv` stay in `.tools/charbaby/`. |

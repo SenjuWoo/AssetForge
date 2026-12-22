@@ -299,6 +299,14 @@
       "note": "Version shown by gimp --version; 3.2 or newer required."
     },
     {
+      "id": "charbaby",
+      "kind": "github-commit",
+      "source": "directed-games/charbaby",
+      "tested": "cc93f6225e5e929a9e40f76e92c49c9fb28e04a9",
+      "adopt": "src/assetforge/providers.py",
+      "note": "WIP optional charbaby provider; tested revision of 0.1.0 (2026-12-20), no tagged release upstream."
+    },
+    {
       "id": "comfy-forge",
       "kind": "manual",
       "source": "comfy-forge",

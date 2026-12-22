@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.1 — 2026-12-22
+
+### Fixed
+- Pin the WIP CharBaby provider to the tested upstream commit `cc93f6225e5e929a9e40f76e92c49c9fb28e04a9` (directed-games/charbaby 0.1.0, 2026-12-20) now that it is under active development. `providers` now reports `upstream`, `pinned_commit`, the checkout's `revision` and `pin_matches` without importing PyTorch or touching the GPU. `upstreams.json` and the provider docs carry the same pin.
+
 ## 0.29.0 — 2026-12-22
 
 ### Added (WIP)

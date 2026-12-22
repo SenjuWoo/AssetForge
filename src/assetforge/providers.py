@@ -1396,6 +1396,12 @@ def _detect_blender_vrm(ctx: _Context) -> list[dict]:
     }]
 
 
+CHARBABY_UPSTREAM = "https://github.com/directed-games/charbaby"
+# Tested revision of CharBaby 0.1.0 (2026-12-20). Upstream is under active
+# development; move this pin only after rerunning the contract and visual checks.
+CHARBABY_PIN = "cc93f6225e5e929a9e40f76e92c49c9fb28e04a9"
+
+
 def _detect_charbaby(ctx: _Context) -> list[dict]:
     """Check the source and isolated runtime without importing PyTorch or touching the GPU."""
     import tomllib
@@ -1412,12 +1418,15 @@ def _detect_charbaby(ctx: _Context) -> list[dict]:
             version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
         except (OSError, ValueError, KeyError, TypeError):
             missing.append("valid pyproject.toml version")
+    revision = blenderskills.revision(root) if root.is_dir() else None
     return [{
         "id": "charbaby", "title": "CharBaby (rigged characters)", "kind": "owner",
         "available": not missing, "version": version, "path": str(root) if not missing else None,
         "reason": (f"missing {', '.join(missing)} in {root}; set CHARBABY_ROOT to a checkout with its .venv"
                    if missing else ""),
-        "capabilities": ["character.generate"], "details": {"python": str(python)},
+        "capabilities": ["character.generate"],
+        "details": {"python": str(python), "upstream": CHARBABY_UPSTREAM, "pinned_commit": CHARBABY_PIN,
+                    "revision": revision, "pin_matches": revision == CHARBABY_PIN},
         "use": "WIP optional route: reference photos to a rigged character with MPFB and Blender",
     }]
 

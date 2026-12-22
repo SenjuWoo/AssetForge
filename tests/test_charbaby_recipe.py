@@ -40,7 +40,14 @@ class CharacterRecipe(unittest.TestCase):
                 mock.patch.dict(os.environ, {"CHARBABY_ROOT": str(root / "missing")}):
             self.assertFalse(providers._detect_charbaby(None)[0]["available"])
             os.environ["CHARBABY_ROOT"] = str(root)
-            self.assertTrue(providers._detect_charbaby(None)[0]["available"])
+            info = providers._detect_charbaby(None)[0]
+            self.assertTrue(info["available"])
+            self.assertEqual(info["details"]["upstream"], providers.CHARBABY_UPSTREAM)
+            self.assertEqual(info["details"]["pinned_commit"], providers.CHARBABY_PIN)
+            self.assertFalse(info["details"]["pin_matches"])
+            with mock.patch.object(providers.blenderskills, "revision", return_value=providers.CHARBABY_PIN):
+                info = providers._detect_charbaby(None)[0]
+            self.assertTrue(info["details"]["pin_matches"])
             (root / exe).unlink()
             self.assertFalse(providers._detect_charbaby(None)[0]["available"])
 
