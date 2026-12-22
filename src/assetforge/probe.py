@@ -111,7 +111,8 @@ def _budget_fit(stats: dict) -> list[dict]:
         budgets = profile.get("budgets") or {}
         over = []
         for key, value in (("triangles", stats["triangles"]), ("vertices", stats["vertices"]),
-                           ("textures", stats["images"]), ("texture_size", stats["max_texture_size"])):
+                           ("textures", stats["images"]), ("texture_size", stats["max_texture_size"]),
+                           ("mesh_triangles", stats["max_mesh_triangles"])):
             limit = budgets.get(key)
             if limit and value > limit:
                 over.append(f"{key} {value} > {limit}")
@@ -154,16 +155,13 @@ def _probe_glb(path: Path) -> dict:
         "budget_fit": fits,
     }
     recommend = []
-    game = next((item for item in fits if item["target"] == "roblox"), None) or fits[0]
-    heavy = any("triangles" in entry or "texture_size" in entry for entry in game["over"])
-    if heavy:
-        reason = "over the game budget: " + ", ".join(game["over"])
-        if stats["animations"]:
-            reason += "; note that mesh-gameready does not carry animations over"
-        recommend.append(_step("mesh-gameready", reason, f"assetforge run mesh-gameready --input {_quote(path)}"))
-    else:
-        recommend.append(_step("glb-optimize", "within budget; weld and prune without changing the look",
-                               f"assetforge run glb-optimize --input {_quote(path)}"))
+    over = [f"{item['target']} ({', '.join(item['over'])})" for item in fits if item["over"]]
+    if over:
+        recommend.append(_step("mesh-gameready", f"over the published limit of {'; '.join(over)}; other engines set none, "
+                                                 "there use --set tris=<your budget> or leave it",
+                               f"assetforge run mesh-gameready --input {_quote(path)}"))
+    recommend.append(_step("glb-optimize", "weld and prune without changing the look or the triangle count",
+                           f"assetforge run glb-optimize --input {_quote(path)}"))
     recommend.append(_step("glb-web", "for a web page: meshopt geometry and KTX2 textures, usually several times smaller (engines keep the glb-optimize output)",
                            f"assetforge run glb-web --input {_quote(path)}"))
     recommend.append(_step("glb-inspect", "record the file as an asset with a validation report",

@@ -1109,7 +1109,9 @@ def _inspect(path: Path, parsed=None) -> dict:
     vertex_colors = False
     morph_targets = 0
     details = _image_details(doc, binary, Path(path).parent)
+    heaviest = 0
     for mesh in doc.get("meshes", []):
+        before = triangles
         for primitive in mesh.get("primitives", []):
             primitives += 1
             names = primitive.get("attributes") or {}
@@ -1122,6 +1124,7 @@ def _inspect(path: Path, parsed=None) -> dict:
             vertices += _accessor_count(doc, position) if position is not None else 0
             if position is not None and "NORMAL" not in (primitive.get("attributes") or {}):
                 missing_normals += 1
+        heaviest = max(heaviest, triangles - before)
     return {
         "file": str(path),
         "bytes": container["bytes"],
@@ -1133,6 +1136,7 @@ def _inspect(path: Path, parsed=None) -> dict:
         "meshes": len(doc.get("meshes", [])),
         "primitives": primitives,
         "triangles": triangles,
+        "max_mesh_triangles": heaviest,
         "vertices": vertices,
         "indices_present": all(
             primitive.get("indices") is not None

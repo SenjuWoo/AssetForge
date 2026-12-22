@@ -131,15 +131,19 @@ class ImageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             sources = []
-            for index in range(257):
+            for index in range(9):
                 path = root / f"{index:03d}.png"
-                Image.new("RGBA", (4, 4), (index % 256, 0, 0, 255)).save(path)
+                Image.new("RGBA", (4, 4), (index, 0, 0, 255)).save(path)
                 sources.append(path)
-            with self.assertRaises(images.ImageError) as caught:
-                images.make_atlas(sources, root / "atlas.png", root / "atlas.json")
-            self.assertIn("at most 256", str(caught.exception))
+            with mock.patch.object(images, "ATLAS_MAX_FRAMES", 8):
+                with self.assertRaises(images.ImageError) as caught:
+                    images.make_atlas(sources, root / "atlas.png", root / "atlas.json")
+            self.assertIn("at most 8", str(caught.exception))
+            # 0 columns picks a near-square sheet, so a long animation is not refused as one tall strip.
+            info = images.make_atlas(sources, root / "atlas.png", root / "atlas.json", columns=0, padding=0)
+            self.assertEqual((info["width"], info["height"]), (12, 12))
             with self.assertRaises(images.ImageError):
-                images.make_atlas(sources[:1], root / "atlas.png", root / "atlas.json", columns=0)
+                images.make_atlas(sources[:1], root / "atlas.png", root / "atlas.json", columns=-1)
             with self.assertRaises(images.ImageError):
                 images.make_atlas(sources[:1], root / "atlas.png", root / "atlas.json", padding=-1)
             with mock.patch.object(images, "ATLAS_MAX_SIDE", 7):

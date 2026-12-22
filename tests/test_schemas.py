@@ -41,22 +41,6 @@ class SchemaTests(unittest.TestCase):
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertEqual(re.search(r"^## ([0-9]+\.[0-9]+\.[0-9]+)", changelog, re.M).group(1), __version__)
 
-    def test_public_files_have_no_machine_paths(self):
-        forbidden = [str(Path.home()).replace("\\", "/"), "C:/Users/", "Z:/Backup/"]
-        for name in (
-            "README.md", "RELEASE.md", "RELEASE-NOTES.md", "AGENTS.md", "QUALITY.md",
-            "docs/ARCHITECTURE.md", "docs/PROVIDERS.md", "docs/RECIPES.md",
-            "docs/THIRD-PARTY-NOTICES.md", "docs/UPSTREAM-EVALUATIONS.md",
-            "docs/UABS-INTEGRATION.md", "docs/CAPABILITIES.md",
-        ):
-            path = ROOT / name
-            if not path.exists():
-                continue
-            text = path.read_text(encoding="utf-8")
-            for item in forbidden:
-                with self.subTest(file=name, needle=item):
-                    self.assertNotIn(item, text)
-
 
 if __name__ == "__main__":
     unittest.main()

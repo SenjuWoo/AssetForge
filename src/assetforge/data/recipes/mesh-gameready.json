@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "mesh-gameready",
   "title": "Make a generated GLB game-ready",
-  "description": "Import a GLB in Blender, collapse it under the triangle cap, shrink textures, then validate. The default budget game fails above 20000 triangles. A 700000-triangle sculpt does not ship. hero is 30000 and is not a Roblox mesh. accessory is 4000. character is 100000 for a full character mesh on Unity, Godot or Unreal; it is not a Roblox mesh. Shape keys and animations are kept: a keyed mesh is collapsed without its keys and they are rebuilt from the original by nearest-vertex averaging, with the action that drives them.",
+  "description": "Import a GLB in Blender, collapse it to a triangle budget, fit textures, then validate. Pick the budget for the engine: game (20000, Roblox's limit for one mesh, the default), accessory (4000, Roblox's worn-accessory limit), hero (30000), character (100000, texture 4096), or tris=<any number> for your own. full keeps every triangle and texel (Unreal Nanite, offline renders). Unity, Godot and Unreal set no cap. Shape keys and animations are kept: a keyed mesh is collapsed without its keys and they are rebuilt from the original by nearest-vertex averaging, with the action that drives them.",
   "input": {
     "name": "mesh",
     "kind": "mesh",
@@ -16,7 +16,8 @@
         "game",
         "hero",
         "accessory",
-        "character"
+        "character",
+        "full"
       ]
     },
     "tris": {

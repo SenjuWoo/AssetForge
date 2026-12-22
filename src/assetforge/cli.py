@@ -5,8 +5,8 @@ Exit codes are part of the public contract:
     4 provider unavailable, 5 validation or budget failure, 6 run failure.
 
 With `--json`, a successful command prints its report and a failing one
-prints exactly one `{"schema": 1, "error": {...}}` object on stdout (the
-plain `error: ...` line still goes to stderr, with the same exit code).
+prints exactly one `{"schema": 1, "error": {...}, "fix", "next"}` object on
+stdout; without it, one `error: ...` line on stderr.
 
 Imports of the working modules happen inside each command, so `--version`
 and `--help` start without loading the runner, the exporters or providers.
@@ -296,7 +296,8 @@ def cmd_doctor(args) -> int:
             checks.append({"id": f"{item['id']}-notice", "group": "providers", "status": "WARNING",
                            "detail": item["notice"], "fix": item["notice"]})
     failed = any(item["status"] == "FAIL" for item in checks)
-    degraded = any(item["status"] == "WARNING" for item in checks)
+    # A folder without a project is a next step, not a fault of the install.
+    degraded = any(item["status"] == "WARNING" and item["group"] != "project" for item in checks)
     report = {
         "schema": 1,
         "version": __version__,
@@ -457,19 +458,38 @@ def cmd_capabilities(args) -> int:
     return 0
 
 
+# Where a recipe's input comes from when the request starts with nothing on disk.
+_INPUT_FROM = {
+    "mesh": "a .glb: comfy-3d makes one from a picture, mesh-convert from FBX/OBJ/USD/.blend, sdf-sculpt from a "
+            "field document, or build it in Blender with bpy (any detail the engine takes) and export GLB",
+    "image": "a picture: comfy-generate makes one from a prompt, or use your own",
+}
+
+
 def cmd_plan(args) -> int:
     """Route a plain-language request to the recipes and commands that fit. Always one JSON object."""
-    from . import agent
+    from . import agent, providers
     from . import recipes as recipe_lib
 
     project, _ = _soft_project()
     request = " ".join(args.request)
+    available = {item["id"]: item for item in providers.detect_cached(project)}
     extra = []
     for item in recipe_lib.load_all(project, []).values():
-        text = " ".join(str(item.get(k) or "") for k in ("id", "title", "description", "summary", "kind", "category"))
-        extra.append({"kind": "recipe", "id": item["id"], "help": item.get("title", ""), "text": text,
+        row = _recipe_row(item, available)
+        extra.append({"kind": "recipe", "id": item["id"], "help": item.get("title", ""), "text": item.get("description", ""),
+                      **{key: row[key] for key in ("input", "ready", "needs") if row.get(key) is not None},
                       "next": f"assetforge recipes show {item['id']} --json"})
     result = agent.plan(request, build_parser(), "assetforge", extra, limit=6)
+    kinds = {row.get("input") for row in result["matches"]}
+    sources = {kind: text for kind, text in _INPUT_FROM.items() if kind in kinds}
+    if sources:
+        result["input_from"] = sources
+    engine = next((name for name in _profile_ids() if name in request.lower()), None)
+    if engine:
+        # The part a request about an engine leaves unsaid: package for it, then prove the import.
+        result["finish"] = [f"assetforge export <asset> --target {engine} --dry-run --json"] + (
+            [f"assetforge engine-check <file.glb> --engine {engine} --json"] if engine in ("godot", "unreal") else [])
     result["start"] = "assetforge probe <file-or-folder> names the recipes for an existing file"
     _emit(result)
     return 0
@@ -777,7 +797,7 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
     # The input kind stays in `recipes --json`; brief keeps id, title and readiness.
     rows = [{key: value for key, value in _recipe_row(recipe, available).items() if key != "input"}
             for recipe in sorted(recipe_lib.load_all(project, []).values(), key=lambda item: item["id"])]
-    ready = all(item.get("available") for item in items if item["id"] in ("pillow",)) and project is not None and not problem
+    ready = available["pillow"].get("available")
     state = "BLOCKED" if problem or sys.version_info < (3, 11) else "READY" if ready else "DEGRADED"
     if problem:
         following = f"repair or remove the project file ({problem}); `assetforge doctor --json` says which"
@@ -1004,6 +1024,7 @@ def cmd_engine_check(args) -> int:
     from pathlib import Path
 
     from . import adapters, providers
+    from . import glb as glb_lib
 
     source = Path(args.path)
     if not source.is_file():
@@ -1022,6 +1043,11 @@ def cmd_engine_check(args) -> int:
     }[args.engine]
     check = adapters.godot_import_check if args.engine == "godot" else adapters.unreal_import_check
     try:
+        try:
+            glb_lib.inspect_glb(source)
+        except glb_lib.GlbError as exc:
+            # No engine reads it either, and starting one to hear that takes up to a minute.
+            raise adapters.AdapterError(f"not a readable GLB, {label} was not started: {exc}") from exc
         result = check(provider, source, timeout=args.timeout)
     except adapters.AdapterError as exc:
         report = {"schema": 1, "source": str(source), "engine": args.engine, "engine_version": provider.get("version"),
@@ -1887,6 +1913,20 @@ def command_list(parser=None) -> list[dict]:
     return found
 
 
+def _recipe_help(args) -> str | None:
+    """What answers a rejected `run`: the contract of the recipe asked for (or the one it was a typo of),
+    else the list. None for every other command."""
+    import difflib
+
+    from . import recipes as recipe_lib
+
+    if getattr(args, "command", None) != "run":
+        return None
+    names = list(recipe_lib.load_all(_soft_project()[0], []))
+    meant = args.recipe if args.recipe in names else next(iter(difflib.get_close_matches(args.recipe, names, n=1)), None)
+    return f"assetforge recipes show {meant} --json" if meant else "assetforge recipes --json"
+
+
 def main(argv=None) -> int:
     global _JSON, _ARGV, _COMMAND
     _ARGV = list(sys.argv[1:] if argv is None else argv)
@@ -1910,7 +1950,7 @@ def main(argv=None) -> int:
         with providers.snapshot():
             return int(args.func(args))
     except RecipeError as exc:
-        return _fail(str(exc), EXIT_USAGE)
+        return _fail(str(exc), EXIT_USAGE, next_command=_recipe_help(args))
     except StoreError as exc:
         return _fail(str(exc), EXIT_NOT_FOUND)
     except KeyboardInterrupt:

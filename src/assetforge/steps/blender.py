@@ -63,9 +63,13 @@ def _blender_gameready(ctx: Context) -> dict:
     ]
     dropped = int((ctx.outputs.get("stats") or {}).get("animations") or 0) - stats["animations"]
     detail = (
-        f"{stats['triangles']} tris (cap {hard_cap}, asked {target_tris}); "
-        f"texture cap {texture_cap}; {len(shrunk)} texture(s) resized"
+        f"{stats['triangles']} tris (from {before}; cap {hard_cap or 'none'}, asked {target_tris or 'all'}); "
+        f"texture cap {texture_cap or 'none'}; {len(shrunk)} texture(s) resized"
     )
+    if not int(ctx.params.get("tris") or 0) and stats["triangles"] < before:
+        # Nobody chose this number: say whose it is, so a stronger engine is not held to it unknowingly.
+        whose = "Roblox's limit" if budget_name in ("game", "accessory") else "an AssetForge default"
+        detail += f"; collapsed to the {budget_name} budget ({whose}, not Unreal's, Unity's or Godot's): set tris for another, budget=full to keep all"
     if repaired["normals"] or repaired["tangents"]:
         detail += f"; {repaired['tangents']} tangent(s) and {repaired['normals']} normal(s) that were not unit length rewritten"
     morphs = report.get("morphs") or []

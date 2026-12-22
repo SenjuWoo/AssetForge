@@ -227,19 +227,44 @@ class EmbeddedTextures(Folder):
     def test_export_budget_measures_embedded_textures(self):
         project = Project.init(self.dir / "proj", "Tex")
         outcomes = {}
-        for size in (512, 2048):
+        for size in (512, 4097):
             proc = run_cli(["run", "glb-inspect", "--input", str(self.with_texture(size)), "--json"], project.root)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             asset = project.asset(json.loads(proc.stdout)["asset"]["id"])
             plan = exporters.export(project, asset, "roblox", dry_run=True)
             outcomes[size] = next(item for item in plan["checks"] if item["id"] == "BUDGET-TEXTURE_SIZE")
         self.assertEqual(outcomes[512]["status"], "PASS", outcomes[512])
-        self.assertEqual(outcomes[2048]["status"], "FAIL", outcomes[2048])
-        self.assertIn("2048x2048", outcomes[2048]["detail"])
+        # Roblox's published maximum is 4096 a side.
+        self.assertEqual(outcomes[4097]["status"], "FAIL", outcomes[4097])
+        self.assertIn("4097x4097", outcomes[4097]["detail"])
 
 
 class Probe(Folder):
-    def test_glb_over_budget_routes_to_gameready(self):
+    def test_the_roblox_triangle_limit_is_per_mesh(self):
+        # 0.29.1 summed every mesh and told a 61-mesh, 21,856-triangle prop it did not fit.
+        def model(meshes: int, triangles: int):
+            doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": list(range(meshes))}],
+                   "nodes": [{"mesh": i} for i in range(meshes)],
+                   "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]} for _ in range(meshes)],
+                   "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+                                 {"bufferView": 1, "componentType": 5125, "count": triangles * 3, "type": "SCALAR"}],
+                   "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                                   {"buffer": 0, "byteOffset": 36, "byteLength": triangles * 12}]}
+            binary = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0) + struct.pack("<3I", 0, 1, 2) * triangles
+            doc["buffers"] = [{"byteLength": len(binary)}]
+            return probe(write_glb(self.dir / f"m{meshes}.glb", doc, binary))
+
+        def roblox(report):
+            return next(item for item in report["facts"]["budget_fit"] if item["target"] == "roblox")
+
+        many = model(3, 15000)
+        self.assertEqual(many["facts"]["triangles"], 45000)
+        self.assertTrue(roblox(many)["fits"], roblox(many))
+        one = model(1, 20001)
+        self.assertFalse(roblox(one)["fits"])
+        self.assertEqual(one["recommend"][0]["recipe"], "mesh-gameready")
+
+    def test_glb_within_budget_routes_to_optimize(self):
         doc, binary = skinned_doc()
         doc["accessors"][1]["count"] = 3
         path = write_glb(self.dir / "small.glb", doc, binary)

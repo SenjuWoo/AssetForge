@@ -95,7 +95,9 @@ class EngineCheckCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             glb = make_glb(Path(tmp) / "triangle.glb")
             before = glb.read_bytes()
+            leftovers = set(Path(tempfile.gettempdir()).glob("assetforge-godot-*"))
             done = run_cli(["engine-check", str(glb), "--json"], Path(tmp))
+            self.assertEqual(set(Path(tempfile.gettempdir()).glob("assetforge-godot-*")), leftovers, "its project is removed")
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             report = json.loads(done.stdout)
             self.assertEqual(report["status"], "PASS")
@@ -112,15 +114,11 @@ class EngineCheckCommand(unittest.TestCase):
             broken.write_bytes(b"this is not a glb at all" * 8)
             done = run_cli(["engine-check", str(broken), "--json"], Path(tmp))
             self.assertEqual(done.returncode, cli.EXIT_VALIDATION, done.stdout + done.stderr)
-            self.assertEqual(json.loads(done.stdout)["status"], "FAIL")
-
-    @unittest.skipUnless(GODOT["available"], "Godot 4 is not installed")
-    def test_the_temporary_project_is_removed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            glb = make_glb(Path(tmp) / "triangle.glb")
-            leftovers = set(Path(tempfile.gettempdir()).glob("assetforge-godot-*"))
-            adapters.godot_import_check(GODOT, glb)
-            self.assertEqual(set(Path(tempfile.gettempdir()).glob("assetforge-godot-*")), leftovers)
+            report = json.loads(done.stdout)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertIn("Godot was not started", report["error"])
+            with self.assertRaises(adapters.AdapterError):
+                adapters.godot_import_check(GODOT, broken)
 
 
 if __name__ == "__main__":

@@ -54,30 +54,17 @@ def _open_edges(path: Path, eps: float = 1e-4) -> int:
 
 
 class BudgetTests(unittest.TestCase):
-    def test_default_game_cap_is_20000(self):
-        self.assertEqual(resolve_budget("game", 0, 0), (17000, 1024, 20000))
-        self.assertEqual(resolve_budget("hero", 0, 0), (25500, 2048, 30000))
+    def test_named_budgets_leave_headroom_under_their_cap(self):
+        self.assertEqual(resolve_budget("game", 0, 0), (17000, 2048, 20000))
         self.assertEqual(resolve_budget("accessory", 0, 0), (3400, 1024, 4000))
-        self.assertEqual(resolve_budget("character", 0, 0), (85000, 2048, 100000))
 
-    def test_texture_cannot_exceed_the_budget_ceiling(self):
-        self.assertEqual(resolve_budget("game", 0, 4096), (17000, 1024, 20000))
-        self.assertEqual(resolve_budget("hero", 0, 1024), (25500, 1024, 30000))
-        self.assertEqual(resolve_budget("character", 0, 1024), (85000, 1024, 100000))
-
-    def test_sculpt_count_and_old_pc_budget_are_rejected(self):
-        with self.assertRaises(ValueError):
-            resolve_budget("game", 700000, 1024)
-        with self.assertRaises(ValueError):
-            resolve_budget("hero", 50000, 2048)
-        with self.assertRaises(ValueError):
-            resolve_budget("character", 150000, 2048)
-        with self.assertRaises(ValueError):
-            resolve_budget("pc", 0, 0)
-
-    def test_explicit_tris_under_the_cap_is_the_ask(self):
+    def test_an_explicit_number_is_the_callers_budget(self):
+        # The recipe once refused 150,000 triangles for Unreal and clamped a 4096 texture to 1024.
         self.assertEqual(resolve_budget("game", 400, 128), (400, 128, 20000))
-        self.assertEqual(resolve_budget("character", 90000, 2048), (90000, 2048, 100000))
+        self.assertEqual(resolve_budget("character", 150000, 8192), (150000, 8192, 0))
+        self.assertEqual(resolve_budget("game", 250000, 0), (250000, 0, 0))
+        self.assertEqual(resolve_budget("full", 0, 0), (0, 0, 0))
+        reject_over_cap(700000, 0, "full")
 
     def test_written_mesh_over_the_cap_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -86,12 +73,11 @@ class BudgetTests(unittest.TestCase):
             reject_over_cap(20001, 20000, "game")
         reject_over_cap(20000, 20000, "game")
 
-    def test_recipe_default_is_the_game_cap(self):
-        recipe = json.loads((ROOT / "src" / "assetforge" / "data" / "recipes" / "mesh-gameready.json").read_text(encoding="utf-8"))
-        self.assertEqual(recipe["params"]["budget"]["default"], "game")
-        self.assertEqual(recipe["params"]["budget"]["choices"], ["game", "hero", "accessory", "character"])
-        self.assertEqual(recipe["params"]["tris"]["default"], 0)
-        self.assertEqual(recipe["params"]["texture"]["default"], 0)
+    def test_every_recipe_offers_only_real_budgets(self):
+        for name in ("mesh-gameready", "comfy-3d", "character-generate"):
+            recipe = json.loads((ROOT / "src" / "assetforge" / "data" / "recipes" / f"{name}.json").read_text(encoding="utf-8"))
+            for budget in recipe["params"]["budget"]["choices"]:
+                resolve_budget(budget, 0, 0)
 
     def test_bad_budget_and_tiny_target_are_rejected(self):
         with self.assertRaises(ValueError):

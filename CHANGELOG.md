@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.30.0 — 2026-12-22
+
+Budgets that follow the engine instead of holding you down, better routing, and wrong input answered in a moment instead of a minute.
+
+### Added
+
+- `mesh-gameready` budget `full`: every triangle and the source texture size are kept, for engines and renders that take dense meshes. `comfy-3d` and `character-generate` accept it too, and `comfy-3d` also accepts `character`.
+- `plan --json` says for each recipe what it takes as input, whether it can run on this machine and what is missing, and which commands finish the job (export, engine-check) when the request names an engine.
+- `sprite-atlas --set columns=0` lays the frames out as a near-square sheet.
+
+### Changed
+
+- `tris=<n>` and `texture=<n>` are used as given, over any named budget. `tris=250000` used to be refused.
+- The `character` budget keeps textures up to 4096 (was 2048).
+- Roblox limits are the published ones: 20,000 triangles for one mesh (not for the whole file) and textures up to 4096. The old profile also failed exports on vertex, texture-count and 1024-pixel limits that Roblox does not publish.
+- `sprite-atlas` takes up to 4,096 frames and an 8192 x 8192 sheet (was 256 frames).
+- `plan` ranks recipes by how telling each word is and knows common synonyms, so ordinary requests land on the right recipe more often.
+- A rejected `run` names `assetforge recipes show <recipe> --json` as the next step, for the recipe you meant when the name was mistyped.
+
+### Fixed
+
+- `brief` and `doctor` no longer report `DEGRADED` only because the current folder is not a project.
+- `probe` no longer says a model does not fit Roblox because its meshes add up to more than 20,000 triangles, and no longer claims that `mesh-gameready` drops animations.
+- `engine-check` answers at once when the file is not a readable GLB; it used to start the engine first, up to a minute for Unreal.
+- `teardown-film` says at once that a page is not a film page; it used to wait 60 seconds in a browser.
+
 ## 0.29.1 — 2026-12-22
 
 ### Fixed

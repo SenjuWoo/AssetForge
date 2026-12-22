@@ -318,7 +318,7 @@ def _budget(checks: list[dict], name: str, value, limit, unit: str = "") -> None
     checks.append({
         "id": f"BUDGET-{name.upper()}",
         "status": status,
-        "detail": f"{value}{unit} / budget {limit}{unit}",
+        "detail": f"{value}{unit} / budget {limit}",
     })
 
 
@@ -355,7 +355,11 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
                 "detail": asset.manifest.get("primary", {}).get("mesh") or "manifest has no primary; deterministic label fallback used",
             },
         ]
-        _budget(checks, "triangles", stats["triangles"], budgets.get("triangles"))
+        if budgets.get("mesh_triangles"):
+            # An engine limit on one mesh says nothing about a model made of several.
+            _budget(checks, "triangles", stats["max_mesh_triangles"], budgets["mesh_triangles"], " in the largest mesh")
+        else:
+            _budget(checks, "triangles", stats["triangles"], budgets.get("triangles"))
         _budget(checks, "vertices", stats["vertices"], budgets.get("vertices"))
         _budget(checks, "textures", stats["images"], budgets.get("textures"))
         if budgets.get("joints") and stats["skins"]:

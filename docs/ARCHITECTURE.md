@@ -58,7 +58,7 @@ No binary payload is embedded in JSON. Original input locations are recorded onl
 ```text
 RUNNING -> SUCCEEDED
         -> FAILED
-        -> CANCELLED (reserved)
+        -> CANCELLED (`assetforge cancel`)
 ```
 
 Every handler result becomes a step record with `OK`, `FAIL`, `SKIP` and an outcome of `PASS`, `WARNING`, `FAIL` or `NOT_TESTED`.

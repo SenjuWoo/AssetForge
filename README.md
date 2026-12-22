@@ -19,7 +19,7 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Audio clip editing.** `assetforge audio` trims a hit to its transient, ends a one-shot before a stray second hit, makes a seamless crossfade loop, muffles a clip (sand, wall, water presets) and fades it. Details in [docs/AUDIO.md](docs/AUDIO.md).
 - **Video editing.** `assetforge video` cuts, crops, scales, speeds up, reverses and boomerangs clips, makes seamless loops, stretches a loop to an exact length and frame count with motion interpolation, stamps a machine-readable timecode strip (so a shader or script can tell which frame a player shows), and pulls evenly spaced frames for texture atlases. Output is H.264 yuv420p, which every player and Media Foundation decode. No project needed; details in [docs/VIDEO.md](docs/VIDEO.md).
 - **Ask before you act.** `probe` reads any file or folder with no project and no writes: triangles, textures, rig, animations, which export budgets it fits, and the exact recipe command to run next.
-- **Game-ready meshes, enforced.** `mesh-gameready` collapses a sculpt-density GLB in Blender under a hard triangle cap (20,000 by default) and shrinks textures, then validates the result. Over the cap is a failure, not a warning.
+- **Game-ready meshes, at your budget.** `mesh-gameready` collapses a sculpt-density GLB in Blender without tearing its UV seams, keeps rigs, shape keys and animation, fits textures and validates the result. Budgets follow the engine: 20,000 triangles for one Roblox mesh by default, your own `tris` for Unity, Godot and Unreal, or `full` to keep every triangle for Nanite.
 - **Proportion edits, by lattice.** `mesh-lattice` puts a real Blender lattice cage over a rigged `.blend` (body and clothing together, modifier before the Armature so the rig still poses it; Grease Pencil strokes included) and widens a named region — hips, thighs, chest, waist, belly, glutes, `hourglass` — with front/back-aware depth, saving a copy with the cage live. `image-lattice` does the same to a flat picture through a 2D B-spline cage. Both write front and three-quarter before/after comparisons. Details in [docs/LATTICE.md](docs/LATTICE.md).
 - **Baked secondary motion.** `mesh-jiggle` adds secondary bones under chest/hair/skirt drivers, paints their weights, and bakes a spring simulation to rotation keys driven by the existing animation — follow-through motion with no addon at runtime. Band centres can follow the skeleton itself (`anchor=bones` on `mesh-lattice`, VRM/Daz/Rigify names recognised), which is what makes the presets survive VRoid proportions; the VRM Add-on (`blender-vrm-addon` provider) is detected read-only.
 - **Motion from words, on your own rig.** `motion-generate` turns a prompt into a BVH clip (Kimodo-SOMA, local); `motion-retarget` puts any BVH on your rigged character and exports an animated GLB. The clip's rest pose is aligned to the character's first (Kimodo's SOMA rest, T-pose clips on A-pose rigs, clips facing another way), limbs are matched by skeleton structure where names mislead, and the motion is keyed back with its drift measured.
@@ -33,7 +33,17 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **JSON everywhere.** Every command takes `--json` (`mcp` and `gimp-mcp` are the exceptions: they are stdio servers). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}, "fix": ..., "next": ...}` envelope on stdout, stderr empty, with the message, the exit code, what to do and the exact command to run next; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
 - **One command proves it works.** `assetforge verify` runs every self-check (payload, recipe tables, a real end-to-end run in a temporary project, each provider's probe) and ends with a `failures` list; `--quick` is the few-second version for iterating.
 
-![Terminal: assetforge doctor reports READY with Pillow 13, Node 26, glTF-Transform 4.5.1, the glTF validator, blender-skills 1.3.1, comfy-forge 0.11.0, img2threejs 2.0.1, ImageMagick 7.1.2, teardown 1.0.0 and the three audio runtimes all PASS; blender --version prints Blender 5.3.0; assetforge probe reads the showcase sword as 21,856 triangles over 61 meshes and 12 materials, validation PASS, fits generic, Godot and Minecraft but not Roblox, and names mesh-gameready as the next command](docs/presentation/screenshot-doctor-probe.png)
+```text
+$ assetforge probe enchanted-fire-sword.glb
+  triangles    21856
+  meshes       61
+  materials    12
+  validation   PASS
+  fits generic  yes
+  fits godot    yes
+  fits roblox   yes      (20,000 is the limit for one mesh; the largest here has far fewer)
+next: assetforge run glb-optimize --input "enchanted-fire-sword.glb"
+```
 
 ## Install
 
@@ -99,7 +109,7 @@ assetforge engines --print-config                   # each engine's live-MCP sni
 
 Add `--dry-run` to any `run` to see the steps and every provider it would call before anything happens. On a failure, `assetforge status --last --json` shows the failed step with the tool's own message.
 
-Here the showcase sword goes through that loop for real: `probe` says it is over budget, `mesh-gameready` brings it under, `sprite-render` draws it.
+Here the showcase sword goes through that loop for real: `mesh-gameready` collapses it, `probe` checks the result, `sprite-render` draws it.
 
 ![Terminal: assetforge run mesh-gameready collapses the sword from 21,856 to 16,951 triangles under the 20,000 cap with glTF validation PASS=14, FAIL=0; probe on the result now fits generic, Godot, Minecraft and Roblox; sprite-render writes 8 frames and one sheet](docs/presentation/screenshot-pipeline.png)
 
@@ -115,7 +125,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 |---|---|
 | Any mesh to one validated GLB | `mesh-convert` (FBX, OBJ, STL, PLY, glTF, USD, Alembic, `.blend`; rigs and animations kept) |
 | Inspect, validate, optimize a GLB | `glb-inspect`, `glb-optimize` |
-| Under a triangle budget | `mesh-gameready` (`budget=game` 20,000, `hero` 30,000, `accessory` 4,000, `character` 100,000) |
+| To a triangle budget | `mesh-gameready` (`budget=game` 20,000, `hero` 30,000, `accessory` 4,000, `character` 100,000, `full` keeps all; or `tris=<yours>`) |
 | Reshape a character's proportions | `mesh-lattice` (3D/Grease Pencil cage in Blender), `image-lattice` (2D cage on a picture): `region=hips\|thighs\|chest\|waist\|belly\|glutes\|hourglass` |
 | Secondary motion for chest, hair, skirts | `mesh-jiggle` (secondary bones + baked spring keys, no addon at runtime) |
 | Motion on your character | `motion-generate` (text to BVH, Kimodo), then `motion-retarget` (BVH onto your rig, animated GLB) |
@@ -211,7 +221,7 @@ Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Capability status, p
 
 ![The enchanted fire sword: a low-poly blade with a glowing ember core, raised runes, a bat-wing crossguard, a wrapped hilt and floating sparks, rendered in Blender on black](examples/assets/enchanted-fire-sword.png)
 
-A stylized prop built directly in Blender: `examples/assets/enchanted-fire-sword.glb`, with a reproducible generator (`examples/generate-enchanted-fire-sword.py`) for the faceted blade shell, ember layers, raised runes and scrollwork, bat-wing crossguard, wrapped hilt, finial and floating sparks. As shipped it is 21,856 triangles, just over the 20,000 game cap, so `probe` sends it to `mesh-gameready` first; after that it fits every export budget, Roblox included. Roblox Studio import was not run, so engine integration there stays `NOT_TESTED`. The concept exploration was generated locally through comfy-forge; the GLB itself is project-owned procedural geometry.
+A stylized prop built directly in Blender: `examples/assets/enchanted-fire-sword.glb`, with a reproducible generator (`examples/generate-enchanted-fire-sword.py`) for the faceted blade shell, ember layers, raised runes and scrollwork, bat-wing crossguard, wrapped hilt, finial and floating sparks. It is 21,856 triangles over 61 meshes and fits every export budget as shipped, Roblox's per-mesh limit included. Roblox Studio import was not run, so engine integration there stays `NOT_TESTED`. The concept exploration was generated locally through comfy-forge; the GLB itself is project-owned procedural geometry.
 
 ## Ultimate AI Starter Bundle
 

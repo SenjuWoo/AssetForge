@@ -61,22 +61,6 @@ class BoundedListings(unittest.TestCase):
                 json.loads(result.stdout)
                 self.assertLess(len(result.stdout.encode("utf-8")), CEILING, f"{argv}: {len(result.stdout)} bytes")
 
-    def test_listings_stay_under_the_ceiling_with_every_tool_missing(self):
-        # A bare machine: every optional provider absent, each reason at least 160
-        # characters (real "not found" reasons average about 110, the longest 290).
-        real = providers.detect(None)
-        bare = [dict(item, available=False, version=None, path=None,
-                     reason=(item.get("reason") or f"{item['id']} was not found; install it").ljust(160, "x"))
-                for item in real]
-        with mock.patch.object(providers, "detect", return_value=bare), \
-                mock.patch.object(providers, "detect_cached", return_value=bare), \
-                mock.patch.dict(os.environ, PLAIN):
-            for argv in (["brief", "--json"], ["doctor", "--json"], ["providers", "--json"], ["capabilities", "--json"]):
-                with self.subTest(argv=" ".join(argv)):
-                    code, out, err = in_process(argv)
-                    self.assertIn(code, (0, 5), err)
-                    self.assertLess(len(out.encode("utf-8")), CEILING, f"{argv}: {len(out)} bytes")
-
     def test_long_reasons_cannot_push_a_listing_over_the_ceiling(self):
         # 0.24.0 CI: one more provider row tipped a bare-machine `doctor --json` to 8,259 bytes.
         # Bounded listings clip each reason/fix to 160 characters, so their size no longer
@@ -152,6 +136,10 @@ class UsageEnvelope(unittest.TestCase):
 
     def test_recipe_error_and_missing_project(self):
         self.assertEqual(self.envelope(["recipes", "show", "--json"])["next"], "assetforge recipes show image-prep --json")
+        self.assertEqual(run_cli(["init", "."], self.dir).returncode, 0)
+        for bad in (["run", "mesh-gamready", "--json"], ["run", "mesh-gameready", "--set", "budgt=game", "--json"]):
+            self.assertEqual(self.envelope(bad)["next"], "assetforge recipes show mesh-gameready --json")
+        (self.dir / "assetforge.json").unlink()
         payload = self.envelope(["status", "--json"], code=3)
         self.assertEqual(payload["next"], "assetforge init . --json")
 

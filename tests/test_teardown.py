@@ -272,7 +272,7 @@ class RealTeardown(unittest.TestCase):
             self.assertEqual(written - recorded, set(), "every file capture wrote is an artifact")
 
     def test_filming_a_live_page_says_it_needs_a_film_page(self):
-        # A -live page never publishes window.SIM; capture waits 60 s for it.
+        # A -live page never publishes window.SIM; say so before a browser waits 60 s for it.
         sims = Path(REAL["path"]) / "sims"
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -287,6 +287,7 @@ class RealTeardown(unittest.TestCase):
                 self.skipTest("Playwright's Chromium is not installed for teardown")
             self.assertEqual(result.returncode, cli.EXIT_RUN, result.stdout + result.stderr)
             self.assertIn("film page", result.stdout + result.stderr)
+            self.assertIn("never publishes window.SIM", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

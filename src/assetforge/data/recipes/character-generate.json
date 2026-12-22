@@ -16,7 +16,7 @@
     "device": {"type": "string", "default": "auto", "choices": ["auto", "cpu", "cuda"]},
     "hair": {"type": "string", "default": "auto", "choices": ["auto", "long", "short", "none"]},
     "timeout": {"type": "integer", "default": 3600},
-    "budget": {"type": "string", "default": "character", "choices": ["character", "hero", "game"]},
+    "budget": {"type": "string", "default": "character", "choices": ["character", "hero", "game", "full"]},
     "tris": {"type": "integer", "default": 0},
     "texture": {"type": "integer", "default": 0}
   },

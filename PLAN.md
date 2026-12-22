@@ -10,7 +10,7 @@ optional and independently installed; everything else supports that path.
 
 | ID | Task | Status | Depends on | Verify | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| C1 | Complete the WIP CharBaby route: validate `character-generate` end to end, body fitting and a clothed test | pending | isolated CharBaby, Blender, MPFB, `faceunits01`/`visemes01` | run: `character-generate` + validation + engine import + preview; full suite | 0.29.0 (`ebb28d7`) ships the optional route as WIP, not fully tested or visually approved; local full suite 856 OK/2 skipped, CI green, release `v0.29.0` published |
+| C1 | Complete the WIP CharBaby route: validate `character-generate` end to end, body fitting and a clothed test | pending | isolated CharBaby, Blender, MPFB, `faceunits01`/`visemes01` | run: `character-generate` + validation + engine import + preview; full suite | the optional route ships as WIP since 0.29.0, not fully tested or visually approved |
 | Q1 | Build and score one organic hero end to end with `organic-hero`; render the baked GLB in Godot and Unreal and compare with Cycles | pending | idle GPU, Blender | run: `assetforge run organic-hero ...`; QUALITY.md output-quality row from the renders | - |
 | P1 | Compare `print-qa` with a slicer's own report on the same meshes; add an overhang/support check | pending | a slicer (PrusaSlicer or similar) | run: print-qa vs slicer on 3 meshes | - |
 | M6 | Retarget onto a Rigify and a VRM character and from an external mocap BVH; fix what the bone map gets wrong | pending | VRM add-on, rigs | run: motion-retarget on each + engine-check | - |
@@ -27,7 +27,7 @@ optional and independently installed; everything else supports that path.
 | E1 | Export profiles for the web and for Skyrim | pending | - | cmd: profile tests + `export --dry-run` per target | - |
 | T2 | Texture channel validation. The compression half moved to GW1 (`glb-web`, gltfpack decided 2026-12-17; no longer waits for E1) | pending | GW1 | run: channel checks on a compressed and an uncompressed set | - |
 | R1 | Optional remote GPU execution (never a core requirement) | pending | - | run: one GPU recipe on a remote host | - |
-| S1 | Split the gate into a no-provider quick suite and the full provider suite (measure first: Blender tests dominate the 12-minute run) | pending | - | cmd: timed quick and full runs | - |
+| S1 | Split the gate into a no-provider quick suite and the full provider suite (measured 2026-12-22: about 9 minutes, most of it real Blender, Unreal, Kokoro and Godot runs) | pending | - | cmd: timed quick and full runs | - |
 
 ## Later (not scheduled)
 

@@ -1110,6 +1110,10 @@ def teardown_build(node: Path, root: Path, sim_dir: Path, out_dir: Path, timeout
     return page, result
 
 
+NOT_A_FILM_PAGE = ("teardown-film needs a film page (upstream's `<machine>-film`, built on the kit runtime), "
+                   "not a `-live` page driven by hand")
+
+
 def teardown_capture(node: Path, root: Path, name: str, out_dir: Path, target: Path, args: list[str],
                      ffmpeg: str | None = None, timeout: float = 1800) -> dict:
     """Render a built sim with upstream `sims/capture.mjs` in headless Chromium:
@@ -1118,6 +1122,10 @@ def teardown_capture(node: Path, root: Path, name: str, out_dir: Path, target: P
     if not script.is_file():
         raise AdapterError(f"teardown capture script is missing: {script}")
     target.parent.mkdir(parents=True, exist_ok=True)
+    page = out_dir / "dist" / f"{name}.html"
+    if page.is_file() and not re.search(r"\bSIM\b", page.read_text(encoding="utf-8", errors="replace")):
+        # capture would open the browser and wait 60 s for an object no script here publishes.
+        raise AdapterError(f"{name} never publishes window.SIM; {NOT_A_FILM_PAGE}")
     env = {"TEARDOWN_OUT": str(out_dir)}
     if ffmpeg:
         env["FFMPEG"] = ffmpeg
@@ -1136,11 +1144,7 @@ def teardown_capture(node: Path, root: Path, name: str, out_dir: Path, target: P
                 f"in {root}"
             )
         if "waitForFunction" in output and "Timeout" in output:
-            # Upstream `-live` pages are driven by hand and never publish window.SIM.
-            raise AdapterError(
-                "the page never reported window.SIM.ready; teardown-film needs a film page "
-                "(upstream's `<machine>-film`, built on the kit runtime), not a `-live` page"
-            )
+            raise AdapterError(f"the page never reported window.SIM.ready; {NOT_A_FILM_PAGE}")
         raise AdapterError(f"teardown capture exited {result['returncode']}: {_tail(result)}")
     if not target.is_file() or target.stat().st_size < 1000:
         raise AdapterError(f"teardown capture reported success but wrote no {target.suffix} file")

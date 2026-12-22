@@ -2,6 +2,8 @@
 server's two protocol eras. Everything here runs the real CLI (and, for MCP,
 the real stdio server) in a temporary project."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -14,6 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import ROOT, make_png, run_cli  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "src"))
 
 
 def _dead_pid() -> int:
@@ -48,6 +52,13 @@ class BriefTests(unittest.TestCase):
         self.assertIn("cancel", payload["commands"])
         self.assertEqual(payload["exit_codes"]["5"], "validation or budget failed")
 
+    def test_a_folder_without_a_project_is_not_a_fault(self):
+        with tempfile.TemporaryDirectory(prefix="af-empty-") as empty:
+            payload = json.loads(run_cli(["brief", "--json"], cwd=Path(empty)).stdout)
+        self.assertEqual(payload["state"], "READY")
+        self.assertIsNone(payload["project"])
+        self.assertIn("assetforge init", payload["next"])
+
     def test_recipes_search_and_compact(self):
         result = run_cli(["recipes", "--search", "game ready", "--compact", "--json"], cwd=self.dir)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -57,6 +68,53 @@ class BriefTests(unittest.TestCase):
         self.assertIn("params", rows[0])
         none = run_cli(["recipes", "--search", "no-such-thing-xyz", "--compact", "--json"], cwd=self.dir)
         self.assertEqual(json.loads(none.stdout), [])
+
+
+class PlanTests(unittest.TestCase):
+    """What a fresh agent types, and the recipe it must find in the first three matches."""
+
+    REQUESTS = {
+        "make a low poly wooden barrel for my Roblox tycoon with textures": {"mesh-gameready", "comfy-3d"},
+        "messy AI generated character GLB, get it into Unreal rigged with a walk animation": {"mesh-gameready", "motion-retarget"},
+        "seamless rock texture for skyrim": {"texture-generate", "texture-tileable"},
+        "loud sword clash sound effect and a goblin voice line": {"audio-sfx"},
+        "make a 2D sprite sheet of a running knight for godot": {"sprite-render", "sprite-generate"},
+        "make a mountain terrain for unity": {"terrain-generate"},
+        "turn this photo of a chair into a 3d model": {"comfy-3d"},
+        "remove the background from this icon": {"image-cutout", "gimp-cutout"},
+        "convert my fbx to glb": {"mesh-convert"},
+        "background music loop for a boss fight": {"audio-music"},
+        "is this STL printable": {"print-qa"},
+        "check that npcs can walk my level": {"navmesh-check"},
+        "make a dancing animation for my character": {"motion-generate", "motion-retarget"},
+        "pack my frames into a spritesheet": {"sprite-atlas"},
+        "normal map from a color texture": {"texture-pbr"},
+        "make the breasts and hair bounce on my character": {"mesh-jiggle"},
+        "npc dialogue lines spoken by an old man": {"audio-voice"},
+        "does my glb load in unreal": {"engine-check"},
+    }
+
+    def plan(self, request: str) -> dict:
+        from assetforge import cli
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["plan", request]), 0)
+        return json.loads(out.getvalue())
+
+    def test_plain_requests_find_their_recipe(self):
+        for request, wanted in self.REQUESTS.items():
+            with self.subTest(request=request):
+                found = [row["id"] for row in self.plan(request)["matches"][:3]]
+                self.assertTrue(wanted & set(found), found)
+
+    def test_a_match_says_what_it_needs_and_how_to_finish(self):
+        answer = self.plan("collapse a sculpt for unreal")
+        row = next(row for row in answer["matches"] if row["id"] == "mesh-gameready")
+        self.assertEqual(row["input"], "mesh")
+        self.assertIn("ready", row)
+        self.assertIn("comfy-3d", answer["input_from"]["mesh"])
+        self.assertTrue(any("engine-check" in step and "unreal" in step for step in answer["finish"]))
 
 
 class DetachedJobTests(unittest.TestCase):

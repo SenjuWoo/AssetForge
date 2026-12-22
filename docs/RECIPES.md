@@ -41,11 +41,11 @@ Use `--set resize=true` only when resampling every channel to the occlusion size
 
 ## `sprite-atlas`
 
-Pack every image in a folder (sorted by filename, maximum 256) into a grid. Frames are copied into the asset before the atlas is built, and `atlas.json` records the cell size, padding, columns and frame rectangles plus source hashes in the job record. Alpha is preserved. The operation rejects more than 256 frames, non-positive columns, negative padding, outputs above 8192px per side, more than 33,554,432 pixels, or an estimated memory use above 512 MiB.
+Pack every image in a folder (sorted by filename) into a grid. Frames are copied into the asset before the atlas is built, and `atlas.json` records the cell size, padding, columns and frame rectangles plus source hashes in the job record. Alpha is preserved. Limits: 4,096 frames, 8,192 px a side (what every target engine takes at default settings) and about 1 GiB of memory.
 
 | Parameter | Type | Default |
 | --- | --- | --- |
-| `columns` | integer | `4` |
+| `columns` | integer | `4` (`0` = a near-square sheet, for long animations) |
 | `padding` | integer | `2` |
 
 ```bash
@@ -119,24 +119,21 @@ Needs the Blender provider. Missing Blender exits `4`.
 
 ## `mesh-gameready`
 
-Import a GLB in Blender, collapse it under a hard triangle cap, shrink textures, validate, and compare. The written file is deleted and the job fails if it is over the cap. A 700,000-triangle sculpt does not ship. Full rules: [GAME-READY.md](GAME-READY.md).
+Import a GLB in Blender, collapse it to a triangle budget, fit textures, validate, and compare. Which budget fits which engine: [GAME-READY.md](GAME-READY.md).
 
 | Parameter | Type | Default |
 | --- | --- | --- |
-| `budget` | `game`, `hero`, `accessory`, `character` | `game` (20,000 triangles, texture 1024) |
-| `tris` | integer | `0` (use the budget; a value above the cap is rejected) |
-| `texture` | integer | `0` (use the budget; a larger request is clamped down) |
+| `budget` | `game`, `hero`, `accessory`, `character`, `full` | `game` (20,000 triangles, Roblox's limit for one mesh; texture 2048) |
+| `tris` | integer | `0` (use the budget; any other number is your own budget) |
+| `texture` | integer px, 64-16384 | `0` (use the budget; any other number is used as given) |
 | `animations` | boolean | `true` (keep skeletal and morph animation; shape keys are rebuilt on the collapsed mesh) |
 | `expect_genus` | string | empty (report only; a number fails `GLB-019` on another genus) |
 | `timeout` | integer | `900` |
 
-`hero` is 30,000 triangles and texture 2048. It is not a Roblox mesh. `accessory` is 4,000 triangles and texture 1024. `character` is 100,000 triangles and texture 2048, this pipeline's ceiling for a full character mesh on Unity, Godot or Unreal; it is not a Roblox mesh.
-
 ```bash
 assetforge run mesh-gameready --input mesh=model.glb
-assetforge run mesh-gameready --input mesh=model.glb --set budget=hero
-assetforge run mesh-gameready --input mesh=model.glb --set budget=accessory
 assetforge run mesh-gameready --input mesh=model.glb --set budget=character
+assetforge run mesh-gameready --input mesh=model.glb --set tris=250000 --set texture=4096
 ```
 
 Needs the Blender provider. Missing Blender exits `4`. `glb-optimize` is a different, conservative pass and does not replace this recipe.

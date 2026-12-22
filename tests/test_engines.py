@@ -221,7 +221,9 @@ class UnrealEngineCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             glb = make_glb(Path(tmp) / "triangle.glb")
             before = glb.read_bytes()
+            leftovers = set(Path(tempfile.gettempdir()).glob("assetforge-unreal-*"))
             done = run_cli(["engine-check", str(glb), "--engine", "unreal", "--json"], Path(tmp))
+            self.assertEqual(set(Path(tempfile.gettempdir()).glob("assetforge-unreal-*")), leftovers, "its project is removed")
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             report = json.loads(done.stdout)
             self.assertEqual(report["status"], "PASS")
@@ -240,19 +242,8 @@ class UnrealEngineCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             broken = Path(tmp) / "broken.glb"
             broken.write_bytes(b"this is not a glb at all" * 8)
-            done = run_cli(["engine-check", str(broken), "--engine", "unreal", "--json"], Path(tmp))
-            self.assertEqual(done.returncode, cli.EXIT_VALIDATION, done.stdout + done.stderr)
-            report = json.loads(done.stdout)
-            self.assertEqual(report["status"], "FAIL")
-            self.assertIn("Unreal", report["error"])
-
-    @unittest.skipUnless(UNREAL["available"], "Unreal Engine is not installed")
-    def test_the_unreal_temporary_project_is_removed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            glb = make_glb(Path(tmp) / "triangle.glb")
-            leftovers = set(Path(tempfile.gettempdir()).glob("assetforge-unreal-*"))
-            adapters.unreal_import_check(UNREAL, glb)
-            self.assertEqual(set(Path(tempfile.gettempdir()).glob("assetforge-unreal-*")), leftovers)
+            with self.assertRaisesRegex(adapters.AdapterError, "Unreal"):
+                adapters.unreal_import_check(UNREAL, broken)
 
 
 class McpEnginesTool(unittest.TestCase):

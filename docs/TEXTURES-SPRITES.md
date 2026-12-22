@@ -159,7 +159,7 @@ assetforge.cmd run comfy-3d --input assets\<id>\outputs\generated\axe.png
 assetforge.cmd engine-check assets\<id>\outputs\axe-gameready.glb
 ```
 
-`comfy-3d` hands the picture to comfy-forge's image-to-3D (Pixal3D; `variant=pixal3d-multi` takes a four-view turnaround sheet for a character) on its ComfyUI, running or started for the job. The sculpt that comes back has about 700,000 triangles and stays in the asset as the source mesh. The recipe then collapses it under the budget (`budget=game`, 20,000 triangles) exactly as `mesh-gameready` does and validates the result. It needs comfy-forge 0.11.0 or later with its 3D weights installed, and takes about four minutes on a 16 GB GPU.
+`comfy-3d` hands the picture to comfy-forge's image-to-3D (Pixal3D; `variant=pixal3d-multi` takes a four-view turnaround sheet for a character) on its ComfyUI, running or started for the job. The sculpt that comes back has about 700,000 triangles and stays in the asset as the source mesh. The recipe then collapses it to the budget exactly as `mesh-gameready` does (default `game`, 20,000 triangles, Roblox's limit for one mesh; `budget=character`, `tris=<n>` or `budget=full` for other engines) and validates the result. It needs comfy-forge 0.11.0 or later with its 3D weights installed, and takes about four minutes on a 16 GB GPU.
 
 One picture shows one side. The other sides are the model's guess, and `GEN-VISUAL` stays `NOT_TESTED`.
 
@@ -180,7 +180,7 @@ A `.dds` is also accepted as an input picture (probe, image-prep, texture recipe
 
 ## Limits
 
-- Pictures up to 8192 px a side; atlases and sheets up to 8192 px a side and 33.5 million pixels.
-- `sprite-atlas` takes up to 256 frames; `sprite-render` up to 1024 rendered frames.
+- Pictures up to 8192 px a side; atlases and sheets up to 8192 px a side.
+- `sprite-atlas` takes up to 4,096 frames and a sheet of 8192 x 8192 pixels; `sprite-render` up to 1024 rendered frames.
 - The cut-out is a colour key. A subject photographed on a busy background needs a matting model, which comfy-forge has (`transparent=true` on a comfy-forge that supports it).
 - A derived normal map is not a baked one. For a hero asset, bake from geometry.

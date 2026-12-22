@@ -178,7 +178,8 @@ def get(recipe_id: str, project=None) -> dict:
         for item in broken:
             if item["stem"] == recipe_id:
                 raise RecipeError(f"recipe {recipe_id!r} does not load ({item['file']}): {item['error']}")
-        raise RecipeError(f"unknown recipe {recipe_id!r}{suggest(recipe_id, recipes)}; available: {', '.join(recipes) or 'none'}")
+        raise RecipeError(f"unknown recipe {recipe_id!r}" + (suggest(recipe_id, recipes)
+                                                             or f"; available: {', '.join(recipes) or 'none'}"))
     return recipes[recipe_id]
 
 

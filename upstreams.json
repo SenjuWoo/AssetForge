@@ -286,7 +286,7 @@
       "id": "ffmpeg",
       "kind": "manual",
       "source": "https://ffmpeg.org/",
-      "tested": "9.0.1-11-ge47273f4d9-20260831",
+      "tested": "9.1",
       "adopt": "docs/PROVIDERS.md",
       "note": "Version shown by ffmpeg -version."
     },

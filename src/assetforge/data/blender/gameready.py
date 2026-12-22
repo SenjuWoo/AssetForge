@@ -1,4 +1,4 @@
-"""Import a GLB, collapse it to a triangle budget, shrink textures, export GLB.
+"""Import a GLB, collapse it to a triangle budget, shrink textures, export GLB (0 = no limit).
 
 Runs inside Blender. AssetForge sets ASSETFORGE_SRC so the triangle and
 texture limits stay in assetforge.gameready and are not copied here.
@@ -123,7 +123,8 @@ def main() -> int:
                 bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
 
     before = sum(_faces(obj) for obj in meshes)
-    ratio = 1.0 if before <= args.tris else max(args.tris / before, 1.0 / before)
+    # tris 0 keeps every triangle.
+    ratio = 1.0 if not args.tris or before <= args.tris else max(args.tris / before, 1.0 / before)
     morphs = []
     if ratio < 1.0:
         # Shape keys block the collapse: keep a copy of the keyed mesh, decimate without keys,

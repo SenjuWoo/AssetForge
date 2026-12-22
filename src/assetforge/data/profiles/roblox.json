@@ -4,13 +4,11 @@
   "title": "Roblox Studio",
   "format": "glb",
   "budgets": {
-    "triangles": 20000,
-    "vertices": 50000,
-    "textures": 16,
-    "texture_size": 1024
+    "mesh_triangles": 20000,
+    "texture_size": 4096
   },
-  "notes": "Roblox Studio's Importer accepts .fbx, .obj, .gltf and .glb (verified against the current Creator Hub page on 2026-11-07). The numeric budgets here are project defaults, not published hard limits.",
-  "source": "https://create.roblox.com/docs/studio/importer",
+  "notes": "Roblox Studio's Importer accepts .fbx, .obj, .gltf and .glb. Published limits (checked 2026-12-22): one mesh at most 20,000 triangles, textures up to 4096x4096 (streamed down by device; Marketplace avatar items at most 2048), at most 4 bone influences per vertex. A model may hold many meshes.",
+  "source": "https://create.roblox.com/docs/art/modeling/specifications and https://create.roblox.com/docs/art/modeling/texture-specifications",
   "audio": {
     "formats": [
       "mp3",

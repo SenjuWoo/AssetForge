@@ -165,14 +165,14 @@ class CliTests(unittest.TestCase):
             self.assertEqual(len(item["sha256"]), 64)
             self.assertTrue((self.root / item["input"]).exists())
 
-    def test_sprite_atlas_rejects_zero_columns(self):
+    def test_sprite_atlas_rejects_negative_columns(self):
         from PIL import Image
 
-        frames = Path(self.tmp.name) / "zero-columns"
+        frames = Path(self.tmp.name) / "negative-columns"
         frames.mkdir()
         for index in range(2):
             Image.new("RGBA", (4, 4), (index, 0, 0, 255)).save(frames / f"{index}.png")
-        result = run_cli(["run", "sprite-atlas", "--input", str(frames), "--set", "columns=0"], self.root)
+        result = run_cli(["run", "sprite-atlas", "--input", str(frames), "--set", "columns=-1"], self.root)
         self.assertEqual(result.returncode, 6, result.stdout + result.stderr)
         self.assertIn("positive integer", result.stdout + result.stderr)
 
@@ -183,17 +183,6 @@ class CliTests(unittest.TestCase):
         self.assertIn("occlusion", result.stderr)
         self.assertIn("nope.png", result.stderr)
         self.assertNotIn("requires", result.stderr)
-
-    def test_sprite_atlas_rejects_more_frames_than_the_cap(self):
-        from PIL import Image
-
-        frames = Path(self.tmp.name) / "too-many"
-        frames.mkdir()
-        for index in range(257):
-            Image.new("RGBA", (4, 4), (index % 256, 0, 0, 255)).save(frames / f"{index:03d}.png")
-        result = run_cli(["run", "sprite-atlas", "--input", str(frames)], self.root)
-        self.assertEqual(result.returncode, 6, result.stdout + result.stderr)
-        self.assertIn("at most 256", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

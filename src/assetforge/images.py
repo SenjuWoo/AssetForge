@@ -297,10 +297,10 @@ def pack_orm(occlusion: Path, roughness: Path, metallic: Path, target: Path, res
     return result
 
 
-ATLAS_MAX_FRAMES = 256
-ATLAS_MAX_SIDE = 8192
-ATLAS_MAX_PIXELS = 33_554_432
-ATLAS_MEMORY_BUDGET = 512 * 1024 * 1024
+ATLAS_MAX_FRAMES = 4096
+ATLAS_MAX_SIDE = 8192  # the largest texture every target engine takes at default settings
+ATLAS_MAX_PIXELS = ATLAS_MAX_SIDE * ATLAS_MAX_SIDE
+ATLAS_MEMORY_BUDGET = 1024 * 1024 * 1024
 
 
 def _header_size(path: Path) -> tuple[int, int]:
@@ -321,14 +321,15 @@ def _atlas_layout(sizes: list[tuple[int, int]], columns: int, padding: int) -> t
     """Cell, grid and canvas size for `sizes`, or ImageError when a limit is passed."""
     cell_w = max(size[0] for size in sizes)
     cell_h = max(size[1] for size in sizes)
-    cols = min(columns, len(sizes))
+    # 0 columns: as near a square sheet as whole cells allow.
+    cols = min(columns or max(1, round((len(sizes) * (cell_h + padding) / (cell_w + padding)) ** 0.5)), len(sizes))
     rows = (len(sizes) + cols - 1) // cols
     width = padding + cols * (cell_w + padding)
     height = padding + rows * (cell_h + padding)
     if width > ATLAS_MAX_SIDE or height > ATLAS_MAX_SIDE:
         raise ImageError(
             f"atlas would be {width}x{height}, above the {ATLAS_MAX_SIDE}px side limit; "
-            "reduce frame size, columns or padding"
+            "set columns=0 for a near-square sheet, or reduce frame size or padding"
         )
     pixels = width * height
     if pixels > ATLAS_MAX_PIXELS:
@@ -356,8 +357,8 @@ def make_atlas(sources: list[Path], target: Path, metadata: Path, columns: int =
             f"atlas accepts at most {ATLAS_MAX_FRAMES} images, got {len(paths)}; "
             "split the folder into smaller batches"
         )
-    if not isinstance(columns, int) or columns < 1:
-        raise ImageError("atlas columns must be a positive integer")
+    if not isinstance(columns, int) or columns < 0:
+        raise ImageError("atlas columns must be a positive integer, or 0 for a near-square sheet")
     if not isinstance(padding, int) or padding < 0:
         raise ImageError("atlas padding must be zero or greater")
     # The limits are checked on sizes read from the file headers before any frame is decoded (256 4K frames were
