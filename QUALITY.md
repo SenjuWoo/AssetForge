@@ -4,8 +4,8 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.30.0
-Commit: 7bd85f4
+Version: 0.30.1
+Commit: 29d8642
 Date: 2026-12-22
 Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code. Full suite on the final code 854 tests OK (2 skipped) in 587 s (Blender, GIMP, Godot, Unreal, FFmpeg and audio tests ran, `-W error::DeprecationWarning`); `verify --json` failures []; `Install.ps1 -DryRun` names 0.30.0. The rows below that name an older version are carried from that version's evidence; their code did not change. The WIP CharBaby path was not run end to end through AssetForge and has no visual or engine approval, so it is excluded from scores and listed under Not checked.
 Verdict: usable-with-gaps
