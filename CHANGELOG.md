@@ -13,7 +13,7 @@ Budgets that follow the engine instead of holding you down, better routing, and 
 ### Changed
 
 - `tris=<n>` and `texture=<n>` are used as given, over any named budget. `tris=250000` used to be refused.
-- The `character` budget keeps textures up to 4096 (was 2048).
+- The default `game` budget keeps textures up to 2048 (was 1024), so a default `mesh-gameready` run can write a larger file; set `texture=1024` for the old size. The `character` budget keeps textures up to 4096 (was 2048).
 - Roblox limits are the published ones: 20,000 triangles for one mesh (not for the whole file) and textures up to 4096. The old profile also failed exports on vertex, texture-count and 1024-pixel limits that Roblox does not publish.
 - `sprite-atlas` takes up to 4,096 frames and an 8192 x 8192 sheet (was 256 frames).
 - `plan` ranks recipes by how telling each word is and knows common synonyms, so ordinary requests land on the right recipe more often.

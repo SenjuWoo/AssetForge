@@ -104,6 +104,42 @@ def _png_sizes(data: bytes) -> list[tuple[int, int]]:
     return sizes
 
 
+def _textured_sphere(blender: str, folder: Path, subdivisions: int, texture: int) -> Path:
+    """Write an ico sphere (20 * 4^(subdivisions - 1) triangles) with a square PNG base colour."""
+    source = folder / "dense.glb"
+    script = folder / "make_dense.py"
+    script.write_text(textwrap.dedent(f"""
+        import bpy
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions={subdivisions}, radius=1)
+        obj = bpy.context.active_object
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.uv.smart_project()
+        bpy.ops.object.mode_set(mode="OBJECT")
+        image = bpy.data.images.new("T_Test", {texture}, {texture})
+        image.generated_color = (0.8, 0.2, 0.1, 1)
+        image.filepath_raw = r"{(folder / "T_Test.png").as_posix()}"
+        image.file_format = "PNG"
+        image.save()
+        image.pack()
+        mat = bpy.data.materials.new("M_Test")
+        mat.use_nodes = True
+        tree = mat.node_tree
+        tex = tree.nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        tree.links.new(tex.outputs["Color"], tree.nodes["Principled BSDF"].inputs["Base Color"])
+        obj.data.materials.append(mat)
+        bpy.ops.export_scene.gltf(filepath=r"{source.as_posix()}", export_format="GLB", export_apply=True)
+    """).strip(), encoding="utf-8")
+    made = subprocess.run(
+        [blender, "-b", "--factory-startup", "--python", str(script)],
+        capture_output=True, text=True, errors="replace", timeout=180,
+    )
+    if made.returncode or not source.is_file():
+        raise AssertionError(made.stderr[-800:] or made.stdout[-800:])
+    return source
+
+
 class BlenderGameReadyTests(unittest.TestCase):
     def test_dense_mesh_and_texture_come_down(self):
         blender = providers.get("blender")
@@ -111,37 +147,7 @@ class BlenderGameReadyTests(unittest.TestCase):
             self.skipTest("Blender is not installed")
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            source = tmp_path / "dense.glb"
-            script = tmp_path / "make_dense.py"
-            script.write_text(textwrap.dedent(f"""
-                import bpy
-                bpy.ops.wm.read_factory_settings(use_empty=True)
-                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=1)
-                obj = bpy.context.active_object
-                bpy.ops.object.mode_set(mode="EDIT")
-                bpy.ops.uv.smart_project()
-                bpy.ops.object.mode_set(mode="OBJECT")
-                image = bpy.data.images.new("T_Test", 512, 512)
-                image.generated_color = (0.8, 0.2, 0.1, 1)
-                image.filepath_raw = r"{(tmp_path / "T_Test.png").as_posix()}"
-                image.file_format = "PNG"
-                image.save()
-                image.pack()
-                mat = bpy.data.materials.new("M_Test")
-                mat.use_nodes = True
-                tree = mat.node_tree
-                tex = tree.nodes.new("ShaderNodeTexImage")
-                tex.image = image
-                tree.links.new(tex.outputs["Color"], tree.nodes["Principled BSDF"].inputs["Base Color"])
-                obj.data.materials.append(mat)
-                bpy.ops.export_scene.gltf(filepath=r"{source.as_posix()}", export_format="GLB", export_apply=True)
-            """).strip(), encoding="utf-8")
-            made = subprocess.run(
-                [blender["path"], "-b", "--factory-startup", "--python", str(script)],
-                capture_output=True, text=True, errors="replace", timeout=180,
-            )
-            self.assertEqual(made.returncode, 0, made.stderr[-800:] or made.stdout[-800:])
-            self.assertTrue(source.is_file())
+            source = _textured_sphere(blender["path"], tmp_path, subdivisions=4, texture=512)
             before = inspect_glb(source)
             self.assertGreater(before["triangles"], 1000)
 
@@ -160,6 +166,28 @@ class BlenderGameReadyTests(unittest.TestCase):
             sizes = _png_sizes(primary.read_bytes())
             self.assertTrue(sizes, "exported GLB has no PNG to prove the texture cap")
             self.assertTrue(all(max(w, h) <= 128 for w, h in sizes), sizes)
+
+    def test_no_limit_keeps_every_triangle_and_texel(self):
+        """`full`, and a number above the source, must reach Blender as "keep it all".
+
+        A target of 0 read as a real target collapses the mesh to one triangle and the job
+        still succeeds, so the written file is what has to be measured.
+        """
+        blender = providers.get("blender")
+        if not blender.get("available"):
+            self.skipTest("Blender is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            source = _textured_sphere(blender["path"], tmp_path, subdivisions=6, texture=4096)
+            before = inspect_glb(source)
+            self.assertEqual((before["triangles"], before["max_texture_size"]), (20480, 4096))
+            project = Project.init(tmp_path / "project", "Uncapped")
+            for setting in ("budget=full", "tris=30000"):
+                with self.subTest(setting):
+                    ran = run_cli(["run", "mesh-gameready", "--input", str(source), "--set", setting, "--json"], project.root)
+                    self.assertEqual(ran.returncode, 0, ran.stdout[-1500:] + ran.stderr[-1500:])
+                    after = inspect_glb(project.root / json.loads(ran.stdout)["asset"]["primary"]["mesh"])
+                    self.assertEqual((after["triangles"], after["max_texture_size"]), (20480, 4096))
 
     def test_collapse_keeps_a_uv_seamed_mesh_closed(self):
         """A closed, UV-seamed source must stay closed after the collapse.

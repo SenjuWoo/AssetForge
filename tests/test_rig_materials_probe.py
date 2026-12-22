@@ -227,14 +227,14 @@ class EmbeddedTextures(Folder):
     def test_export_budget_measures_embedded_textures(self):
         project = Project.init(self.dir / "proj", "Tex")
         outcomes = {}
-        for size in (512, 4097):
+        for size in (4096, 4097):
             proc = run_cli(["run", "glb-inspect", "--input", str(self.with_texture(size)), "--json"], project.root)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             asset = project.asset(json.loads(proc.stdout)["asset"]["id"])
             plan = exporters.export(project, asset, "roblox", dry_run=True)
             outcomes[size] = next(item for item in plan["checks"] if item["id"] == "BUDGET-TEXTURE_SIZE")
-        self.assertEqual(outcomes[512]["status"], "PASS", outcomes[512])
         # Roblox's published maximum is 4096 a side.
+        self.assertEqual(outcomes[4096]["status"], "PASS", outcomes[4096])
         self.assertEqual(outcomes[4097]["status"], "FAIL", outcomes[4097])
         self.assertIn("4097x4097", outcomes[4097]["detail"])
 
