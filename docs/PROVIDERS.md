@@ -161,6 +161,15 @@ PYTHONPATH=<venv>\Lib\site-packages blender --background --python <venv>\Lib\sit
 - Evidence 2026-12-06 on Blender 5.3.0: upstream unit suite 2,634 passed / 9 skipped (clone, e2e excluded). Live both routes — headless bootstrap (`initialize`, health 200, `list_skills` 51, `load_skill`, typed `list_addons` returned the real addons) and the GUI extension through the gateway (`search` → slug → `call` → success). When driving GUI Blender from a script, send its stdout to a file, never an undrained pipe: Blender blocks writing to a full pipe and the window freezes (measured twice this day; the addons were innocent).
 - Evidence limit: detection proves files; gateway health proves the gateway process, not a Blender instance — a successful `load_skill` is the instance proof.
 
+## CharBaby (WIP, optional)
+
+- Kind: external owner checkout with its own isolated `.venv`. New in 0.29.0 and **not fully tested or developed**; it is an opt-in route for models that need a reference-photo character base, never a default or production path.
+- Upstream: [directed-games/charbaby](https://github.com/directed-games/charbaby), MIT.
+- Detect: `CHARBABY_ROOT` or `.tools/charbaby`; required markers `src/charbaby/pipeline.py`, `blender/build_base_hd.py`, `pyproject.toml` and `.venv/Scripts/python.exe` (POSIX: `.venv/bin/python`). No GPU or PyTorch import during detection.
+- Used by: `character-generate` only. It runs its own build in the CharBaby interpreter, keeps the Blender master and returns a game-budget GLB for AssetForge's normal inspect/gameready/validate checks; `CHARACTER-VISUAL` stays `NOT_TESTED` until a person inspects the result.
+- Setup on this PC: CharBaby 0.1.0 under `.tools/charbaby`; Blender 5.3.1 with MPFB. MPFB body assets (`clothes`, `eyes`, `hair`, `skins`, `teeth`, `tongue`, etc.) and the official MakeHuman Community `faceunits01` and `visemes01` target packs are copied into Blender's extension user-data `...\extensions\.user\blender_org\mpfb\data\` (a copy is kept in `.tools/charbaby/mpfb-data`). Without `faceunits01`/`visemes01`, the master exports with no facial morphs and `CHARACTER-002` fails.
+- Known limits: body fitting only reads visible torso silhouettes and needs `assets/pose_landmarker_full.task`; cropped/high-angle photos produce partial or no measurements; no reliable profile depth inference; hair color/shape and facial texture vary widely with the reference; no clothes pass is wired; generated results are not visually approved. Treat the output as a blockout/master to review and repair.
+
 ## comfy-forge (formerly comfy-kit)
 
 - Kind: external owner folder. It owns SwarmUI/ComfyUI, models, presets and its music generator.

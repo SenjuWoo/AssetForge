@@ -612,6 +612,22 @@ Needs Blender. Writes the frames (evidence), `<name>-sheet.png` and `<name>-shee
 
 Needs comfy-forge 0.11.0 or later with its 3D weights, and Blender.
 
+### `character-generate` (WIP)
+
+Optional, experimental portrait-to-character route; **not fully tested or developed**. Needs CharBaby with its isolated environment, Blender and MPFB (including `faceunits01` and `visemes01` for facial morphs).
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `body_fit` | boolean | `true` |
+| `device` | `auto`, `cpu`, `cuda` | `auto` |
+| `hair` | `auto`, `long`, `short`, `none` | `auto` |
+| `timeout` | integer (seconds) | `3600` |
+| `budget`, `tris`, `texture` | as `mesh-gameready` | `character` |
+| `front` (input, required) | face/portrait image | - |
+| `three_quarter`, `profile`, `back`, `body_front`, `body_profile` (inputs) | reference images | - |
+
+It runs CharBaby in its own interpreter, fits visible torso proportions (hips and waist, width and depth) when silhouettes allow, merges the measured MPFB targets and reports warnings/uncertainty. It keeps `<work>/character.blend` as the master and sends `<work>/character.glb` through the normal inspect, game-ready, validate and control-preservation checks. Missing measurements fall back to the supplied defaults. Output quality and camera fit are not guaranteed: inspect the face, hair, body and deformations in Blender or the target engine.
+
 ## `mesh-lattice` and `image-lattice`
 
 Reshape a character's proportions — wider or narrower hips, thighs, chest or waist — with a lattice cage. The full explanation, region table and limits are in [LATTICE.md](LATTICE.md). Both recipes share parameters; picture bands are fractions from the top, model bands fractions from the floor.

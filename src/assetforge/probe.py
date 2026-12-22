@@ -250,6 +250,9 @@ def _probe_image(path: Path) -> dict:
         recommend += _image_routes(path, info, facts)
     except images.ImageError:
         pass
+    if info["height"] > info["width"] or re.search(r"(?:^|[-_ ])(?:portrait|front|face)(?:$|[-_ ])", path.stem, re.I):
+        recommend.append(_step("character-generate", "WIP optional route: if this is a front portrait, try the experimental CharBaby character fit",
+                               f"assetforge run character-generate --input front={_quote(path)}"))
     recommend.append(_step("image-edit", "rework it by prompt at its own size (comfy-forge, GPU); a mask= limits where it changes",
                            f'assetforge run image-edit --input {_quote(path)} --set "prompt=..."'))
     return {"facts": facts, "findings": findings, "recommend": recommend}

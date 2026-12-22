@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "character-generate",
+  "title": "Rigged character from a portrait (WIP)",
+  "description": "WIP and not fully tested or developed: an optional experimental portrait-to-character route for models that need it. Supply a front face image and optional three_quarter, profile, back, body_front and body_profile images. Automatic body proportion fitting reads usable silhouettes; uncertainty is reported. Keeps the Blender master and exports a game-budget GLB with facial morphs. MPFB body data and the faceunits01/visemes01 target packs are required; output quality varies and must be reviewed visually before shipping.",
+  "input": {"name": "front", "kind": "image", "required": true},
+  "inputs": {
+    "three_quarter": {"kind": "image", "required": false},
+    "profile": {"kind": "image", "required": false},
+    "back": {"kind": "image", "required": false},
+    "body_front": {"kind": "image", "required": false},
+    "body_profile": {"kind": "image", "required": false}
+  },
+  "params": {
+    "body_fit": {"type": "boolean", "default": true},
+    "device": {"type": "string", "default": "auto", "choices": ["auto", "cpu", "cuda"]},
+    "hair": {"type": "string", "default": "auto", "choices": ["auto", "long", "short", "none"]},
+    "timeout": {"type": "integer", "default": 3600},
+    "budget": {"type": "string", "default": "character", "choices": ["character", "hero", "game"]},
+    "tris": {"type": "integer", "default": 0},
+    "texture": {"type": "integer", "default": 0}
+  },
+  "steps": ["charbaby.generate", "glb.inspect", "blender.gameready", "glb.validate", "charbaby.check", "asset.record"]
+}

@@ -10,6 +10,7 @@ optional and independently installed; everything else supports that path.
 
 | ID | Task | Status | Depends on | Verify | Evidence |
 | --- | --- | --- | --- | --- | --- |
+| C1 | Complete the WIP CharBaby route: validate `character-generate` end to end, body fitting and a clothed test | pending | isolated CharBaby, Blender, MPFB, `faceunits01`/`visemes01` | run: `character-generate` + validation + engine import + preview; full suite | 0.29.0 ships the optional route as WIP, not fully tested or visually approved by the owner |
 | Q1 | Build and score one organic hero end to end with `organic-hero`; render the baked GLB in Godot and Unreal and compare with Cycles | pending | idle GPU, Blender | run: `assetforge run organic-hero ...`; QUALITY.md output-quality row from the renders | - |
 | P1 | Compare `print-qa` with a slicer's own report on the same meshes; add an overhang/support check | pending | a slicer (PrusaSlicer or similar) | run: print-qa vs slicer on 3 meshes | - |
 | M6 | Retarget onto a Rigify and a VRM character and from an external mocap BVH; fix what the bone map gets wrong | pending | VRM add-on, rigs | run: motion-retarget on each + engine-check | - |

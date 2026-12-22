@@ -109,7 +109,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-51 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+52 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
@@ -126,6 +126,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | A `.blend` with procedural materials to GLB | `blender-flatten` (flat values, or `bake=2048` texture maps with shape keys kept) |
 | Edit a picture by prompt | `image-edit` (comfy-forge/SwarmUI img2img at native size; chain after `image-lattice` to repaint stretched shading) |
 | A 3D model from a picture | `comfy-3d` |
+| A rigged character base from a portrait (WIP, optional) | `character-generate` |
 | Sprites of a 3D model | `sprite-render` |
 | A sprite from words | `sprite-generate`, then `pixel-art` for a pixel game |
 | A sprite from a picture | `image-cutout`, `pixel-art`, `sprite-slice`, `sprite-atlas` |

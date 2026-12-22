@@ -27,6 +27,7 @@ from .steps.blender import (_blender_clay_sheet, _blender_convert, _blender_flat
                             _retarget_scale, _sdf_sculpt_args, CLAY_VIEWS)
 from .steps.blender_skills import (_blender_skills_build, _blender_skills_export, _blender_skills_material, _blender_skills_qa,
                                    _blender_skills_run)
+from .steps.charbaby import check_character, generate_character
 from .steps.comfy import _comfyforge_model3d, _comfykit_check, _comfykit_edit, _comfykit_generate, _comfykit_import
 from .steps.glb import _glb_compare, _glb_inspect, _glb_optimize, _glb_validate
 from .steps.image import (_gimp_cutout, _gimp_text, _image_atlas, _image_convert, _image_cutout, _image_finish, _image_inspect,
@@ -164,6 +165,8 @@ HANDLERS = {
     "audio.finish": _audio_finish,
     "comfyforge.music": _comfyforge_music,
     "comfyforge.model3d": _comfyforge_model3d,
+    "charbaby.generate": generate_character,
+    "charbaby.check": check_character,
     "motion.generate": _motion_generate,
     "image.lattice": _image_lattice,
     "asset.record": _asset_record,
@@ -265,6 +268,8 @@ STEP_PROVIDERS = {
     "comfykit.edit": ["comfy-forge"],
     "comfyforge.music": lambda params: ["comfy-forge"] + (["audio-sfx?"] if params.get("check", True) else []),
     "comfyforge.model3d": ["comfy-forge"],
+    "charbaby.generate": ["charbaby", "blender"],
+    "charbaby.check": [],
     "motion.generate": ["kimodo"],
     "img2threejs.probe": ["img2threejs"], "img2threejs.codegen": ["img2threejs"],
     "teardown.build": ["teardown", "node"],
@@ -307,6 +312,8 @@ def plan(recipe: dict, inputs: dict[str, Path], params: dict, project: Project |
 
 def _check_params(recipe: dict, params: dict) -> None:
     """Parameter ranges a step would refuse, refused before an asset or job exists (exit 2)."""
+    if "charbaby.generate" in recipe.get("steps", []) and int(params.get("timeout", 3600)) <= 0:
+        raise RecipeError("character-generate timeout must be positive")
     if "blender.gameready" in recipe.get("steps", []):
         try:
             gameready.resolve_budget(str(params.get("budget") or "game"), int(params.get("tris") or 0),

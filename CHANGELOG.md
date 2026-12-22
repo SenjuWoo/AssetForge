@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.29.0 — 2026-12-22
+
+### Added (WIP)
+- New optional `character-generate` recipe for rigged characters from portrait photos. It is **work in progress, not fully tested or developed**: it uses a separate CharBaby environment, fits visible body proportions when silhouettes allow, reports uncertainty and keeps the Blender master beside a game-budget GLB. It is an opt-in route for models that need it; do not treat it as production-ready. Requires MPFB body data plus the `faceunits01` and `visemes01` target packs for the 67 facial morphs; visual review is mandatory.
+
+### Fixed
+- `body_fit` failed on MediaPipe segmentation masks returned as HxWx1 instead of HxW; the mask is now squeezed before measuring.
+- `schemas/recipe.schema.json` now lists the `charbaby.generate` and `charbaby.check` steps already present in `recipes.STEP_NAMES`.
+
 ## 0.28.0 — 2026-12-21
 
 Character budget, current Blender/Unity/GIMP pins, the VRM add-on, and MCP wiring that starts on Windows.

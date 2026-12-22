@@ -1396,6 +1396,32 @@ def _detect_blender_vrm(ctx: _Context) -> list[dict]:
     }]
 
 
+def _detect_charbaby(ctx: _Context) -> list[dict]:
+    """Check the source and isolated runtime without importing PyTorch or touching the GPU."""
+    import tomllib
+
+    root = (_env_path("CHARBABY_ROOT") or _repo_tools_dir() / "charbaby").resolve()
+    python = root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    missing = [name for name in ("src/charbaby/pipeline.py", "blender/build_base_hd.py", "pyproject.toml")
+               if not (root / name).is_file()]
+    if not python.is_file():
+        missing.append(str(python.relative_to(root)))
+    version = None
+    if not missing:
+        try:
+            version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        except (OSError, ValueError, KeyError, TypeError):
+            missing.append("valid pyproject.toml version")
+    return [{
+        "id": "charbaby", "title": "CharBaby (rigged characters)", "kind": "owner",
+        "available": not missing, "version": version, "path": str(root) if not missing else None,
+        "reason": (f"missing {', '.join(missing)} in {root}; set CHARBABY_ROOT to a checkout with its .venv"
+                   if missing else ""),
+        "capabilities": ["character.generate"], "details": {"python": str(python)},
+        "use": "WIP optional route: reference photos to a rigged character with MPFB and Blender",
+    }]
+
+
 def _detect_comfy(ctx: _Context) -> list[dict]:
     project, home, local = ctx.project, ctx.home, ctx.local
     # comfy-kit was renamed comfy-forge (its 0.6.0). The old variable and
@@ -1824,6 +1850,7 @@ DETECTORS = (
     (("blender-lab-mcp",), _detect_blender_lab_mcp),
     (("dcc-mcp-blender",), _detect_dcc_mcp_blender),
     (("blender-vrm-addon",), _detect_blender_vrm),
+    (("charbaby",), _detect_charbaby),
     (("comfy-forge",), _detect_comfy),
     (("img2threejs",), _detect_img2threejs),
     (("godot",), _detect_godot),

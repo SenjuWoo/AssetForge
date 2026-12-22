@@ -140,6 +140,7 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `sprite-slice` | Cut a sheet into frames by grid or by islands of pixels. |
 | `sprite-render` | Render a GLB as sprites: 1-16 facings at a camera pitch, every animation, sheet and anchors. |
 | `comfy-3d` | One picture to a game-ready GLB: comfy-forge image-to-3D, then the `mesh-gameready` collapse. |
+| `character-generate` (WIP) | Optional portrait-to-character route through CharBaby: body fit, repeatable GLB, master kept; not fully tested, visual review required. |
 | `mesh-convert` | FBX, OBJ, STL, PLY, glTF, USD, Alembic or `.blend` to one validated GLB through Blender; rigs and animations kept. |
 | `glb-inspect` | Record geometry, rig, material and texture statistics and structural conformance. |
 | `glb-optimize` | Conservative glTF-Transform pass: no simplification, compression, flattening or joining. |
