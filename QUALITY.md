@@ -4,10 +4,10 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.28.0
-Commit: 2fb4cbf
-Date: 2026-12-21
-Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code. 0.28.0 adds the `character` budget (100,000 triangles, texture 2048) for a full character mesh on Unity, Godot or Unreal, finds the VRM add-on where Blender 4.2+ extensions install (`extensions/user_default/vrm`; 4.10.6 installed and `doctor` reports no missing provider), moves Blender MCP to 2.7.0 (addon 2.11 / protocol 23), Unity-MCP CLI to 2.1.1, img2threejs to revision `959fb8ee`, DCC-MCP Blender to 0.2.34 (hold lifted), brings the `.tools/gimp-mcp` checkout to 0.12.0 to match the plug-in, and makes `mcp --print-config` name the running interpreter on Windows (a `.cmd` launcher cannot be spawned without a shell). On 2fb4cbf: full suite 844 OK / 2 skipped (Blender, GIMP, FFmpeg and audio tests ran), `verify --json` 20 PASS failures [], `Install.ps1 -DryRun` names 0.28.0 and base Python 3.14.11, `build_release.py HEAD` builds `AssetForge-0.28.0.zip`. Live runs: `mesh-gameready --set budget=character` on the showcase sword SUCCEEDED (21,856 tris, cap 100,000, asked 85,000; glTF PASS=15 FAIL=0) and `tris=150000` refused with exit 2 and the cap in its message; `img2threejs-probe` and `img2threejs-codegen` SUCCEEDED on the new revision; `assetforge gimp-mcp --root .tools/gimp-mcp` reported server 0.12.0, 86 tools, `get_gimp_info` with plug-in 0.12.0 and no version-mismatch warning; dcc-mcp-blender 0.2.34 headless bootstrap answered gateway health and `search` returned a live backend tool; `uvx mcp-for-blender@2.7.0` answered `tools/list` with 14 tools / 31,999 bytes; `unity-mcp-cli@2.1.1 install-plugin` wrote 2.1.1 on a scratch project; `assetforge` MCP is registered in Hermes, Claude Code, Codex, Grok, Kimi and Gemini configs, and Hermes `mcp test assetforge` reported connected with 13 tools.
+Version: 0.29.0
+Commit: 0cdffb8
+Date: 2026-12-22
+Assessor: owner session, from this version's command runs and inspected outputs, not from reading the code. 0.29.0 adds the new optional CharBaby route as WIP (not fully tested or developed); the scored dimensions below cover the unchanged core. On 0cdffb8: CharBaby/recipe tests 17 OK and fleet-surface tests 25 OK (Python 3.14, `-W error::DeprecationWarning`), `verify --json` 20 PASS with failures [], `Install.ps1 -DryRun` exit 0 names 0.29.0, and the release archive builds from the commit; CI runs the full suite. The WIP CharBaby path was not run end to end through AssetForge and has no visual or engine approval, so it is excluded from scores and listed under Not checked.
 Verdict: usable-with-gaps
 Bar: Gaea/World Machine-style terrain output (16-bit heightmap, splat masks, erosion) and each engine's own heightmap import rules (Unreal Landscape sizes and scale, Unity TerrainData, Terrain3D regions); gltfpack's own CLI and three.js/Babylon loaders for web GLBs; Godot 4 NavigationServer3D (Recast) baking for navmeshes; Material Maker's own exporter for procedural PBR sets; Godot 4 + Jolt rigid-body behaviour for collision; glTF-Transform CLI and the Khronos validator for mesh checks; Substance/Blender bake workflows (selected-to-active, cage, map set) for baked maps; PrusaSlicer/Meshmixer-style printability analysis for print checks; Godot 4 and Unreal 5.9 import for meshes, morphs and clips; gh/uv for CLI contract, errors and reproducible verified releases
 
@@ -35,9 +35,11 @@ than the lowest score allows.
 - `texture-procedural` opens a Material Maker window for a few seconds and always renders 2048 px; `TEX-VISUAL` stays NOT_TESTED until seen on a surface.
 - `physics-check` proves collision sanity in a drop test, not gameplay physics.
 - Generated pictures, audio, motion and 3D are not judged by the tool: a person must open each result.
+- `character-generate` is new, optional and WIP: a raw CharBaby build (base with 67 morphs after installing the MPFB target packs, skin, hair) ran by hand, but no end-to-end AssetForge job, clothing pass, visual approval or engine import exists; body fit needs usable torso silhouettes.
 
 ## Not checked
 - A terrain imported into Unreal or Unity; Terrain3D textures assigned to the control ids in a lit scene; web GLBs in three.js/Babylon; navmesh agents walking a path; a real MCP SDK client.
+- The optional WIP `character-generate` route end to end through AssetForge, its body-fit accuracy on varied photos, its hair/skin/face quality, clothing, or an imported character in Unreal, Unity or Godot. Its `CHARACTER-VISUAL` check is `NOT_TESTED`.
 
 ## Next to raise the score
 - Hydraulic erosion (TR5); a terrain mesh GLB for engine-check (TR3); Terrain3D texture layers from AssetForge material sets (TR4); GW2 browser proof for glb-web; NV2 navmesh over a Terrain3D terrain.
