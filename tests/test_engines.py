@@ -223,9 +223,10 @@ class UnrealEngineCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             glb = make_glb(Path(tmp) / "triangle.glb")
             before = glb.read_bytes()
-            leftovers = set(Path(tempfile.gettempdir()).glob("assetforge-unreal-*"))
-            done = run_cli(["engine-check", str(glb), "--engine", "unreal", "--timeout", "1700", "--json"], Path(tmp))
-            self.assertEqual(set(Path(tempfile.gettempdir()).glob("assetforge-unreal-*")), leftovers, "its project is removed")
+            # Its own temp folder: another run on this machine may hold a project in the shared one.
+            with tempfile.TemporaryDirectory() as own:
+                done = run_cli(["engine-check", str(glb), "--engine", "unreal", "--timeout", "1700", "--json"], Path(tmp), {"TEMP": own, "TMP": own, "TMPDIR": own})
+                self.assertEqual(list(Path(own).glob("assetforge-*")), [], "its project is removed")
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             report = json.loads(done.stdout)
             self.assertEqual(report["status"], "PASS")

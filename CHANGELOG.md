@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.1 — 2026-12-23
+
+### Fixed
+
+- The MCP server makes the project folder an agent names when it does not exist yet, as it always said it does. Until now the call failed with "The directory name is invalid". A path whose parent folder is missing too gets a clear error.
+
 ## 0.32.0 — 2026-12-23
 
 Change what you already have: motion clips, music, and a studio's written asset list.

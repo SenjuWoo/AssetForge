@@ -81,7 +81,7 @@ def _version() -> str:
 def _project_dir(args: dict, create: bool = False) -> tuple[Path, dict | None]:
     """The folder a tool call works in: its `project` argument, else
     ASSETFORGE_PROJECT, else the server's working directory. With `create`, a
-    named folder that is not a project yet is initialised (the caller asked
+    named folder that is not a project yet is made and initialised (the caller asked
     for that folder by name, so making it a project is what they meant)."""
     named = str(args.get("project") or "").strip()
     if named:
@@ -90,7 +90,11 @@ def _project_dir(args: dict, create: bool = False) -> tuple[Path, dict | None]:
         folder = Path(os.environ["ASSETFORGE_PROJECT"]).expanduser().resolve()
     else:
         folder = Path.cwd()
-    if create and named and not (folder / "assetforge.json").is_file() and folder.is_dir():
+    if not folder.is_dir() and not (create and named and folder.parent.is_dir()):
+        # A typo high up in the path must not grow a tree of folders.
+        return folder, {"ok": False, "exit_code": 3, "error": f"no such folder: {folder}",
+                        "fix": "name an existing folder, or a new one inside an existing folder with assetforge_run_recipe, which creates it"}
+    if create and named and not (folder / "assetforge.json").is_file():
         init = run_cli(["init", str(folder)], cwd=_root())
         if not init.get("ok"):
             return folder, init

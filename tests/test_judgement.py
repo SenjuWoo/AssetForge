@@ -282,6 +282,17 @@ class ScriptTests(Tmp):
 
 
 @unittest.skipUnless(PIL_OK, "Pillow is not installed")
+class McpProjectFolder(Tmp):
+    def test_a_new_folder_becomes_a_project_and_a_typo_does_not(self):
+        folder, problem = mcp._project_dir({"project": str(self.dir / "new")}, create=True)
+        self.assertIsNone(problem, problem)
+        self.assertTrue((folder / "assetforge.json").is_file())
+        for create, path in ((True, self.dir / "no" / "such" / "place"), (False, self.dir / "missing")):
+            _, problem = mcp._project_dir({"project": str(path)}, create=create)
+            self.assertIn("no such folder", problem["error"])
+            self.assertFalse(path.exists())
+
+
 class McpTests(Tmp):
     def exchange(self, *calls):
         lines = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}]
