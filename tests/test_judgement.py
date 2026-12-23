@@ -155,6 +155,13 @@ class LookTests(Tmp):
         self.assertEqual(bad.returncode, 2, bad.stdout)
         self.assertIn("sideways", bad.stdout)
 
+    def test_the_view_names_are_the_renderers_own(self):
+        source = (ROOT / "src" / "assetforge" / "data" / "blender" / "look.py").read_text(encoding="utf-8")
+        angles = re.search(r"^ANGLES = \{(.*?)^\}|^ANGLES = \{(.*?)\}$", source, re.S | re.M)
+        names = re.findall(r"\"(\w+)\":\s*[(]", angles.group(1) or angles.group(2))
+        self.assertEqual({*names, "closeup", "wire"}, set(look.VIEW_NAMES))
+        self.assertEqual([look.bad_view(v) for v in ("q34,-30:15,45.5:0", "q34, nope", "")], ["", "nope", ""])
+
 
 class ScriptTests(Tmp):
     def script(self, text):
@@ -214,7 +221,7 @@ class McpTests(Tmp):
         self.assertIn("assetforge_blender_script", json.dumps(got[2]))
 
     def test_the_script_tool_is_marked_as_able_to_change_things(self):
-        tool = mcp.TOOLS["assetforge_blender_script"][1]
+        tool = mcp.TOOLS["blender_script"][1]
         self.assertTrue(tool["annotations"]["destructiveHint"])
         self.assertFalse(tool["annotations"].get("readOnlyHint", False))
 

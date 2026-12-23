@@ -1581,6 +1581,9 @@ def cmd_look(args) -> int:
                "timeout": args.timeout}
     if args.size < 64:
         return _fail(f"--size must be at least 64 pixels (got {args.size})", EXIT_USAGE)
+    if look.bad_view(args.views):
+        return _fail(f"unknown view {look.bad_view(args.views)!r}; choose from {', '.join(look.VIEW_NAMES)}, "
+                     "or AZIMUTH:ELEVATION in degrees", EXIT_USAGE)
     if bool(args.target) == bool(args.last):
         return _fail("look needs an asset id, a job id, a file, or --last (one of them)", EXIT_USAGE)
     out = Path(args.out).expanduser().resolve() if args.out else None

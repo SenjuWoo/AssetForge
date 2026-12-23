@@ -9,6 +9,7 @@ itself. Nothing is judged here: `assetforge review` records the judgement.
 
 from __future__ import annotations
 
+import re
 import tempfile
 from pathlib import Path
 
@@ -20,6 +21,7 @@ MODELS = {".glb", ".gltf", ".blend", ".stl", ".obj", ".ply", ".fbx"}
 SOUNDS = {".wav", ".ogg", ".mp3", ".flac", ".m4a", ".opus", ".aac"}
 CLIPS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 VIEWS = "q34,front,side,back,top,wire"
+VIEW_NAMES = ("front", "q34", "side", "back", "q34back", "top", "bottom", "closeup", "wire")
 SIZE = 1568  # the longest side a sheet is drawn at by default; --size changes it
 # What a finished asset is judged by, in the order a reviewer wants it.
 DELIVERED = ("mesh", "texture", "image", "audio", "video", "final", "bundle", "page")
@@ -33,6 +35,14 @@ class LookError(RuntimeError):
 
 class LookUnavailable(LookError):
     """The tool that draws this kind of file is not installed."""
+
+
+def bad_view(views: str) -> str:
+    """The first view nobody can draw, or "": a wrong name is told before Blender starts."""
+    for view in (item.strip() for item in str(views).split(",") if item.strip()):
+        if view not in VIEW_NAMES and not re.fullmatch(r"-?\d+(\.\d+)?:-?\d+(\.\d+)?", view):
+            return view
+    return ""
 
 
 def kind_of(path: Path) -> str | None:
