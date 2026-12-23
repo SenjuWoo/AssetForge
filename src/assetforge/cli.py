@@ -485,7 +485,7 @@ def cmd_plan(args) -> int:
     sources = {kind: text for kind, text in _INPUT_FROM.items() if kind in kinds}
     if sources:
         result["input_from"] = sources
-    engine = next((name for name in _profile_ids() if name in request.lower()), None)
+    engine = next((name for name in _profile_ids(project) if name in request.lower()), None)
     if engine:
         # The part a request about an engine leaves unsaid: package for it, then prove the import.
         result["finish"] = [f"assetforge export <asset> --target {engine} --dry-run --json"] + (
@@ -826,7 +826,7 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
         # Top-level command names; `assetforge <command> --help` (or
         # `capabilities --json --full`) has each one's help and flags.
         "commands": [name for name in agent.brief(build_parser()) if " " not in name],
-        "targets": _profile_ids(),
+        "targets": _profile_ids(project),
         "exit_codes": {"0": "success", "2": "usage or recipe error", "3": "missing project, asset or job",
                        "4": "provider unavailable", "5": "validation or budget failed", "6": "run failed"},
         "workflow": [
@@ -836,6 +836,8 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
             "assetforge run <recipe> --detach --json start a job; returns its id at once",
             "assetforge status <job> --wait 30 --json poll (exits with the job's code once done)",
             "assetforge cancel <job> --json          stop a running job and its tools",
+            "assetforge look <asset> --json          pictures of the result (models, sounds, clips too); open them",
+            "assetforge review <asset> --verdict pass|fail --by NAME --note TEXT --json   record what you saw",
             "assetforge validate <asset> --json      re-check a result; assetforge export packages it",
             "assetforge engines --print-config       engine MCP routes (Unreal 5.9 built-in, Unity-MCP, godot-mcp) for every agent",
         ],
@@ -1442,7 +1444,7 @@ def cmd_jobs(args) -> int:
         job = job_lib.reconcile(project, job)
         if args.active and job.data.get("status") not in job_lib.ACTIVE:
             continue
-        rows.append(job_lib.summarize(project, job))
+        rows.append(job_lib.summarize(project, job, load_asset=False))
     if args.json:
         _emit({"schema": 1, "jobs": rows,
                "active": sum(1 for row in rows if not row["done"])})
@@ -1530,6 +1532,140 @@ def _validate_loose_file(path: Path, expect_genus: int | None = None) -> dict | 
     for item in report["checks"]:
         item.setdefault("artifact", path.name)
     return report
+
+
+def _resolve_asset(project, target: str | None, last: bool = False):
+    """The asset a target names: an asset id, a job id, or the newest job's asset."""
+    from .store import Job, StoreError
+
+    if target and not last:
+        try:
+            return project.asset(target)
+        except StoreError as missing:
+            try:
+                job = Job.load(project, target)
+            except StoreError:
+                raise missing from None
+    else:
+        job = Job.latest(project)
+        if job is None:
+            raise StoreError("no jobs yet, so there is no last asset")
+    if not job.data.get("asset"):
+        raise StoreError(f"job {job.id} ({job.data.get('status')}) has no asset")
+    return project.asset(job.data["asset"])
+
+
+def _look_folder(project, path: Path) -> Path:
+    """Where pictures of a loose file go: never beside the file itself."""
+    import tempfile
+
+    from .util import safe_name, sha256_file
+
+    root = (project.root / ".assetforge" / "look" if project is not None
+            else Path(tempfile.gettempdir()) / "assetforge-look")
+    return root / f"{safe_name(path.stem)[:40]}-{sha256_file(path)[:8]}"
+
+
+def cmd_look(args) -> int:
+    """Pictures of an asset, a job's result or any file; judging them is `review`."""
+    from . import look, review
+
+    project, _ = _soft_project()
+    options = {"views": args.views, "animations": args.animations, "frames": args.frames, "engine": args.engine,
+               "timeout": args.timeout}
+    if args.size < 64:
+        return _fail(f"--size must be at least 64 pixels (got {args.size})", EXIT_USAGE)
+    if bool(args.target) == bool(args.last):
+        return _fail("look needs an asset id, a job id, a file, or --last (one of them)", EXIT_USAGE)
+    out = Path(args.out).expanduser().resolve() if args.out else None
+    targets = args.target or [None]
+    looked, previews, skipped, open_ids, assets = [], [], [], [], []
+    unavailable = False
+    for index, target in enumerate(targets):
+        folder = out / f"{index + 1:02d}" if out is not None and len(targets) > 1 else out
+        path = Path(target).expanduser() if target else None
+        if path is not None and path.is_file():
+            try:
+                looked.append(look.file(project, path, folder or _look_folder(project, path), args.size, **options))
+            except look.LookError as exc:
+                unavailable = unavailable or isinstance(exc, look.LookUnavailable)
+                skipped.append({"file": str(path), "why": str(exc)})
+            continue
+        if project is None:
+            return _fail(f"no such file: {target} (and no AssetForge project here to look for an asset in)" if target
+                         else "no AssetForge project here; run `assetforge init` first", EXIT_NOT_FOUND)
+        asset = _resolve_asset(project, target, args.last)
+        result = look.asset(project, asset, folder, args.size, **options)
+        looked += result["looked"]
+        previews += result["previews"]
+        skipped += result["skipped"]
+        open_ids += [str(check["id"]) for check in review.open_checks(asset)]
+        assets.append(asset.id)
+    pictures = [picture for item in looked for picture in item["pictures"]]
+    if not pictures and not previews:
+        why = "; ".join(f"{item['file']}: {item['why']}" for item in skipped[:3]) or "the asset has nothing that can be drawn"
+        return _fail(f"no picture could be made: {why}", EXIT_PROVIDER if unavailable else EXIT_RUN)
+    payload = {"schema": 1, "assets": assets, "pictures": pictures, "previews": previews,
+               "files": [{key: item[key] for key in ("file", "kind", "facts")} for item in looked], "skipped": skipped,
+               "to_review": sorted(set(open_ids)),
+               "next": [f"assetforge review {name} --verdict pass|fail --by NAME --note TEXT --json" for name in assets]
+               if open_ids else []}
+    if args.json:
+        _emit(payload)
+        return 0
+    for picture in [*pictures, *previews]:
+        print(f"{picture['path']}\n    {picture['of']}: {picture['what']}")
+    for item in skipped:
+        print(f"skipped {item['file']}: {item['why']}")
+    if payload["to_review"]:
+        print(f"open: {', '.join(payload['to_review'])}; answer with `{payload['next'][0]}`")
+    return 0
+
+
+def cmd_review(args) -> int:
+    """List or answer the look and listen checks a run leaves open."""
+    from . import review
+
+    project = _project()
+    if not args.target and not args.last:
+        if args.verdict:
+            return _fail("name the asset or job the verdict is for, or use --last", EXIT_USAGE)
+        rows = [{"asset": asset.id, "open": sorted({str(check["id"]) for check in found})}
+                for asset in project.assets() if (found := review.open_checks(asset))]
+        if args.json:
+            _emit({"schema": 1, "open": rows[-50:], "total": len(rows),
+                   "next": f"assetforge look {rows[-1]['asset']} --json" if rows else "nothing is waiting for a review"})
+        else:
+            print("\n".join(f"{row['asset']}  {', '.join(row['open'])}" for row in rows) or "nothing is waiting for a review")
+        return 0
+    asset = _resolve_asset(project, args.target, args.last)
+    if not args.verdict:
+        found = [{key: check.get(key) for key in ("id", "artifact", "detail")} for check in review.open_checks(asset)]
+        if args.json:
+            _emit({"schema": 1, "asset": asset.id, "open": found, "reviews": asset.manifest.get("reviews") or [],
+                   "next": [f"assetforge look {asset.id} --json",
+                            f"assetforge review {asset.id} --verdict pass|fail --by NAME --note TEXT --json"] if found else []})
+            return 0
+        for check in found:
+            print(f"open  {check['id']:<18} {check['artifact'] or ''}  {check['detail']}")
+        for item in asset.manifest.get("reviews") or []:
+            print(f"{item['verdict']}  {item['id']:<18} {item['by']} {item['at']}: {item['note']}")
+        print(f"look first: assetforge look {asset.id}" if found else "no look or listen check is open")
+        return 0
+    try:
+        result = review.record(project, asset, args.verdict, args.by, args.note, args.check)
+    except review.ReviewError as exc:
+        return _fail(str(exc), EXIT_USAGE, next_command=f"assetforge review {asset.id} --json")
+    report = result["report"]
+    failed = [f"{check['id']}: {check['detail']}" for check in report["checks"] if check["status"] == "FAIL"]
+    if args.json:
+        _emit({"schema": 1, "asset": asset.id, "answered": result["answered"], "status": report["status"],
+               "summary": report["summary"], "failed": failed[:10],
+               "still_open": sorted({str(check["id"]) for check in review.open_checks(asset)})})
+    else:
+        print(f"{asset.id}: {args.verdict} recorded for {', '.join(item['id'] for item in result['answered'])}; "
+              f"validation {report['status']}")
+    return EXIT_VALIDATION if report["status"] == "FAIL" else 0
 
 
 def _quote_arg(text: str) -> str:
@@ -1632,11 +1768,12 @@ def _parser_class():
     return _PARSER_CLASS
 
 
-def _profile_ids() -> list[str]:
-    """Export targets: the profile file names. Read without importing the exporters."""
-    from pathlib import Path
-
-    return sorted(path.stem for path in (Path(__file__).resolve().parent / "data" / "profiles").glob("*.json"))
+def _profile_ids(project=None) -> list[str]:
+    """Export targets: the profile file names, the project's own included. Read without importing the exporters."""
+    folders = [Path(__file__).resolve().parent / "data" / "profiles"]
+    if project is not None:
+        folders.append(project.root / "profiles")
+    return sorted({path.stem for folder in folders for path in folder.glob("*.json")})
 
 
 JSON_HELP = "print JSON; errors become one {\"schema\":1,\"error\":{...}} object on stdout"
@@ -1877,9 +2014,29 @@ def build_parser():
     validate.add_argument("--expect-genus", type=int, default=None, metavar="N",
                           help="GLB-019 fails when a closed surface has another genus (0 solid prop, 1 ring or portal)")
 
+    look = command("look", "make pictures of an asset, a job's result or any image, model, sound or clip", cmd_look)
+    look.add_argument("target", nargs="*", help="asset id, job id or file path (several: one after another)")
+    look.add_argument("--last", action="store_true", help="the newest job's asset")
+    look.add_argument("--out", help="folder for the pictures (default: the asset's previews/look; a loose file: the project or temp folder)")
+    look.add_argument("--size", type=int, default=1568, help="longest side of a sheet in pixels (default 1568)")
+    look.add_argument("--views", default="", help="model views: q34,front,side,back,q34back,top,bottom,closeup,wire or AZIMUTH:ELEVATION in degrees")
+    look.add_argument("--animations", default="", help="all (default), none, or a comma list of clip names")
+    look.add_argument("--frames", type=int, default=0, help="moments per animation (default 8) or per clip (default 12)")
+    look.add_argument("--engine", choices=("auto", "eevee", "cycles"), default="auto", help="renderer for models")
+    look.add_argument("--timeout", type=float, default=0, help="seconds per model render (default 1800)")
+
+    rev = command("review", "list the look and listen checks a run left open, or answer them with a verdict", cmd_review)
+    rev.add_argument("target", nargs="?", help="asset id or job id (none: every asset still waiting)")
+    rev.add_argument("--last", action="store_true", help="the newest job's asset")
+    rev.add_argument("--verdict", choices=("pass", "fail"), help="what the look or listen found")
+    rev.add_argument("--by", default="", help="who judged: a person, or the model that opened the pictures")
+    rev.add_argument("--note", default="", help="what was seen or heard")
+    rev.add_argument("--check", action="append", default=[], metavar="ID",
+                     help="answer this NOT_TESTED check only (repeatable; default: every open look and listen check)")
+
     export = command("export", "package an asset for an engine", cmd_export)
     export.add_argument("asset")
-    export.add_argument("--target", required=True, choices=_profile_ids())
+    export.add_argument("--target", required=True, help=f"{', '.join(_profile_ids())}, or the project's own profiles/<name>.json")
     export.add_argument("--dry-run", action="store_true")
     export.add_argument("--namespace", help="minecraft target: the mod or resource-pack namespace for sounds.json")
     return parser

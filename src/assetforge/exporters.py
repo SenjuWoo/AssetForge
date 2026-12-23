@@ -11,7 +11,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import audio, images, official, providers
+from . import audio, images, official, providers, review
 from .glb import inspect_glb, validate_glb
 from .store import Asset, Project, StoreError
 from .util import now_iso, read_json, sha256_file, write_json, write_text
@@ -30,10 +30,53 @@ def profile_dir() -> Path:
     return Path(__file__).resolve().parent / "data" / "profiles"
 
 
-def load_profile(profile_id: str) -> dict:
+def _profile(path: Path, folder: Path) -> dict:
+    """One project profile. `extends` starts from a built-in one, so a project names only what differs."""
+    try:
+        own = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise ExportError(f"export profile {path} is not readable JSON: {exc}") from exc
+    if not isinstance(own, dict):
+        raise ExportError(f"export profile {path} is not a JSON object")
+    base: dict = {}
+    if own.get("extends"):
+        source = folder / f"{own['extends']}.json"
+        if not PROFILE_ID.match(str(own["extends"])) or not source.is_file():
+            raise ExportError(f"export profile {path} extends {own['extends']!r}, which is not a built-in profile")
+        base = read_json(source)
+    merged = {"schema": 1, "format": "glb", "budgets": {}, "notes": "", **base, **own, "id": path.stem}
+    merged["title"] = own.get("title") or (f"{path.stem} ({base['title']})" if base else path.stem)
+    for key in ("budgets", "audio"):
+        if isinstance(base.get(key), dict) and isinstance(own.get(key), dict):
+            merged[key] = {**base[key], **own[key]}
+    if not isinstance(merged["budgets"], dict):
+        raise ExportError(f"export profile {path}: budgets must be an object")
+    return merged
+
+
+PROFILE_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+def _project_profiles(project: Project | None) -> dict[str, Path]:
+    folder = project.root / "profiles" if project is not None else None
+    if folder is None or not folder.is_dir():
+        return {}
+    return {path.stem: path for path in sorted(folder.glob("*.json")) if PROFILE_ID.match(path.stem)}
+
+
+def profile_ids(project: Project | None = None) -> list[str]:
+    """Export targets: the built-in profiles and the project's own profiles/*.json (which win by name)."""
+    return sorted({path.stem for path in profile_dir().glob("*.json")} | set(_project_profiles(project)))
+
+
+def load_profile(profile_id: str, project: Project | None = None) -> dict:
+    own = _project_profiles(project)
+    if profile_id in own:
+        return _profile(own[profile_id], profile_dir())
     path = profile_dir() / f"{profile_id}.json"
-    if not path.exists():
-        raise ExportError(f"unknown export profile {profile_id!r}")
+    if not PROFILE_ID.match(profile_id) or not path.exists():
+        raise ExportError(f"unknown export profile {profile_id!r}; targets: {', '.join(profile_ids(project))} "
+                          "(a project adds its own as profiles/<name>.json)")
     return read_json(path)
 
 
@@ -212,6 +255,7 @@ def _fingerprint(asset: Asset) -> dict:
     return {
         "version": __version__,
         "status": asset.manifest.get("status"),
+        "reviews": len(asset.manifest.get("reviews") or []),
         "artifacts": sorted([str(item.get("path")), str(item.get("sha256"))] for item in asset.manifest.get("artifacts", [])),
     }
 
@@ -297,6 +341,7 @@ def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_
         checks.append({"artifact": item.get("path"), **_data_check(asset, item, image_names)})
 
     checks.extend(_run_evidence(asset))
+    checks = review.apply(asset, checks)
     summary = {status: 0 for status in ("PASS", "WARNING", "FAIL", "NOT_TESTED")}
     for item in checks:
         summary[item["status"]] += 1
@@ -323,7 +368,7 @@ def _budget(checks: list[dict], name: str, value, limit, unit: str = "") -> None
 
 
 def export(project: Project, asset: Asset, target: str, dry_run: bool = False, namespace: str = "") -> dict:
-    profile = load_profile(target)
+    profile = load_profile(target, project)
     # Reuse the saved validation when nothing it judged changed; a full
     # validation can run the node validator per mesh and decode every sound.
     validation = _reusable(asset) or validate_asset(project, asset, persist=not dry_run)
@@ -558,7 +603,7 @@ def _export_audio(project: Project, asset: Asset, profile: dict, validation: dic
                 checks.append({"artifact": path.name, "id": "AUDIO-POSITIONAL", "status": "PASS" if info["channels"] == 1 else "WARNING",
                                "detail": "mono: plays from its position in the world" if info["channels"] == 1 else "stereo: the game plays it without distance falloff"})
     ns = namespace.strip().lower()
-    if profile["id"] == "minecraft":
+    if (profile.get("extends") or profile["id"]) == "minecraft":
         if not ns:
             ns = "modid"
             checks.append({"id": "NAMESPACE", "status": "WARNING", "detail": "no --namespace given; sounds.json uses 'modid', replace it with your mod or pack namespace"})
@@ -580,7 +625,7 @@ def _export_audio(project: Project, asset: Asset, profile: dict, validation: dic
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
     files = []
-    if profile["id"] == "minecraft":
+    if (profile.get("extends") or profile["id"]) == "minecraft":
         # The asset's name, not its timestamped id: ids carry an uppercase T,
         # which a resource location rejects.
         group = _resource(str(asset.manifest.get("name") or asset.id))
@@ -616,6 +661,7 @@ def _export_audio(project: Project, asset: Asset, profile: dict, validation: dic
 
 
 def _import_notes(profile: dict, record: dict) -> str:
+    engine = profile.get("extends") or profile["id"]
     lines = [
         f"# {profile['title']} import",
         "",
@@ -629,7 +675,7 @@ def _import_notes(profile: dict, record: dict) -> str:
         lines.append(f"- `{item['path']}`")
     lines += ["", "## Steps", ""]
     if record.get("kind") == "audio":
-        if profile["id"] == "minecraft":
+        if engine == "minecraft":
             ns = record.get("namespace") or "modid"
             lines += [
                 f"1. Copy `assets/` into your resource pack, or merge it into `src/main/resources/assets/` of the mod whose namespace is `{ns}`.",
@@ -637,25 +683,25 @@ def _import_notes(profile: dict, record: dict) -> str:
                 f"3. Register each event in `sounds.json` (for example `{ns}:<event>`) as a SoundEvent in code, or play it with `/playsound {ns}:<event> master @s`.",
                 "4. Add the subtitle keys to your language file; mono files play from their position, stereo ones do not fade with distance.",
             ]
-        elif profile["id"] == "roblox":
+        elif engine == "roblox":
             lines += [
                 "1. Open the Asset Manager in Roblox Studio (or the Creator Dashboard) and import the files in `sounds/`.",
                 "2. Each upload becomes an audio asset; put its ID in a Sound or AudioPlayer.",
                 "3. Uploads go through Roblox moderation before they play for others.",
             ]
-        elif profile["id"] == "godot":
+        elif engine == "godot":
             lines += [
                 "1. Copy `sounds/` into the Godot project and let the editor import it.",
                 "2. Godot suggests WAV for short repeated effects and Ogg Vorbis for music, speech and long effects.",
                 "3. Set loop points in the import dock for anything that loops.",
             ]
-        elif profile["id"] == "unreal":
+        elif engine == "unreal":
             lines += [
                 "1. Import the files in `sounds/` into the Content Browser; Unreal reads WAV, OGG, FLAC and MP3 as Sound Waves.",
                 "2. Short repeated effects are usually Sound Cues or MetaSounds; music and speech are Sound Waves.",
                 "3. Set looping on the Sound Wave asset for anything that loops.",
             ]
-        elif profile["id"] == "unity":
+        elif engine == "unity":
             lines += [
                 "1. Copy `sounds/` into the Unity project's `Assets/` folder and let the editor import it.",
                 "2. Each file becomes an AudioClip; assign it to an AudioSource.",
@@ -664,25 +710,25 @@ def _import_notes(profile: dict, record: dict) -> str:
         else:
             lines += ["1. Use the files in `sounds/` in any engine or audio tool."]
     elif record.get("kind") == "texture":
-        if profile["id"] == "roblox":
+        if engine == "roblox":
             lines += [
                 "1. Open the Roblox Creator Dashboard or Studio's Asset Manager.",
                 "2. Upload each PNG in `textures/` as an image asset.",
                 "3. Apply the image to a material or decal; no mesh is included in this package.",
             ]
-        elif profile["id"] == "godot":
+        elif engine == "godot":
             lines += [
                 "1. Copy the PNG files into the Godot project.",
                 "2. Let the editor import them as textures.",
                 "3. Assign them to a material; no `.glb` is included in this package.",
             ]
-        elif profile["id"] == "unreal":
+        elif engine == "unreal":
             lines += [
                 "1. Import the PNG files into the Content Browser as Texture2D assets.",
                 "2. ORM maps are linear data: set Compression to Masks (or uncheck sRGB) on the ORM texture.",
                 "3. Assign them to a material; no `.glb` is included in this package.",
             ]
-        elif profile["id"] == "unity":
+        elif engine == "unity":
             lines += [
                 "1. Copy the PNG files into the Unity project's `Assets/` folder.",
                 "2. ORM maps are linear data: uncheck sRGB (Color Texture) on the ORM texture's import settings.",
@@ -699,25 +745,25 @@ def _import_notes(profile: dict, record: dict) -> str:
                 "The `.json` files beside the pictures are records for your code: frame rectangles and anchors of a "
                 "sheet, or the maps of a material with their colour space and normal convention. No engine imports them by itself.",
             ]
-    elif profile["id"] == "roblox":
+    elif engine == "roblox":
         lines += [
             "1. Open Roblox Studio and choose **File > Import**.",
             "2. Select the `.glb` file in this folder.",
             "3. Check scale and pivot in the import preview before confirming.",
         ]
-    elif profile["id"] == "godot":
+    elif engine == "godot":
         lines += [
             "1. Copy the `.glb` into the Godot project.",
             "2. Let the editor finish importing, then open the generated scene.",
             "3. Check scale, materials and lightmap UVs in the editor.",
         ]
-    elif profile["id"] == "unreal":
+    elif engine == "unreal":
         lines += [
             "1. Copy the `.glb` into the project's `Content/` folder or drag it into the Content Browser; Unreal 5 imports glTF through Interchange as a static or skeletal mesh.",
             "2. Check the Interchange import options (scale, materials) before confirming.",
             "3. `assetforge engine-check <file.glb> --engine unreal` runs this import headlessly with UnrealEditor-Cmd.",
         ]
-    elif profile["id"] == "unity":
+    elif engine == "unity":
         lines += [
             "1. Add the glTFast package (`com.unity.cloud.gltfast`) or UnityGLTF to the project (Window > Package Manager > Add package by name).",
             "2. Copy the `.glb` into `Assets/`; the importer creates the mesh, materials and prefab.",

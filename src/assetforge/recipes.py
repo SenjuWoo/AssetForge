@@ -1,7 +1,8 @@
 """Recipe loading and parameter validation.
 
 Recipes are declarative JSON. They may only name step kinds implemented in
-`runner.py`; a recipe can never introduce shell commands or arbitrary code.
+`runner.py`; a recipe file can never carry shell commands or code. The one step
+that runs code (`blender.script`) takes the script as an input the caller names.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ STEP_NAMES = {
     "blender.print_qa",
     "blender.clay_sheet",
     "blender.flatten",
+    "blender.script",
     "blender.skills.build",
     "blender.skills.material",
     "blender.skills.qa",

@@ -1,0 +1,141 @@
+"""`assetforge review`: record what a look or a listen found.
+
+Tools measure what can be measured; whether a result looks or sounds right is a
+judgement, so a run leaves those checks NOT_TESTED. Whoever can judge, a person
+or a model that opened the pictures, answers them here. The answer names who
+judged, what they saw and the exact files they judged (SHA-256), and it lapses
+by itself: when a judged file changes, the check is open again.
+
+A review never touches a measured PASS, WARNING or FAIL. Judging a check as
+failed blocks export, like any other failed check.
+"""
+
+from __future__ import annotations
+
+from .store import Asset, Project, StoreError
+from .util import now_iso, sha256_file
+
+LOOKS = ("-VISUAL", "-LISTEN")
+EVIDENCE = ("mesh", "texture", "image", "audio", "video", "page", "bundle", "final", "data")
+VERDICTS = {"pass": "PASS", "fail": "FAIL"}
+
+
+class ReviewError(ValueError):
+    pass
+
+
+def _key(check: dict) -> tuple[str, str]:
+    return str(check.get("id") or ""), str(check.get("artifact") or "")
+
+
+def _original(check: dict) -> dict:
+    """The check as its run recorded it, before any review was laid over it."""
+    before = check.get("before_review")
+    if not isinstance(before, dict):
+        return dict(check)
+    restored = {key: value for key, value in check.items() if key not in ("review", "before_review")}
+    restored.update(before)
+    return restored
+
+
+def _judged_files(asset: Asset, check: dict) -> dict[str, str]:
+    """path -> SHA-256 of what a verdict on this check is about: the file the check names, else every deliverable."""
+    records = [item for item in asset.manifest.get("artifacts") or [] if item.get("path")]
+    named = str(check.get("artifact") or "")
+    chosen = [item for item in records if named and (item["path"] == named or item["path"].rsplit("/", 1)[-1] == named)]
+    # A contact sheet is a picture of the result, not the result: the deliverables are judged with it.
+    if not chosen or all(item.get("role") == "preview" for item in chosen):
+        chosen += [item for item in records if item.get("role") in EVIDENCE]
+    if not chosen:
+        chosen = [item for item in records if item.get("role") != "report"]
+    found = {}
+    for item in chosen:
+        try:
+            found[item["path"]] = sha256_file(asset.resolve_artifact(item["path"]))
+        except (StoreError, OSError):
+            found[item["path"]] = "missing"
+    return found
+
+
+def is_look(check: dict) -> bool:
+    return str(check.get("id") or "").endswith(LOOKS)
+
+
+def apply(asset: Asset, checks: list[dict]) -> list[dict]:
+    """Lay the recorded reviews over the open checks. Only a check whose own result is NOT_TESTED can be
+    answered; one whose judged files changed since is open again and says so."""
+    latest = {}
+    for item in asset.manifest.get("reviews") or []:
+        if isinstance(item, dict):
+            latest[_key(item)] = item
+    result = []
+    hashes: dict[str, str] = {}
+
+    def current(path: str) -> str:
+        if path not in hashes:
+            try:
+                hashes[path] = sha256_file(asset.resolve_artifact(path))
+            except (StoreError, OSError):
+                hashes[path] = "missing"
+        return hashes[path]
+
+    for check in checks:
+        check = _original(check)
+        review = latest.get(_key(check))
+        if review is None or check.get("status") != "NOT_TESTED":
+            result.append(check)
+            continue
+        before = {"status": check["status"], "detail": check.get("detail", "")}
+        changed = [path for path, digest in (review.get("files") or {}).items() if current(path) != digest]
+        if changed:
+            detail = (f"open again: {review.get('by')} judged it {review.get('verdict')} on {review.get('at')}, "
+                      f"but {changed[0]}{f' and {len(changed) - 1} more' if len(changed) > 1 else ''} changed since; {before['detail']}")
+            result.append({**check, "detail": detail, "before_review": before})
+            continue
+        result.append({**check, "status": VERDICTS[review["verdict"]], "before_review": before,
+                       "detail": f"{review['verdict']} by {review.get('by')}: {review.get('note')}",
+                       "review": {key: review.get(key) for key in ("by", "at", "verdict")}})
+    return result
+
+
+def open_checks(asset: Asset) -> list[dict]:
+    """The look and listen checks nobody has answered yet."""
+    return [check for check in apply(asset, list(asset.manifest.get("validation") or []))
+            if check.get("status") == "NOT_TESTED" and is_look(check)]
+
+
+def record(project: Project, asset: Asset, verdict: str, by: str, note: str, only: list[str] | None = None) -> dict:
+    """Answer checks and re-validate. Without `only`, every open look and listen check; `only` names check ids,
+    and may name any NOT_TESTED check (an engine import someone did by hand). Returns {answered, report}."""
+    from . import exporters
+
+    verdict = str(verdict or "").strip().lower()
+    if verdict not in VERDICTS:
+        raise ReviewError(f"--verdict is pass or fail, got {verdict!r}")
+    by, note = str(by or "").strip(), str(note or "").strip()
+    if not by:
+        raise ReviewError("--by names who judged: a person, or the model that opened the pictures")
+    if not note:
+        raise ReviewError("--note says what was seen or heard; a verdict without one is no evidence")
+    checks = exporters.validate_asset(project, asset, persist=False)["checks"]
+    wanted = [str(item).strip().upper() for item in only or [] if str(item).strip()]
+    known = {str(check.get("id")) for check in checks}
+    unknown = [item for item in wanted if item not in known]
+    if unknown:
+        raise ReviewError(f"asset {asset.id} has no check {', '.join(unknown)}; its open checks: "
+                          + (", ".join(sorted({str(c['id']) for c in checks if c.get('status') == 'NOT_TESTED'})) or "none"))
+    # A new verdict on an already reviewed check replaces the old one, so its original state decides.
+    chosen = [check for check in map(_original, checks) if check.get("status") == "NOT_TESTED"
+              and (check.get("id") in wanted if wanted else is_look(check))]
+    if not chosen:
+        measured = [check for check in checks if check.get("id") in wanted]
+        raise ReviewError(f"{', '.join(wanted)} was measured ({measured[0].get('status')}); a review does not overrule a measurement"
+                          if measured else f"asset {asset.id} has no look or listen check to answer")
+    stamp = now_iso()
+    history = asset.manifest.setdefault("reviews", [])
+    for check in chosen:
+        history.append({"id": check["id"], "artifact": check.get("artifact"), "verdict": verdict, "by": by, "note": note,
+                        "at": stamp, "files": _judged_files(asset, check)})
+    asset.save()
+    report = exporters.validate_asset(project, asset)
+    return {"answered": [{"id": check["id"], "artifact": check.get("artifact")} for check in chosen], "report": report}

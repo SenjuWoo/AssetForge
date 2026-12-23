@@ -38,6 +38,7 @@ from .steps.navigation import _godot_navmesh
 from .steps.webpack import _glb_web
 from .steps.terrain import _terrain_generate
 from .steps.physics import _blender_collision, _godot_physics
+from .steps import script as script_step
 from .steps.web import (_img2threejs_codegen, _img2threejs_probe, _teardown_build, _teardown_capture, _teardown_capture_args)
 from .store import Job, Project, StoreError
 
@@ -127,6 +128,7 @@ HANDLERS = {
     "image.slice": _image_slice,
     "material.export": _material_export,
     "blender.collision": _blender_collision,
+    "blender.script": script_step._blender_script,
     "godot.physics": _godot_physics,
     "godot.navmesh": _godot_navmesh,
     "glb.web": _glb_web,
@@ -263,6 +265,7 @@ STEP_PROVIDERS = {
     "blender.clay_sheet": ["blender", "pillow?"],
     "blender.flatten": ["blender"],
     "blender.collision": ["blender"],
+    "blender.script": ["blender"],
     **{f"blender.skills.{name}": ["blender-skills", "blender"] for name in ("build", "material", "qa", "export", "run")},
     "comfykit.detect": ["comfy-forge"], "comfykit.generate": ["comfy-forge"], "comfykit.import": ["comfy-forge"],
     "comfykit.edit": ["comfy-forge"],
@@ -314,6 +317,8 @@ def _check_params(recipe: dict, params: dict) -> None:
     """Parameter ranges a step would refuse, refused before an asset or job exists (exit 2)."""
     if "charbaby.generate" in recipe.get("steps", []) and int(params.get("timeout", 3600)) <= 0:
         raise RecipeError("character-generate timeout must be positive")
+    if "blender.script" in recipe.get("steps", []):
+        script_step.check_params(params)
     if "blender.gameready" in recipe.get("steps", []):
         try:
             gameready.resolve_budget(str(params.get("budget") or "game"), int(params.get("tris") or 0),

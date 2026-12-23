@@ -218,13 +218,24 @@ def tail(job: Job, lines: int) -> list[str]:
     return text.splitlines()[-lines:]
 
 
-def summarize(project: Project, job: Job, asset=None, tail_lines: int = 0) -> dict:
+def summarize(project: Project, job: Job, asset=None, tail_lines: int = 0, load_asset: bool = True) -> dict:
     """The compact job view for agents and scripts: outcome, steps, counts and
     where the outputs are, without a manifest's worth of hashes. `asset` (the
-    finished asset, when known) adds validation counts and output paths."""
+    finished asset; loaded from the project unless `load_asset` is off) adds
+    validation counts, output paths and the look checks still open."""
     counts: dict[str, int] = {}
     outputs: list[str] = []
+    to_review: list[str] = []
+    if load_asset and asset is None and job.data.get("status") in TERMINAL and job.data.get("asset"):
+        # A polled job answers like a finished `run`: with what it made, not only that it ended.
+        try:
+            asset = project.asset(str(job.data["asset"]))
+        except Exception:  # noqa: BLE001 - deleted since; the job record still stands
+            asset = None
     if asset is not None:
+        from . import review
+
+        to_review = sorted({str(check["id"]) for check in review.open_checks(asset)})
         for item in asset.manifest.get("validation") or []:
             if isinstance(item, dict) and item.get("status"):
                 counts[item["status"]] = counts.get(item["status"], 0) + 1
@@ -258,13 +269,17 @@ def summarize(project: Project, job: Job, asset=None, tail_lines: int = 0) -> di
         view["validation"] = counts
     if outputs:
         view["outputs"] = outputs[:12]
+        if len(outputs) > 12:
+            view["outputs_total"] = len(outputs)
+    if to_review:
+        view["to_review"] = to_review
     if tail_lines:
         view["log_tail"] = tail(job, tail_lines)
-    view["next"] = _next(job)
+    view["next"] = _next(job, bool(to_review))
     return view
 
 
-def _next(job: Job) -> list[str]:
+def _next(job: Job, looks_open: bool = False) -> list[str]:
     status = job.data.get("status")
     if status in ACTIVE:
         return [f"assetforge status {job.id} --wait 30 --json", f"assetforge cancel {job.id} --json"]
@@ -272,7 +287,9 @@ def _next(job: Job) -> list[str]:
         return [f"assetforge status {job.id} --tail 20 --json", "assetforge doctor --json"]
     if status == "SUCCEEDED" and job.data.get("asset"):
         target = job.data["asset"]
-        return [f"assetforge validate {target} --json", f"assetforge inspect {target} --json"]
+        look = [f"assetforge look {target} --json",
+                f"assetforge review {target} --verdict pass|fail --by NAME --note TEXT --json"] if looks_open else []
+        return [*look, f"assetforge validate {target} --json", f"assetforge inspect {target} --json"]
     return []
 
 

@@ -21,6 +21,8 @@ their own stderr quiet as well.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -29,18 +31,23 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SERVER_VERSION = "1.2.0"  # bridge version; bump when tools or protocol handling change
+SERVER_VERSION = "1.3.0"  # bridge version; bump when tools or protocol handling change
 T = "assetforge"
 OUTPUT_LIMIT = 60_000
 MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SUPPORTED = (MODERN, *LEGACY)
-MAX_WAIT = 45.0  # a tool call must finish well inside a host's own timeout
+DEFAULT_WAIT = 20.0  # what a call waits when it does not say; a caller that knows its host's timeout may ask for more
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+AUDIO_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".flac": "audio/flac"}
 
 INSTRUCTIONS = (
     "AssetForge makes game assets (images, GLB meshes, textures, sprites, audio, motion) as jobs in a project folder.\n"
     "Start with assetforge_brief (state, providers, every recipe in one line, next command), or assetforge_plan(request) "
     "to route a plain-language ask. assetforge_probe(path) names the recipes that fit a file you already have.\n"
+    "assetforge_look returns pictures you can see: of an asset, or of any image, model (views, wireframe, animation strips), "
+    "sound (waveform, spectrogram) or clip. assetforge_review records what you saw; without it a look check stays open.\n"
+    "assetforge_blender_script runs bpy code you write as a job, for anything no recipe covers.\n"
     "assetforge_run_recipe runs in the background and returns when the job finishes or wait_s passes; poll with "
     "assetforge_job. Pass project=<folder> to work in one (created with init when missing); otherwise the server's "
     "ASSETFORGE_PROJECT folder, else the folder the server started in.\n"
@@ -89,9 +96,9 @@ def _project_dir(args: dict, create: bool = False) -> tuple[Path, dict | None]:
     return folder, None
 
 
-def run_cli(args: list[str], cwd: Path | None = None, timeout: float = 300) -> dict:
+def run_cli(args: list[str], cwd: Path | None = None, timeout: float = 300, extra_env: dict | None = None) -> dict:
     """Run the CLI with argv (never a shell string) and return one result object."""
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", NO_COLOR="1", ASSETFORGE_JSON="1")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", NO_COLOR="1", ASSETFORGE_JSON="1", **(extra_env or {}))
     cmd = [_python(), "-m", "assetforge", *[str(a) for a in args]]
     try:
         proc = subprocess.run(cmd, cwd=str(cwd or Path.cwd()), env=env, capture_output=True,
@@ -129,12 +136,12 @@ def _with_project(args: dict, argv: list[str], timeout: float = 300) -> dict:
     return run_cli(argv, cwd=folder, timeout=timeout)
 
 
-def _bounded_wait(args: dict, default: float = 20.0) -> float:
+def _wait_of(args: dict, default: float = DEFAULT_WAIT) -> float:
     try:
         wait = float(args.get("wait_s") if args.get("wait_s") is not None else default)
     except (TypeError, ValueError):
         wait = default
-    return max(0.0, min(wait, MAX_WAIT))
+    return max(0.0, wait) if wait == wait else default
 
 
 def _set_value(value) -> str:
@@ -203,6 +210,14 @@ def tool_run_recipe(a: dict) -> dict:
     folder, problem = _project_dir(a, create=True)
     if problem is not None:
         return problem
+    # Code goes through assetforge_blender_script, which a host can ask about on its own: an "always allow"
+    # given to this tool never came to mean "run any script".
+    if recipe == "blender-script":
+        return {"ok": False, "error": "run scripts with assetforge_blender_script (code or path), not run_recipe"}
+    return _start(a, folder, recipe, {"ASSETFORGE_ALLOW_SCRIPTS": "0"})
+
+
+def _start(a: dict, folder: Path, recipe: str, extra_env: dict | None = None) -> dict:
     argv = ["run", recipe, "--detach", "--json"]
     inputs = a.get("inputs")
     if isinstance(inputs, str):
@@ -215,12 +230,12 @@ def tool_run_recipe(a: dict) -> dict:
         argv += ["--set", f"{key}={_set_value(value)}"]
     if a.get("asset"):
         argv += ["--asset", str(a["asset"])]
-    started = run_cli(argv, cwd=folder, timeout=180)
+    started = run_cli(argv, cwd=folder, timeout=180, extra_env=extra_env)
     job = ((started.get("data") or {}).get("job") or {})
     job_id = job.get("id")
     if not job_id:
         return started
-    wait = _bounded_wait(a)
+    wait = _wait_of(a)
     if wait <= 0 or job.get("done"):
         return {"ok": started.get("ok", False), "exit_code": started.get("exit_code"),
                 "job": job, "project": str(folder)}
@@ -241,12 +256,117 @@ def tool_job(a: dict) -> dict:
     else:
         argv.append("--last")
     argv += ["--summary"]
-    wait = _bounded_wait(a, default=0.0)
+    wait = _wait_of(a, default=0.0)
     if wait:
         argv += ["--wait", str(wait)]
     if a.get("tail"):
         argv += ["--tail", str(int(a["tail"]))]
     return _with_project(a, argv, timeout=wait + 120)
+
+
+def tool_blender_script(a: dict) -> dict:
+    """Write the code to the project and run it through the blender-script recipe."""
+    code, path = str(a.get("code") or ""), str(a.get("path") or "").strip()
+    if bool(code.strip()) == bool(path):
+        return {"ok": False, "error": "give code (Python source for Blender) or path (a script file), one of them"}
+    folder, problem = _project_dir(a, create=True)
+    if problem is not None:
+        return problem
+    if not (folder / "assetforge.json").is_file():
+        return {"ok": False, "error": f"{folder} is not an AssetForge project; pass project=<folder>"}
+    if code.strip():
+        name = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in str(a.get("asset") or "script"))[:48] or "script"
+        # Kept beside the jobs, named by content: the job record can always say which code made an asset.
+        target = folder / ".assetforge" / "scripts" / f"{name}-{hashlib.sha256(code.encode('utf-8')).hexdigest()[:10]}.py"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(code, encoding="utf-8", newline="\n")
+        path = str(target)
+    params = {key: a[key] for key in ("export", "startup", "gpu", "timeout") if a.get(key) is not None}
+    if a.get("args") is not None:
+        params["args"] = a["args"] if isinstance(a["args"], str) else json.dumps(a["args"])
+    inputs = {"script": path, **({"model": str(a["model"])} if a.get("model") else {}),
+              **({"reference": str(a["reference"])} if a.get("reference") else {})}
+    return _start({**a, "inputs": inputs, "params": params}, folder, "blender-script")
+
+
+def _media(paths: list[str], types: dict, kind: str, limit: float) -> tuple[list[dict], list[str]]:
+    """Content blocks for files, and which ones were left out because the answer would pass `limit` megabytes."""
+    blocks, left, used = [], [], 0
+    for path in paths:
+        file = Path(path)
+        mime = types.get(file.suffix.lower())
+        try:
+            size = file.stat().st_size
+            if mime is None or used + size > limit * 1_000_000:
+                left.append(path)
+                continue
+            data = file.read_bytes()
+        except OSError:
+            left.append(path)
+            continue
+        used += size
+        blocks.append({"type": kind, "data": base64.b64encode(data).decode("ascii"), "mimeType": mime})
+    return blocks, left
+
+
+def _seen(path: str, side: int, folder: Path) -> str:
+    """A picture as a JPEG no larger than `side`: what a vision model reads, at a tenth of a PNG's bytes."""
+    try:
+        from PIL import Image
+
+        with Image.open(path) as opened:
+            if max(opened.size) <= side and Path(path).stat().st_size < 400_000 and Path(path).suffix.lower() in IMAGE_TYPES:
+                return path
+            shown = opened.convert("RGB")
+        shown.thumbnail((side, side), Image.LANCZOS)
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"{Path(path).stem}-{hashlib.sha256(path.encode('utf-8')).hexdigest()[:8]}.jpg"
+        shown.save(target, quality=92)
+        return str(target)
+    except Exception:  # noqa: BLE001 - the original is still an answer
+        return path
+
+
+def tool_look(a: dict) -> dict:
+    """Pictures as image content, so the model that called sees them instead of a path."""
+    target = a.get("target")
+    targets = [str(item) for item in target] if isinstance(target, list) else [str(target)] if target else []
+    argv = ["look", *targets, "--json"] + ([] if targets else ["--last"])
+    for key in ("views", "animations", "engine", "size", "frames"):
+        if a.get(key):
+            argv += [f"--{key}", str(a[key])]
+    result = _with_project(a, argv, timeout=3600)
+    data = result.get("data")
+    if not result.get("ok") or not isinstance(data, dict):
+        return result
+    folder, _ = _project_dir(a)
+    chosen = [*data.get("pictures", []), *([] if a.get("previews") is False else data.get("previews", []))]
+    side = int(a.get("size") or 1568)
+    if a.get("images") is not False:
+        import tempfile
+
+        shrunk = Path(tempfile.gettempdir()) / "assetforge-look" / "sent"
+        sent, left = _media([_seen(item["path"], side, shrunk) for item in chosen], IMAGE_TYPES, "image",
+                            float(a.get("max_mb") or 12))
+        result["_content"] = sent
+        if left:
+            result["not_sent"] = {"files": left, "why": "past max_mb; look at one target, or raise max_mb"}
+    if a.get("audio"):
+        sounds = [item["file"] for item in data.get("files", []) if item.get("kind") == "audio"]
+        sent, left = _media(sounds, AUDIO_TYPES, "audio", float(a.get("max_mb") or 12))
+        result["_content"] = [*result.get("_content", []), *sent]
+    return result
+
+
+def tool_review(a: dict) -> dict:
+    argv = ["review", *([str(a["target"])] if a.get("target") else ["--last"] if a.get("verdict") else []), "--json"]
+    for key in ("verdict", "by", "note"):
+        if a.get(key):
+            argv += [f"--{key}", str(a[key])]
+    checks = a.get("checks") or []
+    for check in [checks] if isinstance(checks, str) else checks:
+        argv += ["--check", str(check)]
+    return _with_project(a, argv, timeout=600)
 
 
 def tool_cancel(a: dict) -> dict:
@@ -296,7 +416,7 @@ def tool_run(a: dict) -> dict:
     if not isinstance(args, list) or not args:
         return {"ok": False, "error": 'args must be a non-empty list of CLI arguments, e.g. run(args=["doctor"])'}
     timeout = float(a.get("timeout_s") or 900)
-    return _with_project(a, [str(x) for x in args], timeout=max(5.0, min(timeout, 7200.0)))
+    return _with_project(a, [str(x) for x in args], timeout=max(5.0, timeout))
 
 
 def _annotations(read_only: bool, destructive: bool = False) -> dict:
@@ -345,22 +465,66 @@ TOOLS = {
         "annotations": _annotations(True)}),
     "run_recipe": (tool_run_recipe, {
         "title": "Run a recipe",
-        "description": "Start a recipe as a background job in the project and wait up to wait_s (default 20, max 45) for it. Returns the compact job view; poll assetforge_job afterwards. A named project folder that is not a project yet is initialised first.",
+        "description": "Start a recipe as a background job in the project and wait up to wait_s (default 20) for it. Returns the compact job view; poll assetforge_job afterwards. A named project folder that is not a project yet is initialised first.",
         "inputSchema": {"type": "object", "properties": {
             "recipe": {"type": "string", "description": "Recipe id, e.g. mesh-gameready"},
             "inputs": {"type": ["string", "object"], "description": "A path for the main input, or {name: path} for named inputs (relative to project)"},
             "params": {"type": "object", "description": "Parameter overrides, e.g. {\"tris\": 20000}"},
             "asset": {"type": "string", "description": "Asset name override"},
-            "wait_s": {"type": "number", "description": "Seconds to wait for completion before returning (default 20, max 45)"},
+            "wait_s": {"type": "number", "description": "Seconds to wait for completion before returning (default 20; stay under your host's own tool timeout)"},
             **PROJECT_PROP},
             "required": ["recipe"]},
         "annotations": _annotations(False)}),
     "job": (tool_job, {
         "title": "Job status",
-        "description": "A job's compact view: status, current step, steps, error, outputs. id omitted means the latest job. wait_s polls up to that long (max 45); tail adds run-log lines.",
+        "description": "A job's compact view: status, current step, steps, error, outputs. id omitted means the latest job. wait_s polls up to that long; tail adds run-log lines.",
         "inputSchema": {"type": "object", "properties": {
             "id": {"type": "string"}, "wait_s": {"type": "number"}, "tail": {"type": "integer"}, **PROJECT_PROP}},
         "annotations": _annotations(True)}),
+    "look": (tool_look, {
+        "title": "Look at a result",
+        "description": "See a result: returns pictures as images. target is an asset id, a job id, a file path or a list of them (omitted: the newest job's asset). Models come as rendered views, a wireframe and a strip per animation; sounds as waveform and spectrogram (audio=true adds the sound itself for hosts that can hear); clips as timed frames. Look before you call a result good, then record it with assetforge_review.",
+        "inputSchema": {"type": "object", "properties": {
+            "target": {"type": ["string", "array"], "items": {"type": "string"}, "description": "Asset id, job id, file path, or a list"},
+            "views": {"type": "string", "description": "Model views, e.g. q34,front,closeup,wire or 60:-15 (azimuth:elevation)"},
+            "animations": {"type": "string", "description": "all (default), none, or clip names"},
+            "frames": {"type": "integer", "description": "Moments per animation or clip"},
+            "size": {"type": "integer", "description": "Longest side of a sheet in pixels (default 1568)"},
+            "engine": {"type": "string", "enum": ["auto", "eevee", "cycles"]},
+            "images": {"type": "boolean", "description": "false: paths only"},
+            "previews": {"type": "boolean", "description": "false: leave out the sheets the recipe itself rendered"},
+            "audio": {"type": "boolean", "description": "true: also return sounds as audio content"},
+            "max_mb": {"type": "number", "description": "Most megabytes of pictures or sound in one answer (default 12)"},
+            **PROJECT_PROP}},
+        "annotations": _annotations(False)}),
+    "review": (tool_review, {
+        "title": "Record a judgement",
+        "description": "Without a verdict: what still needs a look or a listen. With verdict, by and note: answer those checks after you looked. The answer keeps your name, your note and the hashes of the files you judged, and lapses when they change. fail blocks export. It cannot overrule a measured check.",
+        "inputSchema": {"type": "object", "properties": {
+            "target": {"type": "string", "description": "Asset id or job id"},
+            "verdict": {"type": "string", "enum": ["pass", "fail"]},
+            "by": {"type": "string", "description": "Who judged: your model name, or the person"},
+            "note": {"type": "string", "description": "What you saw or heard"},
+            "checks": {"type": "array", "items": {"type": "string"}, "description": "Only these check ids (any NOT_TESTED check)"},
+            **PROJECT_PROP}},
+        "annotations": _annotations(False)}),
+    "blender_script": (tool_blender_script, {
+        "title": "Run your own Blender Python",
+        "description": "Run bpy code you write in headless Blender as a tracked job, for anything no recipe covers. Globals: AF.out (working directory), AF.source (the opened model), AF.params (args), AF.inputs, AF.role(file, role), AF.primary(file), AF.report. Helpers import by name (afblender, meshkit, claykit, bakekit, sdf_field). The scene is exported as GLB when the code wrote none. An error returns the traceback. This is code execution with the user's rights.",
+        "inputSchema": {"type": "object", "properties": {
+            "code": {"type": "string", "description": "Python source"},
+            "path": {"type": "string", "description": "A script file instead of code"},
+            "args": {"type": "object", "description": "Values for AF.params"},
+            "model": {"type": "string", "description": "A model to open first (.blend, .glb, .fbx, .obj, .stl, .ply)"},
+            "reference": {"type": "string", "description": "Another file, at AF.inputs['reference']"},
+            "asset": {"type": "string", "description": "Asset name"},
+            "export": {"type": "string", "enum": ["auto", "glb", "none"]},
+            "startup": {"type": "string", "enum": ["factory", "user"], "description": "user: with the user's own add-ons"},
+            "gpu": {"type": "boolean", "description": "Queue on the GPU lock (Cycles render or bake)"},
+            "timeout": {"type": "integer", "description": "Seconds (default 3600)"},
+            "wait_s": {"type": "number", "description": "Seconds to wait before returning (default 20)"},
+            **PROJECT_PROP}},
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}}),
     "cancel": (tool_cancel, {
         "title": "Cancel a job",
         "description": "Stop a running job and everything it started (Blender, ffmpeg). Already-finished jobs report their state instead of erroring.",
@@ -395,7 +559,7 @@ TOOLS = {
         "description": "Run any AssetForge CLI command with an argument list (no shell). Returns exit_code and parsed JSON output. Commands that write, deploy or download do so; check plan/brief first. For recipes prefer run_recipe (it detaches and polls).",
         "inputSchema": {"type": "object", "properties": {
             "args": {"type": "array", "items": {"type": "string"}, "description": "CLI arguments, e.g. [\"doctor\"] or [\"init\", \".\"]"},
-            "timeout_s": {"type": "number", "description": "Default 900, max 7200"},
+            "timeout_s": {"type": "number", "description": "Default 900"},
             **PROJECT_PROP},
             "required": ["args"]},
         "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}}),
@@ -450,7 +614,8 @@ def handle(msg: dict) -> dict | None:
         except Exception as exc:  # noqa: BLE001 - report, never kill the server
             print(f"[assetforge mcp] {key} raised {type(exc).__name__}: {exc}", file=sys.stderr)
             out = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-        return done({"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}],
+        media = out.pop("_content", [])
+        return done({"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}, *media],
                      "structuredContent": out, "isError": not out.get("ok", False)})
     if method in ("resources/list", "prompts/list"):
         return done({method.split("/")[0]: []})

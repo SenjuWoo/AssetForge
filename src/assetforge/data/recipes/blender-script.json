@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "id": "blender-script",
+  "title": "Your own Blender script as a job",
+  "description": "Runs a Python (bpy) script you wrote in headless Blender: model, sculpt, rig, animate, simulate, bake, render or convert anything no other recipe covers. The script gets AF.out (output folder, also the working directory), AF.source (the --input model=FILE, already opened), AF.inputs, AF.params (the args JSON), AF.role, AF.primary and AF.report, and can import AssetForge's helpers (afblender, meshkit, claykit, bakekit, sdf_field). When it writes no GLB the scene it leaves is exported as one, with the .blend. A failure returns the script's traceback. The script is code with your rights; ASSETFORGE_ALLOW_SCRIPTS=0 switches this recipe off.",
+  "input": {
+    "name": "script",
+    "kind": "file",
+    "required": true
+  },
+  "inputs": {
+    "model": {
+      "kind": "file",
+      "required": false
+    },
+    "reference": {
+      "kind": "file",
+      "required": false
+    }
+  },
+  "params": {
+    "args": {
+      "type": "string",
+      "default": "",
+      "description": "JSON object handed to the script as AF.params"
+    },
+    "export": {
+      "type": "string",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "glb",
+        "none"
+      ],
+      "description": "auto: export the scene as GLB when the script wrote none; glb: always; none: never"
+    },
+    "startup": {
+      "type": "string",
+      "default": "factory",
+      "choices": [
+        "factory",
+        "user"
+      ],
+      "description": "user: your own Blender preferences, add-ons and extensions"
+    },
+    "gpu": {
+      "type": "boolean",
+      "default": false,
+      "description": "wait for AssetForge's GPU lock first (a Cycles render or bake)"
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 3600
+    }
+  },
+  "steps": [
+    "blender.script",
+    "asset.record"
+  ]
+}
