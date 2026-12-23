@@ -270,8 +270,8 @@ class Cli(Env):
         result = run_cli(["motion-setup", "--list", "--json"], self.root, self.cli_env())
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
-        self.assertEqual([item["id"] for item in data["runtimes"]], ["kimodo"])
-        self.assertFalse(data["runtimes"][0]["available"])
+        self.assertEqual([item["id"] for item in data["runtimes"]], ["kimodo", "motionbricks"])
+        self.assertFalse(any(item["available"] for item in data["runtimes"]), data["runtimes"])
         self.assertEqual(Path(data["home"]), self.home)
         self.assertFalse((self.home / "envs").exists())
 

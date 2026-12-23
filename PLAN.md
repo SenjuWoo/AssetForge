@@ -13,7 +13,8 @@ every provider optional.
 | G1 | `comfy-3d` live end to end | idle GPU | a picture becomes a GLB that passes `validate`, `look` and `engine-check` |
 | C1 | `character-generate` (CharBaby, WIP) end to end, with clothes | CharBaby, MPFB target packs | validation, engine import and a passed `review` on two people |
 | Q1 | One organic hero with `organic-hero`, or better with `blender-script`, compared with Cycles, Godot and Unreal renders | idle GPU | the three renders side by side, reviewed |
-| M6 | Retarget onto a Rigify and a VRM character and from an outside mocap BVH | VRM and Rigify rigs | `engine-check` and a passed `review` on each |
+| M6 | Retarget onto a finished Rigify character and a VRM character, and from an outside mocap BVH (the bare Rigify metarig works) | VRM and Rigify characters | `engine-check` and a passed `review` on each |
+| A1 | Listen to `audio-music-edit`'s `cover`, `extract`, `lego` and `complete`; compare the turbo and larger ACE-Step models | someone to listen | a passed `review` for each task |
 | M7 | Foot-lock pass for `motion-retarget` | M6 | a foot-slide number in `RETARGET-001`; planted feet in the strip |
 | G2 | Re-import and pose-a-bone gate for rigged meshes inside `validate` | - | a rig that is consistent but does not deform fails |
 | L1 | `look` inside an engine: render the imported asset in Godot, then Unreal | - | the engine's own picture beside Blender's |

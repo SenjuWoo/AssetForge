@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "id": "motion-inbetween",
+  "title": "Join, loop and steer motion clips",
+  "description": "MotionBricks generates the movement between poses you already have. Two clips become one with a generated transition (give `to`); one clip closes into a seamless loop; a walking or running clip follows a path on the ground; or `keys` names any poses from the clips, anywhere on the ground, any time apart. Clips are SOMA BVH files, which motion-generate writes; the result is a SOMA BVH that motion-retarget puts on your character. Measures the jump at every seam against the clip's own motion, how far planted feet slide, and reads the file back; draws the clip as a sheet of stick figures. Needs the motionbricks runtime (motion-setup motionbricks, NVIDIA card).",
+  "input": {
+    "name": "source",
+    "kind": "file",
+    "required": true
+  },
+  "inputs": {
+    "to": {
+      "kind": "file",
+      "required": false
+    }
+  },
+  "params": {
+    "mode": {
+      "type": "string",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "join",
+        "loop",
+        "path",
+        "keys"
+      ],
+      "description": "auto: keys or path when that is given, join when there is a second clip, else loop"
+    },
+    "start": {
+      "type": "string",
+      "default": "",
+      "description": "seconds into the source clip where its part begins (and `end`); empty = the whole clip"
+    },
+    "end": {
+      "type": "string",
+      "default": ""
+    },
+    "to_start": {
+      "type": "string",
+      "default": "",
+      "description": "the same for the second clip"
+    },
+    "to_end": {
+      "type": "string",
+      "default": ""
+    },
+    "seconds": {
+      "type": "string",
+      "default": "",
+      "description": "length of a generated gap, 0.57 to 1.9; empty lets the model choose (path: 1.1)"
+    },
+    "path": {
+      "type": "string",
+      "default": "",
+      "description": "ground points in metres as x,z pairs: \"0,0 0,3 3,3\""
+    },
+    "speed": {
+      "type": "string",
+      "default": "",
+      "description": "metres per second along the path; empty = the clip's own pace"
+    },
+    "keys": {
+      "type": "string",
+      "default": "",
+      "description": "JSON list of poses: clip (source or to), time, until (keep the clip running to there), at [x,z], facing in degrees, seconds (the gap before it), poses (1-4 to meet)"
+    },
+    "name": {
+      "type": "string",
+      "default": ""
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 1800
+    }
+  },
+  "steps": [
+    "motion.inbetween",
+    "asset.record"
+  ]
+}

@@ -11,7 +11,8 @@ import shutil
 
 from pathlib import Path
 
-from .. import adapters, audio, audioedit, comfybackend, providers
+from .. import acestep, adapters, audio, audioedit, comfybackend, providers
+from ..util import run
 from .base import _provider, Context, ProviderMissing, RunFailed
 
 
@@ -331,16 +332,12 @@ def _audio_finish(ctx: Context) -> dict:
         raise RunFailed("audio.finish needs audio.voice, audio.sfx or audio.source first")
     ffmpeg = _provider(ctx, "ffmpeg")["path"]
     fmt = str(ctx.params.get("format") or "ogg")
-    loudness = str(ctx.params.get("loudness") or "peak").strip()
-    if loudness != "peak":
-        try:
-            float(loudness)
-        except ValueError as exc:
-            raise RunFailed("loudness must be a LUFS number such as -18, or peak") from exc
     try:
-        true_peak = float(ctx.params.get("true_peak") or "-1")
-    except ValueError as exc:
-        raise RunFailed("true_peak must be a number of dBTP such as -1") from exc
+        audio.check_finish(ctx.params)
+    except audio.AudioError as exc:
+        raise RunFailed(str(exc)) from exc
+    loudness = str(ctx.params.get("loudness") or "peak").strip()
+    true_peak = float(ctx.params.get("true_peak") or "-1")
     sample_rate = int(ctx.params.get("sample_rate") or 44100)
     channels = int(ctx.params.get("channels") or 1)
     if not 8000 <= sample_rate <= 192000 or channels not in (1, 2):
@@ -360,7 +357,7 @@ def _audio_finish(ctx: Context) -> dict:
         # item's other takes in score order, and when none works record the
         # item as failed and go on with the rest.
         chosen = {"path": str(item["source"]), "seed": item.get("seed"), "score": item.get("score"),
-                  **{k: item[k] for k in ("asr", "clap") if item.get(k)}}
+                  **{k: item[k] for k in ("asr", "clap", "checks", "kept") if item.get(k)}}
         used, errors = None, []
         for take in [chosen, *(item.get("alternates") or [])]:
             source = Path(take["path"])
@@ -374,7 +371,7 @@ def _audio_finish(ctx: Context) -> dict:
                 applied = audio.finish(ffmpeg, source, target, fmt=fmt, loudness=loudness, true_peak=true_peak,
                                        sample_rate=sample_rate, channels=channels, trim=trim,
                                        highpass=int(ctx.params.get("highpass") or 0), work=work,
-                                       loop_bar=float(item.get("loop_bar") or 0.0))
+                                       loop_bar=float(item.get("loop_bar") or 0.0), seamless=bool(item.get("seamless")))
                 found, info = audio.checks(ffmpeg, target, loudness=loudness, true_peak=true_peak, sample_rate=sample_rate, channels=channels)
                 used = take
                 break
@@ -397,6 +394,9 @@ def _audio_finish(ctx: Context) -> dict:
                 # Kokoro's transcript covers its best take only; never pass that evidence on to another take.
                 found.append({"artifact": target.name, "id": check_id, "status": "NOT_TESTED",
                               "detail": f"{Path(used['path']).name} was not checked; only the take that could not be finished was"})
+        found += [dict(check, artifact=target.name) for check in used.get("checks") or []]
+        if used.get("kept"):
+            found.append({"artifact": target.name, **_kept_check(ffmpeg, Path(used["path"]), Path(item["worked"]), used["kept"], fmt, loudness, true_peak, channels, work)})
         if item.get("lyrics"):
             found.append(dict(item["lyrics"], artifact=target.name))
         if tail != "keep" and not applied.get("loop"):
@@ -574,3 +574,95 @@ def _comfyforge_music(ctx: Context) -> dict:
     ctx.outputs["audio_items"] = [entry]
     ctx.outputs["audio_kind"] = "music"
     return {"status": "PASS", "detail": f"{len(takes_made)} take(s) of {seconds:g} s through {how}"}
+
+
+def _wav48(ctx: Context, ffmpeg: str, source: Path, target: Path) -> Path:
+    """Any sound FFmpeg reads as the 48 kHz stereo WAV ACE-Step works on."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    done = run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), "-vn",
+                "-af", ",".join(audio.mix_to(ffmpeg, source, 2)), "-ar", "48000", "-c:a", "pcm_f32le", str(target)], timeout=600)
+    if done["returncode"] != 0 or not target.is_file():
+        raise RunFailed(f"ffmpeg could not read {source.name}: {(done.get('stderr') or done.get('error') or '').strip()[-300:]}")
+    return target
+
+
+def _kept_check(ffmpeg: str, take: Path, source: Path, kept: list, fmt: str, loudness: str, true_peak: float, channels: int,
+                work: Path) -> dict:
+    """MUSIC-KEPT: outside the new music the finished sound is the source, sample for sample.
+
+    Measured on the finished sound before a lossy encoder touches it: finished once more as 48 kHz WAV with the
+    channels asked for."""
+    proof = work / f"{take.stem}.kept.wav"
+    try:
+        applied = audio.finish(ffmpeg, take, proof, fmt="wav", loudness=loudness, true_peak=true_peak, sample_rate=48000, channels=channels,
+                               work=work, seamless=True)
+        worst = audio.kept_difference(ffmpeg, proof, source, kept, applied["gain_db"], channels)
+    except audio.AudioError as exc:
+        return {"id": "MUSIC-KEPT", "status": "FAIL", "detail": str(exc)}
+    seconds = sum(end - first for first, end, _origin in kept) / 48000
+    gain = applied["gain_db"]
+    return {"id": "MUSIC-KEPT", "status": "PASS" if worst <= -80 else "FAIL",
+            "detail": f"{seconds:.2f} s outside the new music " + ("are the source's own samples" if worst <= -80 else "should be the source's own samples")
+                      + (f", the whole track turned {gain:+.2f} dB" if gain else "") + f" (largest difference {worst:.0f} dBFS"
+                      + (")" if fmt in ("wav", "flac") else f", before {fmt} encoding)")}
+
+
+def _loop_check(take: dict, bpm=None) -> dict:
+    """MUSIC-LOOP: going from the last sample back to the first is no bigger a step than the music makes anyway."""
+    step, near = take["seam_step"], take["near_step"]
+    first, last = take["used"]
+    cut = (f"; {take['bars']} whole bars" if take.get("bars") else
+           f"; NOT cut to whole bars: less than 2 s of whole bars fit into it at {bpm:g} bpm, so the beat may skip" if bpm else
+           "; not cut to whole bars, no bpm was given")
+    return {"id": "MUSIC-LOOP", "status": "PASS" if step <= 1.5 * near + 1e-4 and (take.get("bars") or not bpm) else "WARNING",
+            "detail": f"loops {last - first:g} s ({first:g} to {last:g} s of the source, without a quiet start or end"
+                      + cut
+                      + f"); the step from the last sample to the first is {step:g}, the largest other one within 0.1 s {near:g}"}
+
+
+def _acestep_edit(ctx: Context) -> dict:
+    ffmpeg = _provider(ctx, "ffmpeg")["path"]
+    source = ctx.input("source")
+    try:
+        request = acestep.request_for(ctx.params)
+        audio.check_finish(ctx.params)
+        takes = max(1, int(ctx.params.get("takes") or 1))
+        name = audio._item_name(str(ctx.params.get("name") or "").strip() or f"{source.stem}-{request['task']}")
+        work = _audio_work(ctx, "acestep")
+        reference = _wav48(ctx, ffmpeg, ctx.input("reference"), work / "reference.wav") if "reference" in ctx.copied else None
+        seeds = [int(ctx.params.get("seed") or 0) + 17 * k + 1 for k in range(takes)]
+        worked = _wav48(ctx, ffmpeg, source, work / "source.wav")
+        request = acestep.fit(request, worked.stat().st_size / (48000 * 2 * 4))
+        result = acestep.edit(request, worked, work, seeds,
+                              str(ctx.params.get("model") or "").strip(), work, float(ctx.params.get("timeout") or 3600), reference)
+    except (acestep.AceStepError, audio.AudioError) as exc:
+        raise RunFailed(str(exc)) from exc
+    made = result["items"]
+    wanted = request["tags"] or f"solo {request['tracks'][0].replace('_', ' ')}"
+    scores = _clap_scores(ctx, [{"name": name, "text": wanted, "path": take["path"]} for take in made], work / "clap")
+    if scores is None:
+        ctx.validation.append({"artifact": None, "id": "AUDIO-CLAP", "status": "NOT_TESTED",
+                               "detail": "match to the tags off, or the sfx runtime (CLAP) is not installed"})
+    rows = []
+    for take in made:
+        path = Path(take["path"])
+        ctx.artifact(path, "audio-take", f"takes/{path.name}", save=False)
+        score = (scores or {}).get(take["path"])
+        rows.append({"path": take["path"], "seed": take["seed"], "score": score, "kept": take.get("kept") or [],
+                     "checks": [_loop_check(take, request.get("bpm"))] if request["task"] == "loop" else [],
+                     **({"clap": _clap_check(name, score, len(made), "match to the tags")} if score is not None else {})})
+    ctx.asset.save()
+    rows.sort(key=lambda row: (all(check["status"] == "PASS" for check in row["checks"]), row["score"] if row["score"] is not None else -1.0),
+              reverse=True)
+    best = rows[0]
+    ctx.outputs["audio_items"] = [{**{k: v for k, v in best.items() if k != "path"}, "name": name, "source": Path(best["path"]), "text": wanted,
+                                   "kind": "music", "worked": str(worked), "alternates": rows[1:],
+                                   # Its ends are the source's own, or already shaped: no trim, no fade.
+                                   "seamless": request["task"] in ("loop", "repaint", "extend"),
+                                   **({"lyrics": {"artifact": name, "id": "AUDIO-LYRICS", "status": "NOT_TESTED",
+                                                  "detail": "sung words are not checked; speech recognition is unreliable on singing"}}
+                                      if request["lyrics"] else {})}]
+    ctx.outputs["audio_kind"] = "music"
+    ctx.report("music-edit.json", {"request": request, "best": best["path"], "takes": made,
+                                   **{k: result.get(k) for k in ("gpu", "torch", "load_seconds", "vram_gb")}})
+    return {"status": "PASS", "detail": f"{request['task']}: {len(made)} take(s) of {made[0]['seconds']:g} s with ACE-Step 1.5"}

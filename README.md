@@ -22,13 +22,13 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Game-ready meshes, at your budget.** `mesh-gameready` collapses a sculpt-density GLB in Blender without tearing its UV seams, keeps rigs, shape keys and animation, fits textures and validates the result. Budgets follow the engine: 20,000 triangles for one Roblox mesh by default, your own `tris` for Unity, Godot and Unreal, or `full` to keep every triangle for Nanite.
 - **Proportion edits, by lattice.** `mesh-lattice` puts a real Blender lattice cage over a rigged `.blend` (body and clothing together, modifier before the Armature so the rig still poses it; Grease Pencil strokes included) and widens a named region — hips, thighs, chest, waist, belly, glutes, `hourglass` — with front/back-aware depth, saving a copy with the cage live. `image-lattice` does the same to a flat picture through a 2D B-spline cage. Both write front and three-quarter before/after comparisons. Details in [docs/LATTICE.md](docs/LATTICE.md).
 - **Baked secondary motion.** `mesh-jiggle` adds secondary bones under chest/hair/skirt drivers, paints their weights, and bakes a spring simulation to rotation keys driven by the existing animation — follow-through motion with no addon at runtime. Band centres can follow the skeleton itself (`anchor=bones` on `mesh-lattice`, VRM/Daz/Rigify names recognised), which is what makes the presets survive VRoid proportions; the VRM Add-on (`blender-vrm-addon` provider) is detected read-only.
-- **Motion from words, on your own rig.** `motion-generate` turns a prompt into a BVH clip (Kimodo-SOMA, local); `motion-retarget` puts any BVH on your rigged character and exports an animated GLB. The clip's rest pose is aligned to the character's first (Kimodo's SOMA rest, T-pose clips on A-pose rigs, clips facing another way), limbs are matched by skeleton structure where names mislead, and the motion is keyed back with its drift measured.
+- **Motion from words, on your own rig.** `motion-generate` turns a prompt into a BVH clip (Kimodo-SOMA, local); `motion-retarget` puts any BVH on your rigged character and exports an animated GLB. The clip's rest pose is aligned to the character's first (Kimodo's SOMA rest, T-pose clips on A-pose rigs, clips facing another way), limbs are matched by skeleton structure where names mislead, and the motion is keyed back with its drift measured. `motion-inbetween` joins clips, closes loops and walks a gait along a path.
 - **Sculpts from code, checked for printing.** `sdf-sculpt` builds a model from a JSON tree of signed-distance shapes (smooth unions, crease cutters, hollow shells with an open rim), rejects a broken field before meshing, and writes a `.blend`, an STL, a GLB and clay previews. `print-qa` checks any mesh for printing with no triangle cap: watertight, sealed voids, inverted parts, islands, holes through a hollow wall. `blender-clay-sheet` renders clay views beside the reference; `blender-flatten` exports procedural materials as flat glTF values. Details in [docs/SCULPT.md](docs/SCULPT.md).
 - **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle from as many sides as you ask for, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all; `texture-procedural` exports a Material Maker node graph (43 examples included) as engine-ready maps and a material file for Godot, Unity, Unreal, Blender or glTF.
 - **Collision that is proven, not guessed.** `mesh-collision` adds convex hulls Godot imports as collision; `physics-check` drops the asset in headless Godot with Jolt Physics and checks it is stable, does not tunnel through the floor and comes to rest. `navmesh-check` bakes a Recast navmesh over a level and checks it is connected and every spawn point can reach the rest. `glb-web` packs a GLB for browsers (meshopt, KTX2/WebP) and proves it decodes.
 - **Terrains for any engine.** `terrain-generate` samples Godot's FastNoiseLite into mountains, hills, plains or islands with thermal erosion, and writes a 16-bit heightmap, splat weights, a normal map and a preview laid out for Unreal (Landscape sizes, weightmaps, scale), Unity (an editor importer script) or Godot (Terrain3D regions and a scene, reloaded in Godot as proof).
-- **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
+- **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded. `audio-music-edit` changes a track you already have: a new stretch, a longer ending, a seamless loop, one instrument out or in.
 - **See it, then judge it.** `look` turns any result into pictures: a model from several sides with its wireframe and a strip per animation, a sound as waveform and spectrogram, a clip as timed frames. `review` records the verdict, who gave it and the exact files it was about, and it lapses when they change. A person or an AI model can do both.
 - **Your own Blender code, same guarantees.** `blender-script` runs Blender Python that you or your agent wrote as a normal job, with records, checks, previews and engine export, for everything no recipe covers.
 - **No built-in ceiling.** Budgets, sizes, lengths and counts are defaults you can change. Model names and variants come from the tools you have installed, and `comfy-workflow` runs any ComfyUI workflow, so a new model works without an AssetForge update. Only format, engine and memory facts are refused, with the reason.
@@ -90,6 +90,8 @@ The installer needs Python 3.11 or newer (`python` or the `py` launcher) and wri
 | FFmpeg | audio finishing and measurement, `teardown-film` video |
 | ImageMagick | DDS output with mipmaps |
 | uv + `assetforge audio-setup` | `audio-voice` and `audio-sfx` (about 35 GB: 5.5 GB of runtimes, the rest model weights) |
+| uv + `assetforge audio-setup music-edit` | `audio-music-edit` (about 12 GB) |
+| uv + `assetforge motion-setup [kimodo] [motionbricks]` | `motion-generate`, `motion-inbetween` (NVIDIA card) |
 
 **Update:** `Update.ps1` updates a Git checkout fast-forward only (it refuses to run on uncommitted changes) and a release-zip install by downloading the latest release and checking its SHA-256; either way it then rebuilds `.venv`, keeps Pillow and the Node tools if you had them, and keeps the previous environment as `.venv.prev`. `Install.ps1 -Rollback` swaps back to it. **Uninstall:** `Install.ps1 -Uninstall` removes `.venv`, `.tools` and the install record; delete the AssetForge folder to remove the rest. The only thing written outside it is what you created on purpose: the audio runtimes and model cache under `~/.assetforge/audio` (or `ASSETFORGE_AUDIO_HOME`) and your own project folders.
 
@@ -124,7 +126,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-54 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+56 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
@@ -134,6 +136,8 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | Reshape a character's proportions | `mesh-lattice` (3D/Grease Pencil cage in Blender), `image-lattice` (2D cage on a picture): `region=hips\|thighs\|chest\|waist\|belly\|glutes\|hourglass` |
 | Secondary motion for chest, hair, skirts | `mesh-jiggle` (secondary bones + baked spring keys, no addon at runtime) |
 | Motion on your character | `motion-generate` (text to BVH, Kimodo), then `motion-retarget` (BVH onto your rig, animated GLB) |
+| Join, loop or steer motion clips | `motion-inbetween` (MotionBricks) |
+| A written asset list to recipe runs | `assetforge probe SPEC.md` ([claude-code-game-studios](https://github.com/donchitos/claude-code-game-studios) asset specs) |
 | A printable model from shapes in JSON | `sdf-sculpt` (signed-distance tree, measured profiles, noise, region masks, hollow shells with an open rim; [docs/SCULPT.md](docs/SCULPT.md)) |
 | An organic hero asset with baked maps | `organic-hero` (sculpt, layered material, Cycles bake to a lighter game GLB; [docs/ORGANIC-PROPS.md](docs/ORGANIC-PROPS.md)) |
 | 3D-print checks, any triangle count | `print-qa`, `blender-qa --set profile=print` |
@@ -157,6 +161,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | One finish over a picture from mixed sources | `image-finish` |
 | Fuzzy-select cut-out or text in GIMP | `gimp-cutout`, `gimp-text` |
 | Voice lines, effects, music | `audio-voice`, `audio-sfx`, `audio-music`, `audio-process` |
+| Change music you have: new stretch, extend, loop, cover, stems | `audio-music-edit` |
 | Blender skills pipeline and QA gate | `blender-pipeline`, `blender-qa`, `blender-optimize`, `blender-retopo-uv`, `blender-sample` |
 | comfy-forge renders | `comfy-generate`, `comfy-import` |
 | Any other ComfyUI workflow: video, speech, segmentation, a model released today | `comfy-workflow` |
@@ -202,7 +207,7 @@ assetforge gimp-mcp [--root GIMP_MCP_CHECKOUT]        # MCP server on stdio, hea
 
 Listings (`doctor`, `capabilities`, `providers`, `recipes --json`, `blender-skills`) stay under 8 KB by default and print everything with `--full`; JSON is compact when piped. Long runs detach: `run --detach` returns the job id at once, `status <id> --wait N` polls it (exiting with the job's own code), `cancel` stops it and its tools. The agent surface (brief, detached jobs, the MCP tools) is documented in [docs/AGENT-SURFACE.md](docs/AGENT-SURFACE.md); the runbook is [AGENTS.md](AGENTS.md).
 
-`assetforge engines` reports the installed Unreal 5.9, Unity 6 and Godot 4 builds and their live-MCP routes — Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent), Unity-MCP per project and godot-mcp. `--print-config` prints the registration snippet for Claude Code, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON. It is read-only: nothing is registered or started until that engine is in use.
+`assetforge engines` reports the installed Unreal 5.9, Unity 6 and Godot 4 builds and their live-MCP routes — Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent), Unity-MCP per project and godot-mcp (`assetforge tool-setup godot-mcp` builds its fixed version). `--print-config` prints the registration snippet for Claude Code, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON. It is read-only: nothing is registered or started until that engine is in use.
 
 On Windows without an activated environment and without `-AddToPath`, call `assetforge.cmd` from the AssetForge folder. `--set` values are typed by the recipe: a boolean takes `true/false`, `yes/no`, `on/off` or `1/0`, and anything else (such as `ture`) is a usage error, not `false`.
 

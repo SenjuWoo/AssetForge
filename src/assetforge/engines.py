@@ -10,11 +10,15 @@ temporary folder.
 from __future__ import annotations
 
 import json
+import tempfile
+from pathlib import Path
 
 ENGINES = ("unreal", "unity", "godot")
 
 UNREAL_ENDPOINT = "http://127.0.0.1:8000/mcp"
 GODOT_MCP_PACKAGE = "@coding-solo/godot-mcp@0.1.1"
+GODOT_MCP_WARNING = (f"npm's newest {GODOT_MCP_PACKAGE} runs any script a caller names as a node type (add_node with res://x.gd); "
+                     "`assetforge tool-setup godot-mcp` builds the commit that refuses it, and this route then uses that build")
 # Unity-MCP's CLI and plugin share one version line; upstreams.json `unity-mcp-cli`
 # records the tested value.
 UNITY_MCP_VERSION = "2.1.1"
@@ -27,6 +31,48 @@ JSON_HOSTS = {
     "antigravity": "~/.gemini/config/mcp_config.json",
     "kimi": "~/.kimi-code/mcp.json",
     "generic": "any MCP host that reads mcpServers JSON",
+}
+
+
+_REAL_GODOT: dict[str, str] = {}
+
+
+def real_godot(path: str) -> str:
+    """The Godot executable behind a .cmd or .bat launcher, asked from Godot itself.
+
+    godot-mcp starts GODOT_PATH without a shell, and Windows cannot start a .cmd that way: every call then fails or,
+    worse, reports success with nothing done. Any other path is returned as it is."""
+    if not str(path).lower().endswith((".cmd", ".bat")):
+        return str(path)
+    if path in _REAL_GODOT:
+        return _REAL_GODOT[path]
+    from .util import run
+
+    with tempfile.TemporaryDirectory(prefix="assetforge-godot-") as tmp:
+        script = Path(tmp) / "where.gd"
+        script.write_text('extends SceneTree\nfunc _init():\n\tprint("ASSETFORGE_EXE=", OS.get_executable_path())\n\tquit()\n', encoding="utf-8")
+        said = run([path, "--headless", "--path", tmp, "--script", str(script)], timeout=60)
+    for line in (said.get("stdout") or "").splitlines():
+        found = line.partition("ASSETFORGE_EXE=")[2].strip()
+        if found and Path(found).is_file():
+            _REAL_GODOT[path] = str(Path(found))
+            return _REAL_GODOT[path]
+    return str(path)
+
+
+# UE 5.9 ships its own MCP server; a 5.7 project has none, and this plugin (MIT) brings one any MCP host can use.
+UNREAL_CLAUDE = {
+    "name": "unrealclaude",
+    "kind": "stdio",
+    "command": "node",
+    "args": ["<project>/Plugins/UnrealClaude/Resources/mcp-bridge/index.js"],
+    "env": {"UNREAL_MCP_URL": "http://localhost:3000"},
+    "server": "UnrealClaude 1.5.1 (Natfii/UnrealClaude, MIT): editor plugin plus a Node MCP bridge, for Unreal Engine 5.7",
+    "when": "the project is on Unreal 5.7, which has no built-in MCP server; on 5.9 use unreal-mcp",
+    "starts": "build it once for your engine (RunUAT BuildPlugin on UnrealClaude.uplugin), copy the result to <project>/Plugins/UnrealClaude, "
+              "run `npm install` in Resources/mcp-bridge, open the project",
+    "parked": "its editor server on localhost:3000 has no authentication: any local program can drive the open editor; "
+              "running a script still asks in the editor. Not tested by AssetForge",
 }
 
 
@@ -54,23 +100,31 @@ def route(engine_id: str, provider: dict | None = None) -> dict:
                    "(npm adapters @agentclientprotocol/claude-agent-acp, @agentclientprotocol/codex-acp)",
             "parked": "nothing is registered in any chat until an Unreal project is in use; the server lives inside the "
                       "editor on loopback 127.0.0.1:8000 and needs no authentication",
+            "alternatives": [UNREAL_CLAUDE],
         }
     if engine_id == "godot":
-        godot = provider.get("path") or "<path to Godot executable>"
-        env_set = bool((details.get("mcp") or {}).get("env_set"))
-        return {
+        from . import checkouts
+
+        path = provider.get("path")
+        godot = real_godot(str(path)) if path else "<path to Godot executable>"
+        built = checkouts.installed("godot-mcp")
+        out = {
             "name": "godot-mcp",
             "kind": "stdio",
-            "command": "npx",
-            "args": ["-y", GODOT_MCP_PACKAGE],
-            "env": {"GODOT_PATH": str(godot)},
-            "server": f"Godot MCP ({GODOT_MCP_PACKAGE}): runs a Godot project, reads scene trees, captures runtime errors",
-            "installed": None,
+            "command": "node" if built else "npx",
+            "args": [str(built)] if built else ["-y", GODOT_MCP_PACKAGE],
+            "env": {"GODOT_PATH": godot},
+            "server": f"Godot MCP ({'godot-mcp ' + checkouts.GODOT_MCP.version if built else GODOT_MCP_PACKAGE}): runs a Godot project, "
+                      "edits scenes, captures runtime errors",
+            "installed": bool(built),
             "live": None,
-            "env_set": env_set,
-            "starts": "on first call from the agent host; npx fetches the pinned package",
-            "parked": "needs GODOT_PATH set to the Godot executable" if not env_set else "GODOT_PATH is set",
+            "env_set": bool((details.get("mcp") or {}).get("env_set")),
+            "starts": "on first call from the agent host" + ("" if built else "; npx fetches the pinned package"),
+            "parked": "the snippet carries GODOT_PATH; nothing else to set" if path else "needs GODOT_PATH set to the Godot executable",
         }
+        if not built:
+            out["warning"] = GODOT_MCP_WARNING
+        return out
     if engine_id == "unity":
         mcp = details.get("mcp") or {}
         server = mcp.get("project_server")
@@ -98,8 +152,10 @@ def summary(engine_id: str, provider: dict | None = None) -> str | None:
         mcp = (provider.get("details") or {}).get("mcp") or {}
         return (mcp.get("endpoint") or UNREAL_ENDPOINT) if mcp.get("installed") else None
     if engine_id == "godot":
-        env_set = bool(((provider.get("details") or {}).get("mcp") or {}).get("env_set"))
-        return f"npx {GODOT_MCP_PACKAGE} (GODOT_PATH {'set' if env_set else 'not set'})"
+        from . import checkouts
+
+        return "godot-mcp " + (checkouts.GODOT_MCP.version if checkouts.installed("godot-mcp") else
+                               "through npx; run `assetforge tool-setup godot-mcp` for the safe build")
     if engine_id == "unity":
         return "Unity-MCP per project (Library/mcp-server/win-x64/gamedev-mcp-server.exe)"
     return None
@@ -114,6 +170,11 @@ def _server_entry(server: dict) -> dict:
     return entry
 
 
+def _shell(text: str) -> str:
+    """One argument as PowerShell, cmd and POSIX shells all read it (no value here holds a quote or a dollar sign)."""
+    return f'"{text}"' if any(char in text for char in " ()&;<>{}\\") else text
+
+
 def config_snippets(server: dict) -> dict:
     """The same server written for every agent host AssetForge knows."""
     name = server["name"]
@@ -126,9 +187,12 @@ def config_snippets(server: dict) -> dict:
     else:
         toml.append(f"command = {json.dumps(server['command'])}")
         toml.append(f"args = {json.dumps(server.get('args') or [])}")
-        for key, value in (server.get("env") or {}).items():
-            toml.append(f"{key} = {json.dumps(value)}")
-        claude = f"claude mcp add {name} -- {server['command']} {' '.join(server.get('args') or [])}".rstrip()
+        env = server.get("env") or {}
+        if env:
+            toml += ["", f"[mcp_servers.{name}.env]", *(f"{key} = {json.dumps(value)}" for key, value in env.items())]
+        # The name comes first: `-e` takes every value up to the next option, so it would swallow a name behind it.
+        claude = " ".join(["claude mcp add", name, *(f"-e {_shell(f'{key}={value}')}" for key, value in env.items()), "--",
+                           *(_shell(part) for part in (server["command"], *(server.get("args") or [])))])
         hermes = (f"mcp_servers:\n  {name}:\n    command: {json.dumps(server['command'])}\n"
                   f"    args: {json.dumps(server.get('args') or [])}\n")
         if server.get("env"):
@@ -147,10 +211,13 @@ def snippets_for(engine_id: str, provider: dict | None = None) -> dict:
     server = route(engine_id, provider)
     out = {"engine": engine_id, "name": server["name"], "server": server["server"], "turn_on": server["starts"],
            "parked": server.get("parked")}
-    for key in ("acp", "config"):
+    for key in ("acp", "config", "warning"):
         if server.get(key):
             out[key] = server[key]
     out.update(config_snippets(server))
+    if server.get("alternatives"):
+        out["alternatives"] = [{**{key: other[key] for key in ("name", "server", "when", "parked")}, "turn_on": other["starts"],
+                                **config_snippets(other)} for other in server["alternatives"]]
     return out
 
 
@@ -164,12 +231,21 @@ def render(engine_id: str, provider: dict | None = None) -> str:
              f"# parked: {snippets['parked']}"]
     if snippets.get("acp"):
         lines.append(f"# ACP: {snippets['acp']}")
-    lines += ["", "# Claude Code, Antigravity (~/.gemini/config/mcp_config.json), Kimi (~/.kimi-code/mcp.json), generic JSON",
+    if snippets.get("warning"):
+        lines.append(f"# WARNING: {snippets['warning']}")
+    lines += _blocks(snippets)
+    for other in snippets.get("alternatives") or []:
+        lines += [f"# Alternative: {other['name']} — {other['server']}", f"# use it when: {other['when']}",
+                  f"# turn on: {other['turn_on']}", f"# parked: {other['parked']}", *_blocks(other)]
+    return "\n".join(lines)
+
+
+def _blocks(snippets: dict) -> list[str]:
+    return ["", "# Claude Code, Antigravity (~/.gemini/config/mcp_config.json), Kimi (~/.kimi-code/mcp.json), generic JSON",
               json.dumps(snippets["json"], indent=2), "",
               "# Codex (~/.codex/config.toml) and Grok (~/.grok/config.toml)", snippets["codex_toml"].rstrip(), "",
               "# Claude Code CLI", snippets["claude_cli"].rstrip(), "",
               "# Hermes (config.yaml)", snippets["hermes_yaml"].rstrip(), ""]
-    return "\n".join(lines)
 
 
 def payload(project=None, engine: str | None = None, refresh: bool = False) -> dict:
@@ -185,7 +261,7 @@ def payload(project=None, engine: str | None = None, refresh: bool = False) -> d
         provider = items.get(engine_id) or providers.get(engine_id, project)
         resolved = route(engine_id, provider)
         keys = ("name", "kind", "transport", "url", "command", "args", "env", "server", "installed",
-                "toolsets", "live", "starts", "config", "acp", "parked")
+                "toolsets", "live", "starts", "config", "acp", "parked", "warning", "alternatives")
         rows.append({
             "id": engine_id,
             "title": provider.get("title") or engine_id,

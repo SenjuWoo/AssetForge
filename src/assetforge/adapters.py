@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from .util import blender_env, read_json, run
@@ -116,7 +117,7 @@ class GodotProject:
         return self
 
     def __exit__(self, *exc) -> None:
-        shutil.rmtree(self.work, ignore_errors=True)
+        _remove_work(self.work)
 
     def add(self, relative: str, source: Path | bytes | str) -> Path:
         """Copy a file (or write bytes/text) into the project at `relative`."""
@@ -269,6 +270,17 @@ def godot_navmesh_bake(provider: dict, source: Path, out_json: Path, *, agent_ra
         return payload
 
 
+def _remove_work(work: Path, seconds: float = 20.0) -> None:
+    """Delete a throwaway project. An engine stopped at its time limit still holds files for a moment, so
+    one attempt left the whole project behind."""
+    deadline = time.monotonic() + seconds
+    while True:
+        shutil.rmtree(work, ignore_errors=True)
+        if not work.exists() or time.monotonic() >= deadline:
+            return
+        time.sleep(0.25)
+
+
 def unreal_import_check(provider: dict, source: Path, timeout: float = 300) -> dict:
     """Import a GLB into a throwaway Unreal project with UnrealEditor-Cmd.
 
@@ -303,7 +315,7 @@ def unreal_import_check(provider: dict, source: Path, timeout: float = 300) -> d
                    "-nop4", "-nosourcecontrol"]
         result = run(command, timeout=timeout, cwd=work, env={"AF_GLB": str(work / "asset.glb")})
         if result.get("timed_out"):
-            raise AdapterError(f"Unreal import timed out after {timeout:g}s")
+            raise AdapterError(f"Unreal import timed out after {timeout:g}s; on a busy PC give it longer (--timeout)")
         output = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
         payload = None
         for line in output.splitlines():
@@ -333,7 +345,7 @@ def unreal_import_check(provider: dict, source: Path, timeout: float = 300) -> d
             "engine_errors": errors[:20],
         }
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        _remove_work(work)
 
 
 def blender_convert(provider: dict, source: Path, out_path: Path, animations: bool = True, timeout: float = 900) -> dict:

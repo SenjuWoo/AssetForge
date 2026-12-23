@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -858,29 +859,44 @@ def make_loop(ffmpeg: str, source: Path, target: Path, bar_seconds: float) -> di
             "median_db": round(median, 1)}
 
 
+def mix_to(ffmpeg: str, source: Path, channels: int) -> list[str]:
+    """The filters that bring a sound to one or two channels at the level it has. FFmpeg's own way turns two equal
+    channels into one that is 3 dB louder, one into two that are 3 dB quieter, and surround into a louder pair."""
+    if channels == 1:
+        return ["aresample=rematrix_maxval=1", "aformat=channel_layouts=mono"]
+    ffprobe = ffprobe_for(ffmpeg)
+    if ffprobe:
+        mono = probe(ffprobe, source).get("channels") == 1
+    else:
+        said = run([ffmpeg, "-hide_banner", "-i", str(source)], timeout=60).get("stderr") or ""
+        mono = re.search(r"Audio: .*?\d+ Hz, mono\b", said) is not None
+    return ["pan=stereo|c0=c0|c1=c0"] if mono else ["aresample=rematrix_maxval=1", "aformat=channel_layouts=stereo"]
+
+
 def finish(ffmpeg: str, source: Path, target: Path, fmt: str = "ogg", loudness="peak", true_peak: float = -1.0,
            sample_rate: int = 44100, channels: int = 1, trim: bool = True, highpass: int = 0, work: Path | None = None,
-           loop_bar: float = 0.0) -> dict:
+           loop_bar: float = 0.0, seamless: bool = False) -> dict:
     """Trim edge silence, fade the cut ends, then apply one fixed gain that
     reaches the loudness target without passing the true-peak ceiling, and
     encode. No compressor or limiter touches the sound. With loop_bar (the
     length of one bar in seconds) the file is made into a seamless loop
     instead: only trailing silence is trimmed, so the bar grid that starts at
-    0 s stays put, and no edge fades are applied."""
+    0 s stays put, and no edge fades are applied. `seamless` marks a file
+    that already repeats: nothing at its ends is touched. loudness="keep"
+    leaves the level alone unless it passes the true-peak ceiling."""
     if fmt not in FORMATS:
         raise AudioError(f"format must be one of {', '.join(FORMATS)}")
     work = work or target.parent
     work.mkdir(parents=True, exist_ok=True)
     stage = work / f"{target.stem}.stage.wav"
-    filters = []
+    filters = mix_to(ffmpeg, source, channels)
     if highpass:
         filters.append(f"highpass=f={int(highpass)}")
     edge = "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.03"
-    if loop_bar:
+    if loop_bar and not seamless:
         if trim:
             filters += ["areverse", edge.replace("0.03", "0.08"), "areverse"]
-        filters = filters or ["anull"]
-    else:
+    elif not seamless:
         if trim:
             filters += [edge, "areverse", edge.replace("0.03", "0.08"), "areverse"]
         filters += ["afade=t=in:d=0.004", "areverse", "afade=t=in:d=0.015", "areverse"]
@@ -906,7 +922,9 @@ def finish(ffmpeg: str, source: Path, target: Path, fmt: str = "ogg", loudness="
     peak = before["true_peak"] if before.get("true_peak") is not None else before["max_db"]
     mode = "peak"
     gain = true_peak - peak
-    if loudness not in (None, "", "peak") and before.get("lufs") is not None:
+    if loudness == "keep":
+        mode, gain = "level kept" if gain >= 0 else "lowered to the true-peak ceiling", min(0.0, gain)
+    elif loudness not in (None, "", "peak") and before.get("lufs") is not None:
         wanted = float(loudness) - before["lufs"]
         mode = "loudness" if wanted <= gain else "loudness (peak-limited)"
         gain = min(wanted, gain)
@@ -917,6 +935,43 @@ def finish(ffmpeg: str, source: Path, target: Path, fmt: str = "ogg", loudness="
     if second["returncode"] != 0 or not target.is_file():
         raise AudioError(f"ffmpeg could not encode {target.name}: {_why(second)}")
     return {"gain_db": round(gain, 2), "mode": mode, "before": {k: before.get(k) for k in ("lufs", "true_peak", "max_db")}, "loop": looped}
+
+
+def check_finish(params: dict) -> None:
+    """The finishing params a run would only trip over after the sound was made."""
+    loudness = str(params.get("loudness") or "peak").strip()
+    try:
+        if loudness not in ("peak", "keep") and not math.isfinite(float(loudness)):
+            raise ValueError
+    except ValueError:
+        raise AudioError("loudness must be a LUFS number such as -18, peak, or keep") from None
+    try:
+        if not math.isfinite(float(params.get("true_peak") or "-1")):
+            raise ValueError
+    except ValueError:
+        raise AudioError("true_peak must be a number of dBTP such as -1") from None
+
+
+def kept_difference(ffmpeg: str, made: Path, source: Path, kept: list, gain_db: float, channels: int = 2) -> float:
+    """The loudest difference, in dB of full scale, between the parts of `made` that should be the source's own and the
+    source turned by `gain_db`. Both are 48 kHz, the source in stereo; `kept` holds [first, end, first in the source] in
+    samples. A `made` with one channel is held against the middle of the source's two."""
+    worst = -200.0
+    one, middle = ("", "") if channels == 2 else ("pan=stereo|c0=c0|c1=c0,", "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,")
+    for first, end, origin in kept:
+        size = end - first
+        graph = (f"[0:a]atrim=start_sample={first}:end_sample={first + size},asetpts=PTS-STARTPTS,{one}aformat=sample_fmts=dblp[a];"
+                 f"[1:a]atrim=start_sample={origin}:end_sample={origin + size},asetpts=PTS-STARTPTS,volume={gain_db:.2f}dB:precision=double,{middle}"
+                 "aformat=sample_fmts=dblp[b];[a][b]amerge=inputs=2,pan=stereo|c0=c0-c2|c1=c1-c3,astats=measure_perchannel=none")
+        done = run([ffmpeg, "-hide_banner", "-nostats", "-i", str(made), "-i", str(source), "-filter_complex", graph, "-f", "null", "-"], timeout=300)
+        said = done.get("stderr") or ""
+        peak, count = re.search(r"Peak level dB: (\S+)", said), re.search(r"Number of samples: (\d+)", said)
+        if done["returncode"] != 0 or not peak or not count:
+            raise AudioError(f"could not compare {made.name} with its source: {_why(done)}")
+        if abs(int(count.group(1)) - size) > 1:
+            raise AudioError(f"{made.name} holds {count.group(1)} of the {size} samples that should be the source's own")
+        worst = max(worst, -200.0 if "inf" in peak.group(1) else float(peak.group(1)))
+    return worst
 
 
 def checks(ffmpeg: str, path: Path, loudness=None, true_peak: float = -1.0, sample_rate: int | None = None,
@@ -950,9 +1005,9 @@ def checks(ffmpeg: str, path: Path, loudness=None, true_peak: float = -1.0, samp
     else:
         out.append({"artifact": name, "id": "AUDIO-003", "status": "PASS", "detail": f"true peak {tp} dBTP"})
     lufs = level.get("lufs")
-    if loudness in (None, "", "peak"):
+    if loudness in (None, "", "peak", "keep"):
         out.append({"artifact": name, "id": "AUDIO-004", "status": "PASS" if lufs is not None else "NOT_TESTED",
-                    "detail": (f"{lufs} LUFS integrated (peak-normalized, no loudness target)" if lufs is not None else "too short to measure integrated loudness")})
+                    "detail": (f"{lufs} LUFS integrated ({'the level of the source is kept' if loudness == 'keep' else 'peak-normalized, no loudness target'})" if lufs is not None else "too short to measure integrated loudness")})
     elif lufs is None:
         out.append({"artifact": name, "id": "AUDIO-004", "status": "NOT_TESTED", "detail": "too short to measure integrated loudness"})
     else:

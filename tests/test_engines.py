@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import ROOT, make_glb, run_cli
 
@@ -142,8 +143,9 @@ class EnginesCommand(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         snippet = json.loads(done.stdout)["snippets"]["godot"]
         entry = snippet["json"]["mcpServers"]["godot-mcp"]
-        self.assertEqual(entry["command"], "npx")
-        self.assertIn("@coding-solo/godot-mcp@0.1.1", entry["args"])
+        # The built commit when tool-setup made it on this machine, else npm's release.
+        self.assertIn(entry["command"], ("node", "npx"))
+        self.assertRegex(entry["args"][-1], r"godot-mcp-[0-9a-f]{12}|@coding-solo/godot-mcp@0\.1\.1")
         self.assertIn("GODOT_PATH", entry["env"])
         self.assertIn("[mcp_servers.godot-mcp]", snippet["codex_toml"])
 
@@ -222,7 +224,7 @@ class UnrealEngineCheck(unittest.TestCase):
             glb = make_glb(Path(tmp) / "triangle.glb")
             before = glb.read_bytes()
             leftovers = set(Path(tempfile.gettempdir()).glob("assetforge-unreal-*"))
-            done = run_cli(["engine-check", str(glb), "--engine", "unreal", "--json"], Path(tmp))
+            done = run_cli(["engine-check", str(glb), "--engine", "unreal", "--timeout", "1700", "--json"], Path(tmp))
             self.assertEqual(set(Path(tempfile.gettempdir()).glob("assetforge-unreal-*")), leftovers, "its project is removed")
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             report = json.loads(done.stdout)
@@ -236,6 +238,21 @@ class UnrealEngineCheck(unittest.TestCase):
             self.assertIn("rendering", report["not_tested"])
             self.assertEqual(glb.read_bytes(), before, "the source file is never modified")
             self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["triangle.glb"], "nothing is left beside it")
+
+    def test_a_project_the_stopped_engine_still_holds_is_removed(self):
+        work = Path(tempfile.mkdtemp())
+        (work / "held.log").write_text("x", encoding="utf-8")
+        real, calls = adapters.shutil.rmtree, []
+
+        def held(path, ignore_errors=False):
+            calls.append(path)
+            if len(calls) > 2:
+                real(path)
+
+        with mock.patch.object(adapters.shutil, "rmtree", side_effect=held):
+            adapters._remove_work(work)
+        self.assertFalse(work.exists())
+        self.assertEqual(len(calls), 3)
 
     @unittest.skipUnless(UNREAL["available"], "Unreal Engine is not installed")
     def test_a_file_unreal_cannot_import_fails(self):

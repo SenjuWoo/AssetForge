@@ -205,6 +205,49 @@ def repair_limb_map(source, target, bone_map, hips_target, parts_of):
     return fixed, repaired
 
 
+def structural_hips(arm, parts):
+    """The hips by name, or else the bone where both legs meet; None when neither is there."""
+    if parts.get(("hips", "")):
+        return parts[("hips", "")]
+    left, right = (arm.data.bones.get(parts.get(("foot", side)) or parts.get(("shin", side)) or "") for side in ("L", "R"))
+    if not left or not right:
+        return None
+    over_right = {bone.name for bone in _ancestors(right, set())}
+    return next((bone.name for bone in _ancestors(left, set()) if bone.name in over_right), None)
+
+
+def complete_trunk(source, target, bone_map, parts_of):
+    """Find hips, neck and head by structure where their names say nothing; returns (map, target hips or None, added).
+
+    Rigify calls the whole trunk spine, spine.001 ... spine.006: no bone is named hips or head, so the body got no
+    travel and the head followed the chest. The hips are where both legs meet. Spine bones above the one that carries
+    the arms are the neck and the head; a rig whose spine ends at the arms has none, or names them its own way."""
+    fixed, added = dict(bone_map), []
+    (t_parts, t_spine), (s_parts, s_spine) = parts_of(target), parts_of(source)
+    t_hips, s_hips = structural_hips(target, t_parts), structural_hips(source, s_parts)
+    if t_hips and s_hips and fixed.get(t_hips) != s_hips:
+        fixed[t_hips] = s_hips
+        added.append(f"hips: {t_hips}")
+    chain = [name for name in t_spine if name != t_hips]
+    s_head, s_neck = s_parts.get(("head", "")), s_parts.get(("neck", ""))
+    arm = next((target.data.bones[t_parts[(part, side)]] for part in ("shoulder", "upperarm") for side in ("L", "R")
+                if t_parts.get((part, side))), None)
+    while arm is not None and arm.name not in chain:
+        arm = arm.parent
+    above = [name for name in chain if arm is not None and arm in _ancestors(target.data.bones[name], set())]
+    if above and s_head and not t_parts.get(("head", "")) and not t_parts.get(("neck", "")):
+        fixed[above[-1]] = s_head
+        added.append("head")
+        if above[:-1] and s_neck:
+            fixed.update(dict.fromkeys(above[:-1], s_neck))
+            added.append("neck")
+        chain = [name for name in chain if name not in above]
+        for index, name in enumerate(chain):
+            if s_spine:
+                fixed[name] = s_spine[round(index * (len(s_spine) - 1) / max(1, len(chain) - 1))]
+    return fixed, t_hips if fixed.get(t_hips) else None, added
+
+
 def _align_source_rest(source, target, bone_map, hips_target):
     """Give the source armature a rest pose that points every mapped bone
     the way the target's rest points it, keeping the motion unchanged.
@@ -250,7 +293,7 @@ def _align_source_rest(source, target, bone_map, hips_target):
         bpy.context.view_layer.update()
 
     hips_source = bone_map.get(hips_target) if hips_target else None
-    if hips_source in source.pose.bones:
+    if hips_source and hips_source in source.pose.bones:
         pb = source.pose.bones[hips_source]
         source_mapped = set(source_of)
         target_mapped = {name for name in bone_map if name in target.data.bones}
@@ -484,7 +527,15 @@ def main() -> int:
     repaired = []
     parts_of = getattr(skills_retarget, "_parts", None)
     if (args.map or "auto") == "auto" and parts_of is not None:
+        bone_map, hips, added = complete_trunk(source, target, bone_map, parts_of)
         bone_map, repaired = repair_limb_map(source, target, bone_map, hips, lambda arm: parts_of(arm)[0])
+        repaired = added + repaired
+    elif not hips and parts_of is not None:  # a map of the user's own, or one saved by an earlier run
+        hips = structural_hips(target, parts_of(target)[0])
+        hips = hips if hips in bone_map else None
+    if hips and hips != preview.get("hips"):  # its run() asks its own name map which bone carries the travel
+        named = skills_retarget.auto_map
+        skills_retarget.auto_map = lambda src, tgt: (named(src, tgt)[0], hips)
     # The map actually used, beside the GLB: edit it and pass it back as map=.
     map_path = os.path.splitext(os.path.abspath(args.out_glb))[0] + "-bonemap.json"
     with open(map_path, "w", encoding="utf-8") as handle:
@@ -512,7 +563,7 @@ def main() -> int:
     action = target.animation_data.action
     keyed = sum(len(curve.keyframe_points) for curve in _fcurves(action))
     travel = None
-    if result.get("hips") in target.pose.bones:
+    if result.get("hips") and result["hips"] in target.pose.bones:
         hips_bone = target.pose.bones[result["hips"]]
         scene.frame_set(result["frames"][0])
         first = target.matrix_world @ hips_bone.head
@@ -533,7 +584,8 @@ def main() -> int:
         "target_bones": len(target.data.bones),
         "hips": result.get("hips"),
         "hips_scale": result.get("hips_scale"),
-        "unmapped_key_parts": result.get("unmapped_key_parts") or [],
+        # A hips bone with a side (Rigify's pelvis.L) is a helper beside the hips, not the hips.
+        "unmapped_key_parts": [part for part in result.get("unmapped_key_parts") or [] if part not in ("hips.L", "hips.R")],
         "max_error_deg": result.get("max_error_deg"),
         "keys": keyed,
         "in_place": bool(args.in_place),

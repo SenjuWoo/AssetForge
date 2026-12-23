@@ -67,12 +67,14 @@ STEP_NAMES = {
     "audio.sfx",
     "audio.source",
     "audio.finish",
+    "acestep.edit",
     "comfyforge.music",
     "comfyforge.model3d",
     "comfyforge.workflow",
     "charbaby.generate",
     "charbaby.check",
     "motion.generate",
+    "motion.inbetween",
     "asset.record",
 }
 

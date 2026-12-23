@@ -16,10 +16,10 @@ import shutil
 
 from pathlib import Path
 
-from . import adapters, audio, comfybackend, gameready, gimp, gpuwatch, images, lattice, motion, official, providers, renderqa, sprites, texture  # noqa: F401
+from . import acestep, adapters, audio, comfybackend, gameready, gimp, gpuwatch, images, lattice, motion, motionbricks, official, providers, renderqa, sprites, texture  # noqa: F401
 from .glb import GlbError
 from .recipes import asset_name, RecipeError
-from .steps.audio import _audio_finish, _audio_sfx, _audio_source, _audio_voice, _comfyforge_music
+from .steps.audio import _acestep_edit, _audio_finish, _audio_sfx, _audio_source, _audio_voice, _comfyforge_music
 from .steps.base import (_asset_record, _gpu_tenants, _mark_failed, _num_param, _views_param, Context, IMAGE_SUFFIXES, MESH_SUFFIXES,
                          ProviderMissing, RunFailed, ValidationFailed)
 from .steps.blender import (_blender_clay_sheet, _blender_convert, _blender_flatten, _blender_gameready, _blender_jiggle, _blender_lattice,
@@ -33,7 +33,7 @@ from .steps.comfy import (_comfyforge_model3d, _comfyforge_workflow, _comfykit_c
 from .steps.glb import _glb_compare, _glb_inspect, _glb_optimize, _glb_validate
 from .steps.image import (_gimp_cutout, _gimp_text, _image_atlas, _image_convert, _image_cutout, _image_finish, _image_inspect,
                           _image_lattice, _image_pack_orm, _image_pbr, _image_pixelate, _image_slice, _image_thumbnail, _image_tileable)
-from .steps.motion import _motion_generate
+from .steps.motion import _motion_generate, _motion_inbetween
 from .steps.material import _material_export
 from .steps.navigation import _godot_navmesh
 from .steps.webpack import _glb_web
@@ -165,12 +165,14 @@ HANDLERS = {
     "audio.sfx": _audio_sfx,
     "audio.source": _audio_source,
     "audio.finish": _audio_finish,
+    "acestep.edit": _acestep_edit,
     "comfyforge.music": _comfyforge_music,
     "comfyforge.model3d": _comfyforge_model3d,
     "comfyforge.workflow": _comfyforge_workflow,
     "charbaby.generate": generate_character,
     "charbaby.check": check_character,
     "motion.generate": _motion_generate,
+    "motion.inbetween": _motion_inbetween,
     "image.lattice": _image_lattice,
     "asset.record": _asset_record,
 }
@@ -275,12 +277,14 @@ STEP_PROVIDERS = {
     "comfyforge.workflow": ["comfy-forge"],
     "charbaby.generate": ["charbaby", "blender"],
     "charbaby.check": [],
-    "motion.generate": ["kimodo"],
+    "motion.generate": ["kimodo", "pillow?"],
+    "motion.inbetween": ["motionbricks", "pillow?"],
     "img2threejs.probe": ["img2threejs"], "img2threejs.codegen": ["img2threejs"],
     "teardown.build": ["teardown", "node"],
     "teardown.capture": lambda params: ["teardown", "node"] + ([] if str(params.get("stills") or "").strip() else ["ffmpeg"]),
     "audio.voice": _voice_needs,
     "audio.sfx": ["audio-sfx"], "audio.source": [], "audio.finish": ["ffmpeg"],
+    "acestep.edit": ["ace-step", "ffmpeg", "audio-sfx?"],
     "asset.record": [],
 }
 
@@ -321,6 +325,21 @@ def _check_params(recipe: dict, params: dict, inputs: dict | None = None) -> Non
         raise RecipeError("character-generate timeout must be positive")
     if "blender.script" in recipe.get("steps", []):
         script_step.check_params(params)
+    if "audio.finish" in recipe.get("steps", []):
+        try:
+            audio.check_finish(params)
+        except audio.AudioError as exc:
+            raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
+    if "acestep.edit" in recipe.get("steps", []):
+        try:
+            acestep.request_for(params)
+        except acestep.AceStepError as exc:
+            raise RecipeError(str(exc)) from exc
+    if "motion.inbetween" in recipe.get("steps", []):
+        try:
+            motionbricks.request_for(params, "to" in (inputs or {}))
+        except motionbricks.MotionBricksError as exc:
+            raise RecipeError(str(exc)) from exc
     if "comfyforge.workflow" in recipe.get("steps", []):
         workflow_params(params)
         if not str(params.get("workflow") or "").strip() and not (inputs or {}).get("graph"):

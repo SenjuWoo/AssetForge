@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "id": "audio-music-edit",
+  "title": "Change existing music: repaint, extend, loop, cover, split or add a part",
+  "description": "Works on a track you already have (from audio-music or anywhere; any file FFmpeg reads) with ACE-Step 1.5. repaint makes the stretch from start to end anew and leaves every other sample alone; extend goes on after the end; loop generates music across the seam so the track repeats without a cut; cover plays it in another style; extract pulls one instrument out; lego writes one new instrument for it; complete arranges around an unfinished part. Describe the music in tags: the model reads them together with the track. Each take has its own seed; CLAP ranks takes against the tags when the sfx runtime is installed. The level of the source is kept unless loudness says otherwise. Needs the ace-step runtime (audio-setup music-edit).",
+  "input": {
+    "name": "source",
+    "kind": "file",
+    "required": true
+  },
+  "inputs": {
+    "reference": {
+      "kind": "file",
+      "required": false
+    }
+  },
+  "params": {
+    "task": {
+      "type": "string",
+      "default": "auto",
+      "description": "auto = repaint when start or end is given, else loop",
+      "choices": [
+        "auto",
+        "repaint",
+        "extend",
+        "loop",
+        "cover",
+        "extract",
+        "lego",
+        "complete"
+      ]
+    },
+    "tags": {
+      "type": "string",
+      "default": "",
+      "description": "genre, mood, instruments, tempo of the wanted music; every task except extract needs them"
+    },
+    "lyrics": {
+      "type": "string",
+      "default": "",
+      "description": "words to sing, with [Verse]/[Chorus] marks; empty = instrumental"
+    },
+    "language": {
+      "type": "string",
+      "default": "",
+      "description": "language of the lyrics, such as en"
+    },
+    "start": {
+      "type": "string",
+      "default": "",
+      "description": "repaint, lego: first second of the new music; extend: where to go on (empty = where the music stops or fades)"
+    },
+    "end": {
+      "type": "string",
+      "default": "",
+      "description": "repaint, lego: last second"
+    },
+    "seconds": {
+      "type": "string",
+      "default": "",
+      "description": "extend: seconds to add (15); loop: length of the new music across the seam (4)"
+    },
+    "tracks": {
+      "type": "string",
+      "default": "",
+      "description": "extract, lego: one of woodwinds, brass, fx, synth, strings, percussion, keyboard, guitar, bass, drums, backing_vocals, vocals; complete: several, separated by commas"
+    },
+    "bpm": {
+      "type": "integer",
+      "default": 0,
+      "description": "0 = unknown; with it a loop is cut to whole bars"
+    },
+    "time_signature": {
+      "type": "string",
+      "default": "",
+      "description": "beats in a bar: 2, 3, 4 or 6; empty = unknown (bars are counted as 4)"
+    },
+    "key": {
+      "type": "string",
+      "default": "",
+      "description": "such as A minor; empty = unknown"
+    },
+    "strength": {
+      "type": "string",
+      "default": "",
+      "description": "repaint: how strongly the old music steers the new (0-1, 0.5); cover: how much of the source is kept (0-1, 0.8)"
+    },
+    "name": {
+      "type": "string",
+      "default": ""
+    },
+    "takes": {
+      "type": "integer",
+      "default": 1
+    },
+    "seed": {
+      "type": "integer",
+      "default": 0
+    },
+    "steps": {
+      "type": "string",
+      "default": "",
+      "description": "diffusion steps; empty = 50 (8 for a turbo model)"
+    },
+    "cfg": {
+      "type": "string",
+      "default": "",
+      "description": "guidance; empty = 7"
+    },
+    "model": {
+      "type": "string",
+      "default": "",
+      "description": "another ACE-Step 1.5 model folder in the checkpoints; empty = acestep-v15-base"
+    },
+    "extra": {
+      "type": "string",
+      "default": "",
+      "description": "JSON object of further ACE-Step GenerationParams"
+    },
+    "match_level": {
+      "type": "boolean",
+      "default": true,
+      "description": "set the new stretch to the level of the music around it"
+    },
+    "offload": {
+      "type": "boolean",
+      "default": false,
+      "description": "keep idle model parts in RAM; for a card with under 8 GB free"
+    },
+    "loudness": {
+      "type": "string",
+      "default": "keep",
+      "description": "keep the source's level, a LUFS number, or peak"
+    },
+    "format": {
+      "type": "string",
+      "default": "ogg",
+      "choices": [
+        "ogg",
+        "wav",
+        "mp3",
+        "flac"
+      ]
+    },
+    "true_peak": {
+      "type": "string",
+      "default": "-1"
+    },
+    "sample_rate": {
+      "type": "integer",
+      "default": 48000
+    },
+    "channels": {
+      "type": "integer",
+      "default": 2
+    },
+    "trim": {
+      "type": "boolean",
+      "default": false,
+      "description": "cut silence at the ends; repaint, extend and loop leave their ends alone"
+    },
+    "check": {
+      "type": "boolean",
+      "default": true
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 3600
+    }
+  },
+  "steps": [
+    "acestep.edit",
+    "audio.finish",
+    "asset.record"
+  ]
+}

@@ -311,6 +311,17 @@ def _reusable(asset: Asset) -> dict | None:
     return report
 
 
+def _clip_check(asset: Asset, item: dict) -> dict:
+    from . import bvh
+
+    try:
+        clip = bvh.read(asset.resolve_artifact(item["path"]))
+    except (bvh.BvhError, StoreError) as exc:
+        return {"artifact": item.get("path"), "id": "MOTION-FILE", "status": "FAIL", "detail": str(exc)}
+    return {"artifact": item["path"], "id": "MOTION-FILE", "status": "PASS",
+            "detail": f"{len(clip['joints'])} joints, {len(clip['frames'])} frames, {bvh.seconds(clip):.2f} s"}
+
+
 def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_genus: int | None = None) -> dict:
     """Recompute every structural check of an asset. With persist=False
     (export --dry-run) nothing is written: no validation.json, no manifest."""
@@ -328,7 +339,9 @@ def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_
     image_items = _image_artifacts(asset)
     presentation = [item for item in asset.manifest.get("artifacts", []) if item.get("role") in ("page", "video")]
     sounds = _audio_artifacts(asset)
-    if not all_meshes and not image_items and not presentation and not sounds:
+    clips = [item for item in asset.manifest.get("artifacts", []) if item.get("role") == "motion-bvh"]
+    checks.extend(_clip_check(asset, item) for item in clips)
+    if not all_meshes and not image_items and not presentation and not sounds and not clips:
         checks.append({
             "artifact": None,
             "id": "ASSET-001",
@@ -413,6 +426,8 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
     image_items = _image_artifacts(asset)
     if not mesh_items and _audio_artifacts(asset):
         return _export_audio(project, asset, profile, validation, dry_run, namespace)
+    if not mesh_items and not image_items and any(item.get("role") == "motion-bvh" for item in asset.manifest.get("artifacts", [])):
+        raise ExportError("a motion clip has no engine package: put it on a character with motion-retarget and export that")
     if profile.get("format") == "ogg":
         raise ExportError(f"the {profile['title']} profile packages sounds only; this asset has no finished audio")
     kind = "mesh" if mesh_items else "texture"

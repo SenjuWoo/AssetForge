@@ -249,6 +249,23 @@ npx playwright install chromium
 - First generation downloads the Kimodo weights and the 8B text encoder into `hf/` (tens of GB across both), so the first run is a download, not a generation.
 - Tested on Windows 11 with torch 2.9.1+cu128 on an RTX 4080 SUPER: the runtime takes 4.9 GB on disk, and a 3 s prompt ("a person walks forward and sits down") took 37 s and gave 90 frames of 77 joints, all finite, travelling 1.39 m with the hips dropping from 1.00 to 0.58 m.
 
+## MotionBricks (`motionbricks`)
+
+- Kind: isolated Python environment that AssetForge builds and owns. NVIDIA's code and weights stay with NVIDIA; nothing is vendored.
+- Install: `assetforge motion-setup motionbricks`. Needs [uv](https://docs.astral.sh/uv/), git, git-lfs and an NVIDIA card (the model runs in TensorRT). It fetches the pinned commit and the one model file it uses, builds upstream's locked environment on Python 3.12, and lets TensorRT prepare the model for this card, which took 8 minutes on an RTX 4080 SUPER and happens once. About 5 GB.
+- Location: `~/.assetforge/motion/motionbricks`; the prepared model is in `plans/` and outlives an update. `MOTIONBRICKS_ROOT` selects a checkout you built yourself.
+- Used by: `motion-inbetween`. Upstream has viewers and an agent demo but writes no motion file; AssetForge's worker drives its engine and writes the BVH. A job takes 4 to 7 s once the model is prepared.
+- Licence: code Apache-2.0, SOMA weights under the NVIDIA Open Model Agreement (commercial use allowed). The BVH clips in upstream's repository are for evaluation only: use your own or `motion-generate`'s.
+
+## ACE-Step 1.5 (`ace-step`)
+
+- Kind: isolated Python environment that AssetForge builds and owns, started per job: no server and no port.
+- Install: `assetforge audio-setup music-edit`. Needs uv and git. It fetches the pinned commit, builds upstream's locked environment on Python 3.12 (6 GB), and downloads the base model, its codec and its text encoder at pinned revisions (6 GB). Upstream's own start-up would fetch 10 GB, a language model included, which editing does not use.
+- Location: `~/.assetforge/audio/ace-step`. `ACE_STEP_ROOT` selects a checkout you built yourself, `ACESTEP_CHECKPOINTS_DIR` (upstream's variable) a shared model folder. Any `acestep-*` model folder put there can be named with `model=`.
+- Used by: `audio-music-edit`. Making a song from words stays with comfy-forge (`audio-music`); ComfyUI has none of the editing tasks.
+- Cost on an RTX 4080 SUPER: 20 to 90 s to load, 7 to 25 s for a 40 s track, 8 GB of video memory.
+- Licence: MIT, code and weights.
+
 ## Godot
 
 - Kind: external application, headless.
@@ -259,7 +276,7 @@ npx playwright install chromium
 - Navigation (`godot.navmesh`, in the `navmesh-check` recipe): a throwaway project imports the level GLB, `NavigationServer3D.parse_source_geometry_data` reads its meshes and static colliders and `bake_from_source_geometry_data` bakes with Recast; the script writes the polygons and source triangles to JSON and AssetForge measures area, islands, coverage and spawn points. With `save_navmesh=true` the `NavigationMesh` is saved as `.tres` and a second Godot run reloads it. No addon is needed (Godot 4.3+).
 - Physics (`godot.physics`, in the `physics-check` and `mesh-collision` recipes): a second throwaway project sets `physics/3d/physics_engine="Jolt Physics"` (built into Godot 4.4 and later), imports the GLB and drops it on a floor with a fixed 60 Hz tick. `PHYS-ENGINE` passes only when `JoltPhysicsServer3D` is registered, which Godot does only when Jolt is the running engine. Collision is the asset's own `-colonly`/`-convcolonly` nodes, else one convex hull per mesh.
 - Godot is MIT software and remains independently installed.
-- Live control: `godot-mcp` (`npx -y @coding-solo/godot-mcp@0.1.1`) with `GODOT_PATH` set to the Godot executable. `assetforge engines --engine godot --print-config` prints the snippet for every agent host.
+- Live control: [godot-mcp](https://github.com/Coding-Solo/godot-mcp) with `GODOT_PATH` set to the Godot executable. Run `assetforge tool-setup godot-mcp` first: npm still serves 0.1.1, whose `add_node` runs any project script a caller names as a node type; the commit AssetForge builds accepts built-in classes only. Without that build the printed route falls back to npm's package and says so. A `.cmd` launcher is resolved to the real Godot program, which godot-mcp needs. `assetforge engines --engine godot --print-config` prints the snippet for every agent host.
 
 ## Unreal Engine 5
 
@@ -269,6 +286,7 @@ npx playwright install chromium
 - Used by: `assetforge engine-check FILE.glb --engine unreal`. It writes a throwaway project (minimal `.uproject` with PythonScriptPlugin and EditorScriptingUtilities) to the temporary folder, copies the GLB in, runs `UnrealEditor-Cmd <project>.uproject -run=pythonscript -script=import_check.py -unattended -nosplash -nullrhi -nosound -nop4 -nosourcecontrol -stdout -FullStdOutLogOutput`, and the script imports the GLB through Interchange with `AssetImportTask` (`/Game/AFCheck`), saves the assets and prints `AF_RESULT {json}`. The report names the imported classes (StaticMesh, MaterialInstanceConstant, SkeletalMesh, AnimSequence…) and the saved `.uasset` files; the project is deleted afterwards and the source is never modified.
 - Evidence on Unreal 5.9.0: the example triangle imports in about 10 s as `StaticMesh` and `MaterialInstanceConstant` with no engine errors, and a garbage `.glb` returns FAIL (exit 5). Rendering, materials on screen, animation playback and physics are not tested and the report says so.
 - Live control: Unreal 5.9's built-in **Unreal MCP** (Experimental): the `ModelContextProtocol` plugin embeds an MCP server in the editor on `http://127.0.0.1:8000/mcp` (streamable HTTP or SSE; loopback only, no authentication), auto-started with the editor (`Auto Start Server` on by default; console `ModelContextProtocol.StartServer [port]`, flags `-ModelContextProtocolStartServer`, `-ModelContextProtocolPort=N`). Tools come from the `Toolset Registry` (`AllToolsets` loads every default toolset: actors, Blueprints, Widget Blueprints, materials, MetaSounds, PCG, Niagara, Sequencer, Slate inspection, profiling, automation tests). `ModelContextProtocol.GenerateClientConfig <ClaudeCode|Cursor|VSCode|Gemini|Codex|All>` writes a client config into the project root (installed builds) or engine root (source builds); the Codex TOML file is write-once. The **Unreal Assistant** panel runs Claude Code, Codex, Cursor, OpenCode or a custom Agent Client Protocol (ACP) agent inside the editor and connects it without a config file (one editor at a time). `assetforge engines --engine unreal --print-config` prints the entry for every agent host.
+- For a project on Unreal 5.7, which has no built-in server, `engines` also prints a route to [UnrealClaude](https://github.com/Natfii/UnrealClaude) 1.5.1 (MIT): an editor plugin with a Node bridge that any MCP host can use. You build the plugin for your engine; its server on localhost has no authentication. Not tested by AssetForge.
 - Unreal is proprietary software and remains independently installed; AssetForge only reads its install folder and runs `UnrealEditor-Cmd` in a temporary project.
 
 ## Unity 6
@@ -283,7 +301,7 @@ npx playwright install chromium
 
 ## Engine MCP routes (`assetforge engines`)
 
-`assetforge engines [--engine unreal|unity|godot] [--print-config] [--json]` reports the installed engines and how each one's live MCP is turned on: `unreal-mcp` (built-in Unreal MCP, HTTP `http://127.0.0.1:8000/mcp`, with the ACP note), `unity-mcp` (per project, stdio) and `godot-mcp` (npx, stdio, needs `GODOT_PATH`). Read-only: it never writes another tool's config, registers nothing and starts no editor server. `--print-config` prints the same server as `mcpServers` JSON (Claude Code, Antigravity, Kimi, generic), Codex/Grok TOML, a Claude Code CLI command and Hermes YAML — one copy per agent host when that engine is in use. `brief` carries a compact `engines` list; the MCP server exposes the same report as the `engines` tool.
+`assetforge engines [--engine unreal|unity|godot] [--print-config] [--json]` reports the installed engines and how each one's live MCP is turned on: `unreal-mcp` (built-in Unreal MCP, HTTP `http://127.0.0.1:8000/mcp`, with the ACP note), `unity-mcp` (per project, stdio) and `godot-mcp` (stdio, needs `GODOT_PATH`; the commit built by `tool-setup godot-mcp`, else npx). Read-only: it never writes another tool's config, registers nothing and starts no editor server. `--print-config` prints the same server as `mcpServers` JSON (Claude Code, Antigravity, Kimi, generic), Codex/Grok TOML, a Claude Code CLI command and Hermes YAML — one copy per agent host when that engine is in use. `brief` carries a compact `engines` list; the MCP server exposes the same report as the `engines` tool.
 
 ## GIMP 3 (gimp-mcp plug-in)
 

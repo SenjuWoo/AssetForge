@@ -35,11 +35,13 @@ assetforge verify --quick --json  self-checks in under a second; ends with a `fa
 
 - **No recipe fits?** Write the Blender Python yourself and run it with `blender-script` (`--input script=FILE.py`; MCP `blender_script`): same records, checks, look and export.
 - **A model or medium no recipe names** (video, speech, segmentation, something released today): `comfy-workflow` runs any ComfyUI workflow.
+- **Changing what exists**: motion clips with `motion-inbetween` (join, loop, path, key poses), a music track with `audio-music-edit` (new stretch, extend, loop, cover, stems), a picture with `image-edit`.
+- **A written asset list** (`## ASSET-001 — name` blocks): `probe LIST.md` names the recipe and its params for each asset.
 - No project needed: `audio`, `video`, `look FILE`, `engine-check FILE.glb`, `engines`, `measure-profile`, `fidelity`.
 
 ## External tools
 
-`assetforge providers --json` is the truth. A missing tool names the variable that selects it (`BLENDER_EXE`, `COMFY_FORGE_ROOT`, ...). A set variable is a decision: a wrong path is reported, not bypassed. Never download a second copy of an installed program. GPU jobs queue on one lock (`waiting` in `status` names the holder; `ASSETFORGE_GPU_LOCK` for a second card). Guards you can raise: `ASSETFORGE_IMAGE_MEMORY_GB`, `ASSETFORGE_SDF_MAX_CELLS`, `ASSETFORGE_TEARDOWN_MAX_MB`. Per tool: `docs/PROVIDERS.md`; pins: `upstreams.json`.
+`assetforge providers --json` is the truth. A missing tool names the variable that selects it (`BLENDER_EXE`, `COMFY_FORGE_ROOT`, ...). A set variable is a decision: a wrong path is reported, not bypassed. Never download a second copy of an installed program. AssetForge's own runtimes install with `audio-setup`, `motion-setup` and `tool-setup` (`--list` shows what is there). GPU jobs queue on one lock (`waiting` in `status` names the holder; `ASSETFORGE_GPU_LOCK` for a second card). Guards you can raise: `ASSETFORGE_IMAGE_MEMORY_GB`, `ASSETFORGE_SDF_MAX_CELLS`, `ASSETFORGE_TEARDOWN_MAX_MB`. Per tool: `docs/PROVIDERS.md`; pins: `upstreams.json`.
 
 ## Boundaries
 

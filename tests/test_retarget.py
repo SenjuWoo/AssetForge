@@ -8,11 +8,13 @@ the Mixamo shin to the SOMA thigh, and rest-delta transfer alone leaves the
 arms at the rig's A-pose.
 """
 
+import ast
 import json
 import struct
 import subprocess
 import sys
 import tempfile
+import types
 import textwrap
 import unittest
 from pathlib import Path
@@ -259,7 +261,7 @@ class ProbeRouteTests(unittest.TestCase):
             self.assertEqual(report["facts"]["frames"], FRAMES)
             self.assertEqual(report["facts"]["fps"], 24.0)
             self.assertEqual(report["facts"]["looks_like"], "SOMA skeleton (Kimodo)")
-            self.assertEqual([item["recipe"] for item in report["recommend"]], ["motion-retarget"])
+            self.assertEqual([item["recipe"] for item in report["recommend"]], ["motion-retarget"] + ["motion-inbetween"] * 3)
 
     def test_broken_bvh_fails_and_video_is_routed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -276,6 +278,85 @@ class ProbeRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             picture = make_png(Path(tmp) / "photo.png", size=(64, 48), alpha=False)
             self.assertIn("image-edit", [item["recipe"] for item in probe.probe(picture)["recommend"]])
+
+
+class _Bone:
+    def __init__(self, name, parent):
+        self.name, self.parent = name, parent
+
+
+def _rig(*pairs):
+    """An armature of (bone, parent name) pairs, as far as the mapping looks at one."""
+    bones = {}
+    for name, parent in pairs:
+        bones[name] = _Bone(name, bones.get(parent))
+    return types.SimpleNamespace(data=types.SimpleNamespace(bones=bones))
+
+
+def _legs(hips):
+    return [pair for side in "LR" for pair in ((f"thigh.{side}", hips), (f"shin.{side}", f"thigh.{side}"), (f"foot.{side}", f"shin.{side}"))]
+
+
+class TrunkTests(unittest.TestCase):
+    """complete_trunk adds what names do not say and leaves every map that was right alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        source = (ROOT / "src/assetforge/data/blender/retarget.py").read_text(encoding="utf-8")
+        wanted = ("_ancestors", "structural_hips", "complete_trunk")
+        body = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in wanted]
+        cls.space = {}
+        exec(compile(ast.Module(body, []), "retarget.py", "exec"), cls.space)  # the file itself needs Blender
+
+    CLIP = ([("Hips", None), ("Spine1", "Hips"), ("Spine2", "Spine1"), ("Chest", "Spine2"), ("Neck1", "Chest"), ("Head", "Neck1")],
+            {("hips", ""): "Hips", ("neck", ""): "Neck1", ("head", ""): "Head"}, ["Spine1", "Spine2", "Chest"])
+
+    def run_on(self, pairs, parts, spine, bone_map):
+        source, target = _rig(*self.CLIP[0]), _rig(*pairs)
+        given = {id(source): self.CLIP[1:], id(target): (parts, spine)}
+        return self.space["complete_trunk"](source, target, bone_map, lambda arm: given[id(arm)])
+
+    def test_a_spine_that_ends_at_the_arms_is_left_alone(self):
+        for count in range(2, 8):
+            for head in ("head_jnt", "Skull", None):
+                spine = [f"spine_{n:02d}" for n in range(1, count + 1)]
+                pairs = [("pelvis", None), *zip(spine, ["pelvis", *spine]), ("shoulder.L", spine[-1]), *_legs("pelvis")]
+                pairs += [(head, spine[-1])] if head else []
+                before = {"pelvis": "Hips", **{name: "Spine1" for name in spine}}
+                with self.subTest(count=count, head=head):
+                    got, hips, added = self.run_on(pairs, {("hips", ""): "pelvis", ("shoulder", "L"): "shoulder.L"}, spine, before)
+                    self.assertEqual((got, hips, added), (before, "pelvis", []))
+
+    def test_a_named_neck_means_the_spine_holds_no_head(self):
+        spine = ["spine_01", "spine_02", "spine_03", "spine_04"]
+        pairs = [("pelvis", None), *zip(spine, ["pelvis", *spine]), ("shoulder.L", "spine_02"), ("neck_01", "spine_04"), ("skull", "neck_01")]
+        before = {"pelvis": "Hips", "neck_01": "Neck1", **{name: "Spine2" for name in spine}}
+        got, _, added = self.run_on(pairs, {("hips", ""): "pelvis", ("shoulder", "L"): "shoulder.L", ("neck", ""): "neck_01"}, spine, before)
+        self.assertEqual((got, added), (before, []))
+
+    def test_rigify_names_nothing_but_spine(self):
+        spine = ["spine", *(f"spine.00{n}" for n in range(1, 7))]
+        pairs = [*zip(spine, [None, *spine]), ("shoulder.L", "spine.003"), *_legs("spine")]
+        parts = {("shoulder", "L"): "shoulder.L", ("foot", "L"): "foot.L", ("foot", "R"): "foot.R"}
+        got, hips, added = self.run_on(pairs, parts, spine, dict.fromkeys(spine, "Spine1"))
+        self.assertEqual(hips, "spine")
+        self.assertEqual([got[name] for name in spine], ["Hips", "Spine1", "Spine2", "Chest", "Neck1", "Neck1", "Head"])
+        self.assertEqual(added, ["hips: spine", "head", "neck"])
+
+
+METARIG = """import sys
+import addon_utils
+import bpy
+bpy.ops.wm.read_factory_settings(use_empty=True)
+addon_utils.enable("rigify", default_set=False)
+bpy.ops.object.armature_human_metarig_add()
+rig = bpy.context.object
+bpy.ops.mesh.primitive_cube_add(location=(0, 0, 1))
+body = bpy.context.object
+body.vertex_groups.new(name="spine").add(range(8), 1.0, "REPLACE")
+body.modifiers.new("Armature", "ARMATURE").object = rig
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
 
 
 class BlenderRetargetTests(unittest.TestCase):
@@ -295,6 +376,38 @@ class BlenderRetargetTests(unittest.TestCase):
         line = next((row for row in checked.stdout.splitlines() if row.startswith("PROBE ")), None)
         self.assertIsNotNone(line, checked.stdout[-1500:] + checked.stderr[-1500:])
         return [float(value) for value in line.split()[1:]]
+
+    def test_a_rigify_metarig_gets_its_hips_and_head(self):
+        """Rigify's trunk is spine ... spine.006: no bone is called hips or head."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bvh = tmp_path / "walk.bvh"
+            _write_bvh(bvh)
+            script = tmp_path / "metarig.py"
+            script.write_text(METARIG, encoding="utf-8")
+            rig = tmp_path / "rigify.blend"
+            subprocess.run([self.blender["path"], "-b", "--factory-startup", "--python", str(script), "--", str(rig)],
+                           capture_output=True, timeout=180, check=True)
+            project = Project.init(tmp_path / "project", "Rigify")
+            ran = run_cli(["run", "motion-retarget", "--input", f"target={rig}", "--input", f"bvh={bvh}", "--set", "bvh_scale=0.01",
+                           "--set", "preview_size=120", "--json"], project.root)
+            self.assertEqual(ran.returncode, 0, ran.stdout[-2000:] + ran.stderr[-2000:])
+            report = json.loads(next(project.root.rglob("*-retarget.json")).read_text(encoding="utf-8"))
+            bone_map = json.loads(next(project.root.rglob("*-bonemap.json")).read_text(encoding="utf-8"))
+            self.assertEqual((bone_map["spine"], bone_map["thigh.L"], bone_map["shin.R"]), ("Hips", "LeftLeg", "RightShin"))
+            self.assertEqual(bone_map["spine.006"], "Head")
+            self.assertEqual(report["unmapped_key_parts"], [])
+            self.assertGreater(report["travel"], 0.3, "the hips carry the walk")
+
+            # The saved map, handed back, gives the same walk: not one on the spot.
+            saved = tmp_path / "map.json"
+            saved.write_text(json.dumps(bone_map), encoding="utf-8")
+            again = run_cli(["run", "motion-retarget", "--input", f"target={rig}", "--input", f"bvh={bvh}", "--set", f"map={saved}",
+                             "--set", "bvh_scale=0.01", "--set", "name=Again", "--set", "preview_size=120", "--json"], project.root)
+            self.assertEqual(again.returncode, 0, again.stdout[-2000:] + again.stderr[-2000:])
+            newest = max(project.root.rglob("*-retarget.json"), key=lambda path: path.stat().st_mtime_ns)
+            second = json.loads(newest.read_text(encoding="utf-8"))
+            self.assertAlmostEqual(second["travel"], report["travel"], places=2)
 
     def test_soma_limb_names_and_a_pose_rig(self):
         with tempfile.TemporaryDirectory() as tmp:

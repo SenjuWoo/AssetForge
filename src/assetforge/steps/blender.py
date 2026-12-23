@@ -736,7 +736,7 @@ def _blender_retarget(ctx: Context) -> dict:
         detail += (f"; rest aligned on {alignment['aligned']} bone(s) (motion drift "
                    f"{float(alignment.get('pose_drift') or 0) * 1000:.3f} mm)")
     if report.get("limb_repairs"):
-        detail += "; limbs mapped by structure: " + "; ".join(report["limb_repairs"])
+        detail += "; mapped by structure: " + "; ".join(report["limb_repairs"])
     if missing:
         detail += "; key body parts with no source bone: " + ", ".join(missing)
     ctx.validation.append({"artifact": out_glb.name, "id": "RETARGET-001", "status": status, "detail": detail})

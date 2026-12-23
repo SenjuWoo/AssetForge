@@ -253,6 +253,8 @@ def _dry_params(recipe: dict) -> dict[str, str]:
             overrides[name] = str(choices[0]) if choices else ("1" if spec.get("type") == "integer" else "verify")
     if "comfyforge.workflow" in recipe.get("steps", []):
         overrides["workflow"] = "verify"  # needed unless a graph file is given, so not marked required
+    if "acestep.edit" in recipe.get("steps", []):
+        overrides["tags"] = "verify"  # every task but one needs them
     return overrides
 
 

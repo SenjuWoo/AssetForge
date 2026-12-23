@@ -112,7 +112,7 @@ class ToolSetupCommand(unittest.TestCase):
         done = self.cli("tool-setup", "--list", "--json")
         self.assertEqual(done.returncode, 0, done.stderr)
         rows = {row["id"]: row for row in json.loads(done.stdout)["tools"]}
-        self.assertEqual(set(rows), {"material-maker", "gltfpack", "terrain3d"})
+        self.assertEqual(set(rows), {"material-maker", "gltfpack", "terrain3d", "godot-mcp"})
         self.assertEqual(done.stderr, "")
 
     def test_unknown_tool_is_a_usage_error_with_an_envelope(self):

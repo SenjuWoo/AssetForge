@@ -59,9 +59,13 @@ def read_json(path: Path):
 # How long an atomic replace keeps retrying while a reader holds the target.
 # One second proved too short on a loaded Windows CI runner: a reader polling
 # in a tight loop can deny every attempt inside that window, and an antivirus
-# scan can hold a file for seconds. Five seconds keeps the failure honest (a
-# permanently locked target still raises) without flaking on transient holds.
+# scan can hold a file for seconds. Five seconds with ever longer pauses (about
+# 50 tries) still lost to a tight reader on a PC at full load, so the pauses stay
+# short. Time alone is not enough either: starved of CPU, a 20 ms pause takes half
+# a second, so a write also gets a number of tries. A permanently locked target
+# still raises.
 REPLACE_RETRY_SECONDS = 5.0
+REPLACE_TRIES = 200
 
 
 def _replace(temp: str, path: Path) -> None:
@@ -70,16 +74,19 @@ def _replace(temp: str, path: Path) -> None:
     status file, an antivirus scan); such a handle is held for milliseconds,
     so the rename is retried with a short backoff for a few seconds."""
     deadline = time.monotonic() + REPLACE_RETRY_SECONDS
-    delay = 0.005
+    delay, tries = 0.005, 0
     while True:
         try:
             os.replace(temp, path)
             return
         except PermissionError:
-            if time.monotonic() >= deadline:
+            tries += 1
+            if tries >= REPLACE_TRIES and time.monotonic() >= deadline:
                 raise
+            if tries % 4:
+                continue  # a reader lets go for microseconds: catch the gap before pausing
             time.sleep(delay)
-            delay = min(delay * 2, 0.1)
+            delay = min(delay * 2, 0.02)
 
 
 def write_json(path: Path, data) -> None:

@@ -404,7 +404,7 @@ assetforge run audio-process --input source=assets/<asset>/outputs/audio-generat
 
 ## `audio-music`
 
-Songs and instrumentals from style tags with ACE-Step 1.5, rendered by comfy-forge. Input: an optional lyrics file (`--input song.txt`, with `[Verse]` / `[Chorus]` tags) or `--set lyrics=...`. With neither, the track is instrumental.
+Songs and instrumentals from style tags, rendered by comfy-forge with the music model that release prefers (ACE-Step 1.5 or a later ACE Music model). Input: an optional lyrics file (`--input song.txt`, with `[Verse]` / `[Chorus]` tags) or `--set lyrics=...`. With neither, the track is instrumental.
 
 | Param | Default | Meaning |
 | --- | --- | --- |
@@ -425,6 +425,41 @@ Songs and instrumentals from style tags with ACE-Step 1.5, rendered by comfy-for
 
 Steps: `comfyforge.music` → `audio.finish` → `asset.record`. Validation adds `AUDIO-CLAP` (needs the `sfx` runtime), `AUDIO-LENGTH` (WARNING when the take is under 90% of the asked length after trimming the trailing silence) and, with lyrics, `AUDIO-LYRICS` `NOT_TESTED`.
 
+## `audio-music-edit`
+
+Changes a track you already have, with ACE-Step 1.5's own code (isolated runtime, `assetforge audio-setup music-edit`). Input: any sound or video FFmpeg reads, from `audio-music` or anywhere else; optional `--input reference=other.mp3` for its style. Every task except `extract` needs `tags`: the model reads the description together with the track. Without a `task` a named stretch is repainted, and otherwise the track is closed into a loop.
+
+| `task` | What it does |
+| --- | --- |
+| `repaint` | makes the music from `start` to `end` anew; every other sample stays as it was |
+| `extend` | goes on for `seconds` (15) from where the music stops or starts to fade, or from `start` |
+| `loop` | makes `seconds` (4) of new music across the seam, so the end runs into the beginning; a quiet intro and a fading outro are left out, and with a `bpm` the loop is cut to whole bars |
+| `cover` | plays the track in the style of the tags; a lower `strength` moves further from the source |
+| `extract` | one instrument on its own (`tracks=drums`), played anew by the model rather than cut out of the mix |
+| `lego` | writes one new instrument for the track; the result is that instrument alone |
+| `complete` | arranges around an unfinished track with the instruments in `tracks` |
+
+| Param | Default | Meaning |
+| --- | --- | --- |
+| `tags`, `lyrics`, `language` | (empty) | the wanted music; no lyrics = instrumental |
+| `start`, `end`, `seconds` | (empty) | seconds, as above |
+| `tracks` | (empty) | `woodwinds`, `brass`, `fx`, `synth`, `strings`, `percussion`, `keyboard`, `guitar`, `bass`, `drums`, `backing_vocals`, `vocals` |
+| `bpm`, `key`, `time_signature` | 0, (empty), (empty) | say them when you know them; bars are counted as 4 beats unless `time_signature` says 2, 3 or 6 |
+| `strength` | (empty) | `repaint`: how strongly the old music steers the new (0-1, 0.5). `cover`: how much of the source is kept (0-1, 0.8) |
+| `takes`, `seed` | 1, 0 | CLAP ranks takes against the tags when the `sfx` runtime is installed |
+| `steps`, `cfg`, `model`, `extra` | (empty) | 50 steps, guidance 7, `acestep-v15-base`; `model` names any other ACE-Step 1.5 folder in the checkpoints, `extra` is a JSON object of further ACE-Step parameters |
+| `match_level` | true | sets the new stretch to the level of the music around it; the model writes every stretch at full level |
+| `offload` | false | keeps idle model parts in RAM, for a card with under 8 GB free |
+| `loudness` | keep | the level of the source; a LUFS number or `peak` also work |
+| `trim` and the other finishing params | false | as for the other audio recipes; `repaint`, `extend` and `loop` leave their ends alone |
+
+Steps: `acestep.edit` → `audio.finish` → `asset.record`. `MUSIC-KEPT` compares the finished sound with the source, before a lossy format is encoded, and fails unless everything outside the new music is the source's own. A source louder than `true_peak` is turned down as a whole, and the check says by how much. `MUSIC-LOOP` compares the step from the last sample to the first with the other steps around it. A stretch past the end of the track is refused. Encode loops as `ogg`, `wav` or `flac`: MP3 adds silence at the start.
+
+```bash
+assetforge run audio-music-edit --input theme.ogg --set task=loop --set "tags=tavern folk, lute, wooden flute, hand drums"
+assetforge run audio-music-edit --input theme.ogg --set start=15 --set end=22 --set "tags=tavern folk, solo fiddle break"
+```
+
 ## `motion-generate`
 
 Human motion from a text prompt through Kimodo-SOMA (isolated runtime, `assetforge motion-setup kimodo`). No input file: describe the motion with `--set prompt="..."` (segments separated by periods play in sequence, each with its share of `duration`).
@@ -439,11 +474,39 @@ Human motion from a text prompt through Kimodo-SOMA (isolated runtime, `assetfor
 | `text_encoder_device` | `cpu` | the prompt encoder is an 8B model: on GPU Kimodo wants ~17 GB VRAM, on CPU generation stays under 3 GB |
 | `timeout` | 3600 | seconds |
 
-Steps: `motion.generate` → `asset.record`. Outputs: one NPZ per sample (`motion-npz`: posed joints, rotations, foot contacts) and the matching SOMA-77 BVH (`motion-bvh`), plus `motion-generation.json` with the exact argv. Validation: `MOTION-001` PASS names the model, prompt, duration and seed. The BVH is on the SOMA skeleton, not your character's: `motion-retarget` puts it on your rig and exports the animated GLB. Generation also needs a text-encoder route (see `docs/PROVIDERS.md`): Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` config the adapter resolves, or a complete local drop-in folder under the motion home. `doctor` reports which route exists.
+Steps: `motion.generate` → `asset.record`. Outputs: one NPZ per sample (`motion-npz`: posed joints, rotations, foot contacts) and the matching SOMA-77 BVH (`motion-bvh`), plus `motion-generation.json` with the exact argv. Each BVH also gets a picture (stick figures over time and its path on the ground). Validation: `MOTION-001` PASS names the model, prompt, duration and seed; `MOTION-VISUAL` stays `NOT_TESTED` until someone looks. The BVH is on the SOMA skeleton, not your character's: `motion-retarget` puts it on your rig and exports the animated GLB. Generation also needs a text-encoder route (see `docs/PROVIDERS.md`): Hugging Face access to the gated `meta-llama/Meta-Llama-3-8B-Instruct` config the adapter resolves, or a complete local drop-in folder under the motion home. `doctor` reports which route exists.
+
+## `motion-inbetween`
+
+The movement between poses you already have, through NVIDIA MotionBricks (isolated runtime, `assetforge motion-setup motionbricks`, NVIDIA card). Clips are SOMA BVH files, which `motion-generate` writes; the result is a SOMA BVH for `motion-retarget`. Input: the clip; a second one with `--input to=next.bvh`.
+
+| `mode` | What it does |
+| --- | --- |
+| `loop` (one clip) | generates the way from the last pose back to the first, so the clip repeats; an idle keeps its place, a walk keeps its direction |
+| `join` (with `to`) | source clip, generated transition, second clip |
+| `path` | walks or runs the clip's gait along ground points: `--set "path=0,0 0,3 3,3"` (metres, x,z) |
+| `keys` | meets any poses, anywhere, any time apart: a JSON list |
+
+| Param | Default | Meaning |
+| --- | --- | --- |
+| `mode` | auto | `keys` or `path` when that is given, `join` when there is a second clip, else `loop` |
+| `start`, `end`, `to_start`, `to_end` | whole clips | seconds that cut the part of each clip to use |
+| `seconds` | (empty) | length of a generated gap, 0.57 to 1.9 (what the model was trained for); empty lets the model choose |
+| `path`, `speed` | (empty) | ground points; metres per second (empty = the clip's own pace) |
+| `keys` | (empty) | each pose: `clip` (`source` or `to`), `time`, `until` (let the clip run on to there), `at` `[x, z]`, `facing` in degrees, `seconds` (the gap before it), `poses` (1-4 frames to meet) |
+| `name`, `timeout` | , 1800 | |
+
+Steps: `motion.inbetween` → `asset.record`. `MOTION-SEAM` compares the largest jolt at a seam with the jolts the clips have themselves; `MOTION-FEET` measures how far planted feet slide in the generated part (warns above 25 cm/s); `MOTION-READBACK` reads the file back. The picture marks generated moments green, and `MOTION-VISUAL` stays `NOT_TESTED` until someone looks.
+
+```bash
+assetforge run motion-inbetween --input walk.bvh --input to=sit.bvh --set end=2.5
+assetforge run motion-inbetween --input walk.bvh --set "path=0,0 0,4 4,4" --set name=corner
+assetforge run motion-inbetween --input a.bvh --input to=b.bvh --set 'keys=[{"time":0.5},{"clip":"to","time":1.2,"at":[0,2],"facing":90}]'
+```
 
 ## `motion-retarget`
 
-A BVH clip (from `motion-generate`, mocap or any BVH) onto your rigged character, exported as an animated GLB. Inputs: `--input target=character.blend|.glb|.gltf|.vrm|.fbx` and `--input bvh=clip.bvh`. Needs Blender and blender-skills (its `blender-animation` retarget writes the keys: each mapped bone takes the source bone's world-space rotation change from rest; the hips also take the travel, scaled by the hip-height ratio).
+A BVH clip (from `motion-generate`, `motion-inbetween`, mocap or any BVH) onto your rigged character, exported as an animated GLB. Inputs: `--input target=character.blend|.glb|.gltf|.vrm|.fbx` and `--input bvh=clip.bvh`. Needs Blender and blender-skills (its `blender-animation` retarget writes the keys: each mapped bone takes the source bone's world-space rotation change from rest; the hips also take the travel, scaled by the hip-height ratio).
 
 | Param | Default | Meaning |
 | --- | --- | --- |

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.32.0 — 2026-12-23
+
+Change what you already have: motion clips, music, and a studio's written asset list.
+
+### Added
+
+- `motion-inbetween` recipe: joins two motion clips with a generated transition, closes one into a loop, walks a gait along a path, or meets poses you name, through NVIDIA MotionBricks. Seams, foot slide and the written file are measured. `assetforge motion-setup motionbricks` installs it (about 5 GB, NVIDIA card).
+- `audio-music-edit` recipe: changes a track you have with ACE-Step 1.5. It makes a stretch anew, extends it, closes it into a loop, covers it in another style, takes an instrument out or writes one for it. Outside the new music the finished sound is compared with the source, and the new part takes the level of the music around it. With a `bpm`, a loop is cut to whole bars. `assetforge audio-setup music-edit` installs it (about 12 GB).
+- `look` draws motion clips (`.bvh`): stick figures over time, front and side, and the path on the ground. `motion-generate` and `motion-inbetween` make that picture themselves and ask for a verdict (`MOTION-VISUAL`).
+- `assetforge tool-setup godot-mcp` builds godot-mcp from the commit that stopped it from running any script a caller names. npm still serves the older version.
+- `probe` reads a written asset list, such as the specs of claude-code-game-studios, and names the recipe and params for each asset.
+- `engines` prints a route for Unreal 5.7 projects, which have no built-in MCP server (UnrealClaude).
+- `loudness=keep` leaves a finished sound at the level it came with.
+
+### Changed
+
+- `engines --print-config` for Godot uses that build when it is installed, warns when it is not, passes the environment to Claude Code's command line, and writes a Codex table Codex accepts.
+- `probe` and `plan` know the new recipes.
+- A wrong `loudness` or `true_peak` is refused before an audio recipe makes anything.
+- Two setups of the same tool started at once run one after the other, and a graphics card without room no longer undoes a finished install.
+
+### Fixed
+
+- `motion-retarget` works on Rigify's human metarig in Blender 5.3. Its hips and head carry no such name, so the run stopped with a type error; both are found by the skeleton's structure now.
+- A finished sound keeps its level when its number of channels changes: FFmpeg made equal stereo channels 3 dB louder as mono, mono 3 dB quieter as stereo, and surround louder as stereo.
+- `validate` no longer calls a finished motion clip a failed asset: it reads the clip back (`MOTION-FILE`), and `export` names `motion-retarget` as the next step.
+- A job no longer stops when another program keeps reading its status file on a busy Windows PC: the write now gets a number of tries, not only a number of seconds.
+- `engine-check` removes its temporary project when the engine ran into the time limit.
+- `doctor --json` stays under 8 KB however many optional tools are missing.
+- The Godot route named a `.cmd` launcher as `GODOT_PATH`, which godot-mcp cannot start. The real program is named now.
+
 ## 0.31.0 — 2026-12-23
 
 Nothing an older version guessed about models holds a newer one back: inherited limits and fixed model lists are gone, agents can see and judge what they made, and two routes have no fixed scope.

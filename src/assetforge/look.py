@@ -3,8 +3,8 @@
 A model, a sound or a clip is not something a language model (or a person at a
 terminal) can look at. This makes the pictures: a mesh rendered with its own
 materials from several sides, its triangles, and a strip per animation; a sound
-as waveform and spectrogram; a clip as a sheet of timed frames; a texture as
-itself. Nothing is judged here: `assetforge review` records the judgement.
+as waveform and spectrogram; a clip as a sheet of timed frames; a BVH motion as
+stick figures over time and its path on the ground; a texture as itself. Nothing is judged here: `assetforge review` records the judgement.
 """
 
 from __future__ import annotations
@@ -21,11 +21,12 @@ IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga", ".tif", ".ti
 MODELS = {".glb", ".gltf", ".blend", ".stl", ".obj", ".ply", ".fbx"}
 SOUNDS = {".wav", ".ogg", ".mp3", ".flac", ".m4a", ".opus", ".aac"}
 CLIPS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
+MOTION = {".bvh"}
 VIEWS = "q34,front,side,back,top,wire"
 VIEW_NAMES = ("front", "q34", "side", "back", "q34back", "top", "bottom", "closeup", "wire")
 SIZE = 1568  # the longest side a sheet is drawn at by default; --size changes it
 # What a finished asset is judged by, in the order a reviewer wants it.
-DELIVERED = ("mesh", "texture", "image", "audio", "video", "final", "bundle", "page")
+DELIVERED = ("mesh", "texture", "image", "audio", "video", "motion-bvh", "final", "bundle", "page")
 FULL_SIZE_PICTURES = 6  # more than this and an asset's pictures are read as pages of one sheet
 PER_SHEET = 36
 
@@ -48,7 +49,7 @@ def bad_view(views: str) -> str:
 
 def kind_of(path: Path) -> str | None:
     suffix = Path(path).suffix.lower()
-    for name, known in (("image", IMAGES), ("mesh", MODELS), ("audio", SOUNDS), ("video", CLIPS)):
+    for name, known in (("image", IMAGES), ("mesh", MODELS), ("audio", SOUNDS), ("video", CLIPS), ("motion", MOTION)):
         if suffix in known:
             return name
     return None
@@ -231,6 +232,20 @@ def clip(project, path: Path, out: Path, size: int, of: str, frames: int = 12) -
     return [_picture(shot, "frame", of) for shot in files], facts
 
 
+def motion(path: Path, out: Path, size: int, of: str) -> tuple[list[dict], dict]:
+    from . import bvh
+
+    target = out / f"{safe_name(path.stem)}-motion.png"
+    try:
+        facts = bvh.sheet(path, target, width=max(640, size))
+    except bvh.BvhError as exc:
+        raise LookError(str(exc)) from exc
+    except ImportError as exc:
+        raise LookUnavailable(f"Pillow draws a motion clip and is not installed: {exc}") from exc
+    facts.pop("picture")
+    return [_picture(target, "stick figures over time (front above side), then the path on the ground", of)], facts
+
+
 def file(project, path: Path, out: Path, size: int = SIZE, of: str = "", **options) -> dict:
     """Pictures of one file: {file, kind, pictures, facts}. Raises LookError with the reason when there are none."""
     path = Path(path).resolve()
@@ -244,6 +259,8 @@ def file(project, path: Path, out: Path, size: int = SIZE, of: str = "", **optio
         pictures = image(path, out, size, of)
     elif kind == "mesh":
         pictures, facts = mesh(project, path, out, size, of, **chosen)
+    elif kind == "motion":
+        pictures, facts = motion(path, out, size, of)
     elif kind == "audio":
         pictures, facts = sound(project, path, out, size, of)
     else:

@@ -378,7 +378,7 @@ class Runtimes(unittest.TestCase):
         result = run_cli(["audio-setup", "--list", "--json"], Path(self.tmp.name), self.env)
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
-        self.assertEqual([item["id"] for item in data["runtimes"]], ["audio-speech", "audio-sfx", "audio-kokoro"])
+        self.assertEqual([item["id"] for item in data["runtimes"]], ["audio-speech", "audio-sfx", "audio-kokoro", "ace-step"])
         self.assertEqual(Path(data["home"]), self.home)
         self.assertFalse((self.home / "envs").exists())
 

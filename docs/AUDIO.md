@@ -6,7 +6,8 @@ AssetForge makes voice lines, sound effects and music with local open-weight mod
 | --- | --- | --- |
 | `audio-voice` | Voice lines from text, one line or a whole lines file | Qwen3-TTS (default), Dia, Kokoro |
 | `audio-sfx` | Sound effects from text prompts | MOSS-SoundEffect v2 |
-| `audio-music` | Songs and instrumentals from style tags, with optional lyrics | ACE-Step 1.5 through comfy-forge |
+| `audio-music` | Songs and instrumentals from style tags, with optional lyrics | comfy-forge's music model (ACE-Step 1.5 or later) |
+| `audio-music-edit` | An existing track changed: a stretch made anew, extended, closed into a loop, covered, an instrument taken out or added | ACE-Step 1.5 |
 | `audio-process` | Trimmed, levelled, converted copies of existing audio | FFmpeg only |
 
 `export --target minecraft` packages finished sounds for a resource pack or mod, with a `sounds.json`. The `godot`, `roblox` and `generic` targets also take audio.
@@ -16,6 +17,7 @@ AssetForge makes voice lines, sound effects and music with local open-weight mod
 ```bat
 assetforge.cmd audio-setup            :: all three runtimes
 assetforge.cmd audio-setup speech     :: or one: speech, sfx, kokoro
+assetforge.cmd audio-setup music-edit :: for audio-music-edit only (about 12 GB)
 assetforge.cmd audio-setup --list     :: what is installed and its size on disk; changes nothing
 assetforge.cmd audio-setup --link     :: turn identical files into hardlinks to one copy; downloads nothing
 ```
@@ -70,13 +72,23 @@ assetforge.cmd run audio-music --set "tags=medieval village tavern music, lute, 
 assetforge.cmd run audio-music --input song.txt --set "tags=medieval folk song, female vocals, lute, tambourine, upbeat" --set seconds=90
 ```
 
-Music comes from [comfy-forge](https://github.com/SenjuWoo/comfy-forge) 0.8.0 or later. It owns ACE-Step 1.5 and its ComfyUI; install the weights there with `TOOLS\Install-MusicModels.ps1 -Set aio`. AssetForge sends the job, keeps every take, scores each against the tags with CLAP (when the `sfx` runtime is installed), and finishes the best one to -16 LUFS stereo at 48 kHz.
+Music comes from [comfy-forge](https://github.com/SenjuWoo/comfy-forge) 0.8.0 or later. It owns the music models and their ComfyUI; install the weights there with `TOOLS\Install-MusicModels.ps1 -Set aio`. AssetForge sends the job, keeps every take, scores each against the tags with CLAP (when the `sfx` runtime is installed), and finishes the best one to -16 LUFS stereo at 48 kHz.
 
 - **Backend.** By default AssetForge uses a ComfyUI that is already running (SwarmUI's backend counts). If none is, it starts comfy-forge's ComfyUI headless on a free local port for the job and stops it afterwards. Startup took 18 s in testing. `--set backend=running` refuses to start one.
 - **Lyrics.** Use a lyrics file or `--set lyrics=...` with `[Verse]` and `[Chorus]` tags. With no lyrics, the track is instrumental. The sung words are not checked (`AUDIO-LYRICS NOT_TESTED`): speech recognition is unreliable on singing.
 - **Length.** ACE-Step sometimes ends a song before the asked length and fills the rest with silence. Takes that fill the length are preferred, and `AUDIO-LENGTH` warns when the kept take is under 90% of the request. Run more takes, or pass `trim=false` to keep the silence.
 - **Loops.** `--set loop=true` turns the track into a seamless loop for game music, using `bpm` and `time_signature` to find the bars. The loop runs from the first to the last bar at full level, so a quiet intro or a fading outro is left out. Its last bar is crossfaded into its first, so playback wraps without a gap or a click. `AUDIO-LOOP` reports which bars were kept, and warns when quiet bars sit inside the loop. The loop needs at least 4 full bars.
 - **Speed.** On an RTX 4080 SUPER with the `aio` variant, a 40 s song took about 15 s per take through a running backend.
+
+### Changing a track
+
+```bat
+assetforge.cmd run audio-music-edit --input tavern.ogg --set task=loop --set "tags=medieval tavern folk, lute, wooden flute, hand drums"
+assetforge.cmd run audio-music-edit --input tavern.ogg --set start=15 --set end=22 --set "tags=medieval tavern folk, fiddle solo"
+assetforge.cmd run audio-music-edit --input tavern.ogg --set task=extend --set seconds=20 --set "tags=medieval tavern folk, lute, wooden flute"
+```
+
+`audio-music-edit` runs ACE-Step 1.5 itself for what ComfyUI cannot do. It works on any file FFmpeg reads. `repaint`, `extend` and `loop` replace only the stretch you name: the rest is copied from the source sample for sample, and `MUSIC-KEPT` measures that on the finished sound. `task=loop` composes music across the seam, which suits a track without a steady bar grid; `audio-music`'s `loop=true` crossfades whole bars and needs no second model. `cover`, `extract`, `lego` and `complete` keep the beat of the source, but how well they hit the asked style or instrument varies: ask for several `takes` and listen. Tasks and parameters: [RECIPES.md](RECIPES.md#audio-music-edit).
 
 ## Finishing
 

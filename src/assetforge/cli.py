@@ -272,6 +272,9 @@ def cmd_doctor(args) -> int:
         checks.append({"id": "project", "group": "project", "status": "WARNING",
                        "detail": "no project in this folder", "fix": "run `assetforge init` in the folder that will hold the assets"})
     provider_list = providers.detect(project)
+    # The bounded listing stays under 8 KB on a bare machine, where every optional provider is a WARNING: the
+    # missing ones share one allowance, so a new provider shortens the fixes instead of tipping the listing over.
+    room = max(60, min(160, 4200 // max(1, sum(not item["available"] for item in provider_list))))
     for item in provider_list:
         check = {
             "id": item["id"],
@@ -285,10 +288,8 @@ def cmd_doctor(args) -> int:
             # The reason already says what to install or which variable to set.
             check["fix"] = item.get("reason") or f"install {item['id']} or set the variable that selects it"
             if not getattr(args, "full", False):
-                # The bounded listing stays under 8 KB on a bare machine, where every optional
-                # provider is a WARNING: each fix keeps its first 160 characters (the command or
-                # variable comes first); --full and `providers --full` give the whole reason.
-                check["fix"] = _clip(check["fix"], 160)
+                # The command or variable comes first; --full and `providers --full` give the whole reason.
+                check["fix"] = _clip(check["fix"], room)
                 # "not available" repeats what WARNING and the fix already say; on a bare
                 # machine it is 26 copies, so the bounded listing leaves it out.
                 del check["detail"]
@@ -399,6 +400,7 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "audio-voice-fast", "status": "IMPLEMENTED", "provider": "audio-kokoro", "available": now["audio-kokoro"]["available"] and now["ffmpeg"]["available"], "note": "Kokoro preset voices"},
         {"id": "audio-sfx", "status": "IMPLEMENTED", "provider": "audio-sfx", "available": now["audio-sfx"]["available"] and now["ffmpeg"]["available"], "note": "MOSS-SoundEffect v2; CLAP scores prompt match; nobody listens"},
         {"id": "audio-process", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "trim, level, convert and measure existing audio"},
+        {"id": "audio-music-edit", "status": "IMPLEMENTED", "provider": "ace-step", "available": now["ace-step"]["available"] and now["ffmpeg"]["available"], "note": "change existing music through ACE-Step 1.5: repaint a stretch, extend, close into a loop, cover, extract or add an instrument (audio-setup music-edit); samples outside a repainted stretch are proved unchanged; nobody listens"},
         {"id": "audio-music", "status": "IMPLEMENTED", "provider": "comfy-forge", "available": bool(now["comfy-forge"].get("details", {}).get("music")) and now["ffmpeg"]["available"], "note": "music through comfy-forge's ComfyUI (running, or started for the job); CLAP scores the takes when audio-sfx is installed; nobody listens"},
         {"id": "export-generic", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED"},
         {"id": "export-minecraft-sounds", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "Ogg sounds plus sounds.json for a resource pack or mod; sounds only"},
@@ -419,6 +421,7 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "gimp-cutout", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "fuzzy-select cut-out through gimp-mcp with headless GIMP"},
         {"id": "gimp-mcp-server", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "assetforge gimp-mcp: gimp-mcp's stdio server with a headless GIMP behind it"},
         {"id": "motion-generate", "status": "IMPLEMENTED", "provider": "kimodo", "available": now["kimodo"]["available"], "note": "text to a SOMA-77 BVH + NPZ through Kimodo (motion-setup); needs a text-encoder route"},
+        {"id": "motion-inbetween", "status": "IMPLEMENTED", "provider": "motionbricks", "available": now["motionbricks"]["available"], "note": "join two SOMA BVH clips, close a loop, walk a gait along a path, or meet key poses through MotionBricks (motion-setup motionbricks, NVIDIA card); seam, foot slide and read-back measured"},
         {"id": "motion-retarget", "status": "IMPLEMENTED", "provider": "blender-skills", "available": now["blender"]["available"] and now["blender-skills"]["available"], "note": "a BVH onto a rigged character as an animated GLB; rest aligned, limbs matched by structure, drift measured"},
         {"id": "rig-deformation-preview", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "posed-mesh frame strips from mesh-jiggle and motion-retarget, sprite-render per animation; whoever looks answers *-VISUAL with `assetforge review`"},
         {"id": "texture-procedural", "status": "IMPLEMENTED", "provider": "material-maker", "available": now["material-maker"]["available"], "note": "a Material Maker .ptex graph (43 examples ship) to engine PBR maps + material file for Godot/Unity/Unreal/Blender/glTF; install with material-maker-setup"},
@@ -603,12 +606,14 @@ def _progress_log(as_json: bool):
 
 
 def cmd_audio_setup(args) -> int:
-    from . import audio
+    from . import acestep, audio
 
     names = args.runtime or ["speech", "sfx", "kokoro"]
-    unknown = [name for name in names if name not in audio.RUNTIMES]
+    unknown = [name for name in names if name not in audio.RUNTIMES and name != "music-edit"]
     if unknown:
-        return _fail(f"unknown audio runtime(s) {', '.join(unknown)}; choose from {', '.join(audio.RUNTIMES)}", EXIT_USAGE)
+        return _fail(f"unknown audio runtime(s) {', '.join(unknown)}; choose from {', '.join(audio.RUNTIMES)}, music-edit", EXIT_USAGE)
+    music = "music-edit" in names or not args.runtime and args.list
+    names = [name for name in names if name != "music-edit"]
     if args.link:
         progress, log = _progress_log(args.json)
         before = audio.disk_usage(audio.shared_roots())
@@ -625,7 +630,9 @@ def cmd_audio_setup(args) -> int:
         return 0 if not result["failed"] else EXIT_RUN
     if args.list:
         usage = {"runtimes": audio.disk_usage([audio.home() / "envs"]), "models": audio.disk_usage([audio.hf_home()])}
-        payload = {"schema": 1, "home": str(audio.home()), "runtimes": [audio.runtime_state(name) for name in names], "disk": usage}
+        if music:
+            usage["music editing"] = audio.disk_usage([acestep.home()])
+        payload = {"schema": 1, "home": str(audio.home()), "runtimes": [audio.runtime_state(name) for name in names] + ([acestep.runtime_state()] if music else []), "disk": usage}
         if args.json:
             _emit(payload)
         else:
@@ -638,7 +645,9 @@ def cmd_audio_setup(args) -> int:
         return 0
     progress, log = _progress_log(args.json)
     try:
-        results = audio.setup(names, device=args.device, log=log)
+        results = audio.setup(names, device=args.device, log=log) if names else []
+        if music:
+            results.append(acestep.setup(log=log))
     except audio.AudioError as exc:
         return _fail(str(exc), EXIT_PROVIDER)
     ok = all(item["ok"] for item in results)
@@ -651,31 +660,35 @@ def cmd_audio_setup(args) -> int:
                 print(f"ready   {item['runtime']:<8} torch {item.get('torch')} {'GPU ' + str(item.get('gpu')) if item.get('cuda') else 'CPU only'}")
             else:
                 print(f"FAILED  {item['runtime']:<8} {item.get('error')}")
-        print("Models download on first use into " + str(audio.hf_home()))
+        if names:
+            print("Models download on first use into " + str(audio.hf_home()))
     return 0 if ok else EXIT_PROVIDER
 
 
 def cmd_motion_setup(args) -> int:
-    from . import motion
+    from . import motion, motionbricks
 
     names = args.runtime or ["kimodo"]
-    unknown = [name for name in names if name != "kimodo"]
+    unknown = [name for name in names if name not in ("kimodo", "motionbricks")]
     if unknown:
-        return _fail(f"unknown motion runtime(s) {', '.join(unknown)}; choose from kimodo", EXIT_USAGE)
+        return _fail(f"unknown motion runtime(s) {', '.join(unknown)}; choose from kimodo, motionbricks", EXIT_USAGE)
     if args.list:
-        state = motion.runtime_state()
-        payload = {"schema": 1, "home": str(motion.home()), "runtimes": [state],
+        states = [motion.runtime_state(), motionbricks.runtime_state()]
+        payload = {"schema": 1, "home": str(motion.home()), "runtimes": states,
                    "disk": motion.audio.disk_usage([motion.home()])}
         if args.json:
             _emit(payload)
         else:
             print(f"motion home {payload['home']}")
-            print(f"  {state['id']:<14} {'ready' if state['available'] else 'missing':<8} {state['details']['licenses']}  {state.get('reason') or ''}")
+            for state in states:
+                print(f"  {state['id']:<14} {'ready' if state['available'] else 'missing':<8} {state['details']['licenses']}  {state.get('reason') or ''}")
         return 0
     progress, log = _progress_log(args.json)
     try:
-        results = motion.setup(device=args.device, log=log)
-    except motion.MotionError as exc:
+        results = motion.setup(device=args.device, log=log) if "kimodo" in names else []
+        if "motionbricks" in names:
+            results.append(motionbricks.setup(log=log))
+    except (motion.MotionError, motionbricks.MotionBricksError) as exc:
         return _fail(str(exc), EXIT_PROVIDER)
     ok = all(item["ok"] for item in results)
     if args.json:
@@ -683,11 +696,13 @@ def cmd_motion_setup(args) -> int:
                "progress": progress})
     else:
         for item in results:
-            if item["ok"]:
-                print(f"ready   kimodo       torch {item.get('torch')} {'GPU ' + str(item.get('gpu')) if item.get('cuda') else 'CPU only'}")
+            if not item["ok"]:
+                print(f"FAILED  {item['runtime']:<12} {item.get('error')}")
+            elif item["runtime"] == "motionbricks":
+                print(f"ready   motionbricks {item.get('note') or 'GPU ' + str(item.get('gpu'))}")
             else:
-                print(f"FAILED  kimodo       {item.get('error')}")
-        print("Model weights (public) download on first generation into " + str(motion.hf_home()))
+                print(f"ready   kimodo       torch {item.get('torch')} {'GPU ' + str(item.get('gpu')) if item.get('cuda') else 'CPU only'}")
+                print("Kimodo's model weights (public) download on first generation into " + str(motion.hf_home()))
     return 0 if ok else EXIT_PROVIDER
 
 
@@ -721,22 +736,29 @@ def cmd_material_maker_setup(args) -> int:
 def cmd_tool_setup(args) -> int:
     from pathlib import Path
 
-    from . import pins
+    from . import checkouts, pins
 
     if args.list or not args.tool:
-        rows = pins.listing()
+        rows = pins.listing() + checkouts.listing()
         if args.json:
             _emit({"schema": 1, "tools": rows})
         else:
             for row in rows:
-                print(f"{row['id']:<16}{row['version']:<8}{'installed' if row['installed'] else 'missing':<11}"
+                print(f"{row['id']:<16}{row['version']:<15}{'installed' if row['installed'] else 'missing':<11}"
                       f"{row['megabytes']:>7} MB  {', '.join(row['recipes'])}")
         return 0
     if args.tool == "material-maker":
         return cmd_material_maker_setup(args)
     progress, log = _progress_log(args.json)
     try:
-        result = pins.install(args.tool, archive=Path(args.archive) if args.archive else None, log=log)
+        if args.tool in checkouts.TOOLS:
+            if args.archive:
+                return _fail(f"{args.tool} is built from its pinned Git commit; it takes no --archive", EXIT_USAGE)
+            result = checkouts.install(args.tool, log=log)
+        else:
+            result = pins.install(args.tool, archive=Path(args.archive) if args.archive else None, log=log)
+    except checkouts.CheckoutError as exc:
+        return _fail(str(exc), EXIT_PROVIDER)
     except pins.PinError as exc:
         return _fail(str(exc), EXIT_USAGE if "unknown tool" in str(exc) else EXIT_PROVIDER)
     except OSError as exc:
@@ -849,7 +871,7 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
             "assetforge look <asset> --json: pictures of the result (models, sounds, clips too); open them",
             "assetforge review <asset> --verdict pass|fail --by NAME --note TEXT --json: record what you saw",
             "assetforge validate <asset> --json: re-check a result; assetforge export packages it",
-            "assetforge engines --print-config: engine MCP routes (Unreal 5.9 built-in, Unity-MCP, godot-mcp) for every agent",
+            "assetforge engines --print-config: engine MCP routes (Unreal 5.9 built-in, UnrealClaude for 5.7, Unity-MCP, godot-mcp) for every agent",
         ],
         "next": following,
     }
@@ -1846,15 +1868,16 @@ def build_parser():
     probe = command("probe", "inspect a file or folder and name the recipes that fit (no project needed)", cmd_probe)
     probe.add_argument("path")
 
-    asetup = command("audio-setup", "install or check the local audio runtimes (speech, sfx, kokoro) with uv", cmd_audio_setup)
-    asetup.add_argument("runtime", nargs="*", help="speech, sfx or kokoro; default all")
+    asetup = command("audio-setup", "install or check the local audio runtimes (speech, sfx, kokoro; music-edit changes existing music) with uv", cmd_audio_setup)
+    asetup.add_argument("runtime", nargs="*", help="speech, sfx, kokoro, music-edit; default the first three")
     asetup.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     asetup.add_argument("--list", action="store_true", help="show what is installed and its size on disk, without changing anything")
     asetup.add_argument("--link", action="store_true",
                         help="replace identical files in the runtimes and the model cache with hardlinks to one copy; nothing is downloaded")
 
-    msetup = command("motion-setup", "install or check the local Kimodo text-to-motion runtime with uv", cmd_motion_setup)
-    msetup.add_argument("runtime", nargs="*", help="kimodo (the only motion runtime)")
+    msetup = command("motion-setup", "install or check the local motion runtimes with uv: kimodo (words to motion), "
+                                     "motionbricks (motion between poses)", cmd_motion_setup)
+    msetup.add_argument("runtime", nargs="*", help="kimodo, motionbricks; default kimodo")
     msetup.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     msetup.add_argument("--list", action="store_true", help="show what is installed, without changing anything")
 
@@ -1863,9 +1886,9 @@ def build_parser():
     mmsetup.add_argument("--archive", help="use an already downloaded material_maker_<ver>_windows.zip (still SHA-256 checked)")
     mmsetup.add_argument("--list", action="store_true", help="show what is installed, without changing anything")
 
-    tsetup = command("tool-setup", "install a pinned tool archive (SHA-256 checked) into AssetForge's .tools folder: "
-                                   "material-maker, gltfpack, terrain3d", cmd_tool_setup)
-    tsetup.add_argument("tool", nargs="?", help="material-maker | gltfpack | terrain3d (none: list them)")
+    tsetup = command("tool-setup", "install a pinned tool (archive checked by SHA-256, or built from a pinned Git commit) into "
+                                   "AssetForge's .tools folder: material-maker, gltfpack, terrain3d, godot-mcp", cmd_tool_setup)
+    tsetup.add_argument("tool", nargs="?", help="material-maker | gltfpack | terrain3d | godot-mcp (none: list them)")
     tsetup.add_argument("--archive", help="use an already downloaded release zip (still SHA-256 checked)")
     tsetup.add_argument("--list", action="store_true", help="show the pinned tools and what is installed, changing nothing")
 

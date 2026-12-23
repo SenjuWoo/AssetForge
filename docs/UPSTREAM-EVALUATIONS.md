@@ -23,6 +23,9 @@ AssetForge vendors no upstream source, binary or model weight.
 | [Material Maker](https://github.com/RodZill4/material-maker) | MIT | `texture-procedural`. No headless mode: a window shows for a few seconds |
 | [comfy-forge](https://github.com/SenjuWoo/comfy-forge) | MIT | Owns image, music and image-to-3D models; AssetForge asks it which variants it has |
 | [Kimodo](https://github.com/nv-tlabs/kimodo) | Apache-2.0, weights NVIDIA Open Model | `motion-generate` |
+| [MotionBricks](https://github.com/NVlabs/motionbricks) 0.2.0 | Apache-2.0, weights NVIDIA Open Model Agreement | `motion-inbetween`. Rejected on 2026-12-06 because it wrote no motion file; AssetForge's worker now writes it |
+| [ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5) | MIT, weights MIT | `audio-music-edit`: the editing tasks ComfyUI lacks. Its server and web page are not used: the Python API runs once per job |
+| [godot-mcp](https://github.com/Coding-Solo/godot-mcp) `1209744` | MIT | Live Godot for any MCP host. Built from the commit that fixed `add_node`; npm's 0.1.1 still runs arbitrary project scripts |
 | [img2threejs](https://github.com/img2threejs/img2threejs) | Apache-2.0 | Picture probe and spec-to-Three.js code |
 | [teardown](https://github.com/elvarofficial/teardown) | MIT | Simulator pages and films (brings Playwright and three.js) |
 | [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) | GPL-3.0 | `gimp-cutout`, `gimp-text`, `assetforge gimp-mcp` |
@@ -30,7 +33,9 @@ AssetForge vendors no upstream source, binary or model weight.
 | Whisper large-v3-turbo, CLAP | MIT, Apache-2.0 | Word and prompt checks of takes |
 | [CharBaby](https://github.com/directed-games/charbaby) | MIT | `character-generate`, optional and not proven end to end |
 | [mcp-for-blender](https://github.com/ahujasid/mcp-for-blender), [Blender Lab MCP](https://www.blender.org/lab/mcp-server/), [dcc-mcp-blender](https://github.com/dcc-mcp/dcc-mcp-blender), [VRM Add-on](https://github.com/saturday06/VRM-Addon-for-Blender) | GPL-3.0 / MIT | Detected and reported for agents that drive a live Blender; no recipe calls them |
-| [Unity-MCP](https://github.com/IvanMurzak/Unity-MCP), Unreal MCP (built into UE 5.9), godot-mcp | Apache-2.0 and others | Routes printed by `assetforge engines` |
+| [Unity-MCP](https://github.com/IvanMurzak/Unity-MCP), Unreal MCP (built into UE 5.9) | Apache-2.0 and others | Routes printed by `assetforge engines` |
+| [UnrealClaude](https://github.com/Natfii/UnrealClaude) 1.5.1 | MIT | Printed as the route for Unreal 5.7 projects. Its chat panel is for Claude Code only, its MCP bridge serves any host. Read, not run: it needs a 5.7 engine and a plugin build |
+| [claude-code-game-studios](https://github.com/donchitos/claude-code-game-studios) 1.3.0 | MIT | `probe` reads the asset specs its `/asset-spec` writes and routes each asset to a recipe, for any agent. The rest (49 agents, 75 skills, hooks) is a Claude Code project template for running a studio, outside this tool's job: use it beside AssetForge, not inside |
 
 ## Not used
 
@@ -44,7 +49,7 @@ AssetForge vendors no upstream source, binary or model weight.
 | MOSS-TTS 8B | 2026-11-13 | Heavy beside other work on one GPU | A smaller build, or more memory |
 | Chatterbox | 2026-11-13 | Watermarks every output | The watermark becomes optional |
 | Stable Audio Open / 3.0 | 2026-11-13 | Community licence with a revenue threshold | The licence suits the project |
-| [MotionBricks](https://github.com/NVlabs/motionbricks), [ProtoMotions](https://github.com/NVlabs/ProtoMotions) | 2026-12-06 | A real-time runtime and an RL trainer; neither wrote a motion file | Either gains a file writer |
+| [ProtoMotions](https://github.com/NVlabs/ProtoMotions) | 2026-12-06 | An RL trainer that writes no motion file | It gains a file writer |
 | [Effekseer](https://github.com/effekseer/Effekseer) | 2026-12-17 | `.efkefc` already holds the runtime data, so converting buys nothing | There is an effect to ship: dependency packaging (PLAN VX1) |
 | [ozz-animation](https://github.com/guillaumeblanc/ozz-animation), [godot_voxel](https://github.com/Zylann/godot_voxel), [Wicked Engine](https://github.com/turanszkij/WickedEngine) | 2026-12-17 | No supported export target reads their output | One becomes a target (a project profile can add it) |
 | [Rapier](https://github.com/dimforge/rapier) | 2026-12-05 | Physics is proven in the engine that will run it | Baked cloth or ragdoll without an engine |

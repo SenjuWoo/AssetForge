@@ -3,6 +3,7 @@
     python scripts/gate.py                 every test, several at once
     python scripts/gate.py lattice audio   only classes whose module or name contains a word
     python scripts/gate.py --jobs 2        fewer at once (a busy PC)
+    python scripts/gate.py --patience 10   time limits ten times as long: tells slow from broken on a PC at full load
     python scripts/gate.py --json          one JSON document on stdout
 
 The same tests as `python -m unittest discover -s tests`, with the same result.
@@ -34,6 +35,16 @@ TIMES = Path(tempfile.gettempdir()) / "assetforge-gate-times.json"
 HEAVY_SECONDS = 6.0  # a class that took longer than this last time starts real programs
 COUNT = re.compile(r"^Ran (\d+) tests? in", re.M)
 SKIPS = re.compile(r"skipped=(\d+)")
+# Stretches the limits a test gives the programs it starts. Short ones stay: a test that waits for a timeout means it.
+PATIENT = """import subprocess, sys, unittest
+times = float(sys.argv.pop(1))
+def longer(timeout):
+    return timeout * times if timeout and timeout >= 30 else timeout
+communicate, wait = subprocess.Popen.communicate, subprocess.Popen.wait
+subprocess.Popen.communicate = lambda self, input=None, timeout=None: communicate(self, input, longer(timeout))
+subprocess.Popen.wait = lambda self, timeout=None: wait(self, longer(timeout))
+unittest.main(module=None)
+"""
 
 
 def classes(words: list[str]) -> list[str]:
@@ -57,13 +68,17 @@ def classes(words: list[str]) -> list[str]:
     return [name for name in found if not words or any(word.lower() in name.lower() for word in words)]
 
 
-def run_class(name: str) -> dict:
+def run_class(name: str, patience: float = 1.0) -> dict:
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT / "src"), str(TESTS), os.environ.get("PYTHONPATH", "")]),
                PYTHONIOENCODING="utf-8")
     # A test never queues behind a real job of the person at this PC, and never makes one queue. --heavy bounds the load.
     env["ASSETFORGE_GPU_LOCK"] = str(Path(tempfile.gettempdir()) / "assetforge-gate" / f"{name}.lock")
+    start = ["-m", "unittest"]
+    if patience > 1:
+        start = ["-c", PATIENT, str(patience)]
+        env.setdefault("GIMP_MCP_TIMEOUT", str(300 * patience))
     started = time.time()
-    proc = subprocess.run([sys.executable, "-W", "error::DeprecationWarning", "-m", "unittest", "-v", name], cwd=ROOT, env=env,
+    proc = subprocess.run([sys.executable, "-W", "error::DeprecationWarning", *start, "-v", name], cwd=ROOT, env=env,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     text = proc.stdout + proc.stderr
     ran, skipped = COUNT.search(text), SKIPS.search(text)
@@ -78,6 +93,7 @@ def main() -> int:
     parser.add_argument("words", nargs="*", help="only classes whose module or class name contains one of these")
     parser.add_argument("--jobs", type=int, default=max(2, min(8, (os.cpu_count() or 4) // 2)), help="processes at once")
     parser.add_argument("--heavy", type=int, default=3, help="how many of them may be heavy programs")
+    parser.add_argument("--patience", type=float, default=1.0, help="multiply the time limits of the programs tests start")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     names = classes(args.words)
@@ -95,9 +111,9 @@ def main() -> int:
     def work(name: str) -> dict:
         if times.get(name, 0.0) > HEAVY_SECONDS:
             with lane:
-                result = run_class(name)
+                result = run_class(name, args.patience)
         else:
-            result = run_class(name)
+            result = run_class(name, args.patience)
         if not args.json:
             print(f"{'ok  ' if result['ok'] else 'FAIL'} {result['seconds']:6.1f}s {result['tests']:3d} {name}", flush=True)
         return result

@@ -107,6 +107,22 @@
       "note": "Motion runtime installed at this commit; not on PyPI."
     },
     {
+      "id": "motionbricks",
+      "kind": "github-commit",
+      "source": "NVlabs/motionbricks",
+      "tested": "54fc563aeaaf819a753d72cc9fdc6713989cdd43",
+      "adopt": "src/assetforge/motionbricks.py",
+      "note": "Version 0.2.0. A new model file needs the TensorRT preparation again."
+    },
+    {
+      "id": "ace-step",
+      "kind": "github-commit",
+      "source": "ACE-Music/ACE-Step-1.5",
+      "tested": "2e59c9d00d62c86ddb3d3b779203a20663f001f7",
+      "adopt": "src/assetforge/acestep.py",
+      "note": "Move the model revisions in WEIGHTS with it."
+    },
+    {
       "id": "img2threejs",
       "kind": "github-commit",
       "source": "img2threejs/img2threejs",
@@ -211,11 +227,11 @@
     },
     {
       "id": "godot-mcp",
-      "kind": "npm",
-      "source": "@coding-solo/godot-mcp",
-      "tested": "0.1.1",
-      "adopt": "src/assetforge/engines.py",
-      "note": "Run pinned through npx for live Godot control."
+      "kind": "github-commit",
+      "source": "Coding-Solo/godot-mcp",
+      "tested": "1209744fad78f3998f98c7394fd0f6ef50da5281",
+      "adopt": "src/assetforge/checkouts.py",
+      "note": "Built by tool-setup godot-mcp. npm's 0.1.1 lacks the add_node fix; when npm has a later release that contains it, use that again."
     },
     {
       "id": "playwright",

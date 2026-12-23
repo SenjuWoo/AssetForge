@@ -94,7 +94,7 @@
           "img2threejs.probe",
           "img2threejs.codegen",
           "teardown.build",
-          "teardown.capture", "audio.voice", "audio.sfx", "audio.source", "audio.finish", "comfyforge.music", "comfyforge.model3d", "comfyforge.workflow", "charbaby.generate", "charbaby.check", "motion.generate",
+          "teardown.capture", "audio.voice", "audio.sfx", "audio.source", "audio.finish", "acestep.edit", "comfyforge.music", "comfyforge.model3d", "comfyforge.workflow", "charbaby.generate", "charbaby.check", "motion.generate", "motion.inbetween",
           "asset.record"
         ]
       }

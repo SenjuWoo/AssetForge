@@ -1470,7 +1470,7 @@ def _detect_comfy(ctx: _Context) -> list[dict]:
         "details": {"presets": presets, "music": music, "model3d": model3d,
                     "workflow": bool(comfy and (comfy / "TOOLS" / "workflow.py").is_file()), "swarmui": state.get("swarm_root") or state.get("swarmRoot")},
         "use": "comfy-generate, texture-generate and sprite-generate render through its SwarmUI (started for the job when it is down); "
-               "audio-music renders ACE-Step 1.5 songs and comfy-3d builds a model from a picture through its ComfyUI"
+               "audio-music renders songs and comfy-3d builds a model from a picture through its ComfyUI"
                + ("" if music or not comfy else " (this comfy-forge has no TOOLS/music.py; update it to 0.8.0 or later)")
                + ("" if model3d or not comfy else " (this comfy-forge has no TOOLS/model3d.py; comfy-3d needs 0.11.0 or later)"),
     }]
@@ -1507,6 +1507,9 @@ GODOT_VERSION = r"(?m)^\s*(4\.\d+(?:\.\d+)?)\.(?:stable|dev|alpha|beta|rc)\d*\b"
 
 
 def _detect_godot(ctx: _Context) -> list[dict]:
+    from . import checkouts
+
+    built = checkouts.installed("godot-mcp")
     godot_path, godot_version, failure = _probe_program(
         godot_candidates(ctx.project), ["--version"], GODOT_VERSION, "GODOT_EXE", "Godot 4")
     return [{
@@ -1520,10 +1523,11 @@ def _detect_godot(ctx: _Context) -> list[dict]:
             "Godot 4 was not found (looked at GODOT_EXE, GODOT, PATH, the winget package folder, "
             "the Godot install folders, Steam and the declared tool roots); set GODOT_EXE")),
         "capabilities": ["godot.import_check", "godot.headless", "godot.mcp"],
-        "details": {"mcp": {"server": "godot-mcp", "package": "@coding-solo/godot-mcp@0.1.1",
+        "details": {"mcp": {"server": "godot-mcp", "built": str(built) if built else None,
                             "env": "GODOT_PATH", "env_set": bool(os.environ.get("GODOT_PATH"))}},
-        "mcp": "godot-mcp (npx @coding-solo/godot-mcp@0.1.1; needs GODOT_PATH set to the Godot executable)",
-        "use": "engine-check: import a GLB into a throwaway Godot project and load it; live control is godot-mcp (npx, needs GODOT_PATH)",
+        "mcp": "godot-mcp: `assetforge engines --engine godot --print-config` prints it for every agent host"
+               + ("" if built else "; `assetforge tool-setup godot-mcp` first builds the safe version"),
+        "use": "engine-check: import a GLB into a throwaway Godot project and load it; live control is godot-mcp",
     }]
 
 
@@ -1846,6 +1850,18 @@ def _detect_kimodo(ctx: _Context) -> list[dict]:
     return [state]
 
 
+def _detect_acestep(ctx: _Context) -> list[dict]:
+    from . import acestep
+
+    return [acestep.runtime_state()]
+
+
+def _detect_motionbricks(ctx: _Context) -> list[dict]:
+    from . import motionbricks
+
+    return [motionbricks.runtime_state()]
+
+
 # Every provider, in the order `detect()` reports them. Each detector returns
 # its own entries and runs nothing another one needs, so `get(id)` runs only
 # its own and the full sweep runs them all at once.
@@ -1875,6 +1891,8 @@ DETECTORS = (
     (("teardown",), _detect_teardown),
     (_audio_ids, _detect_audio),
     (("kimodo",), _detect_kimodo),
+    (("motionbricks",), _detect_motionbricks),
+    (("ace-step",), _detect_acestep),
 )
 
 

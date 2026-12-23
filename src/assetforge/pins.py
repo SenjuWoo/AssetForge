@@ -72,7 +72,9 @@ def get(pin_id: str) -> Pin:
     try:
         return PINS[pin_id]
     except KeyError:
-        raise PinError(f"unknown tool {pin_id!r}; pinned tools: {', '.join(sorted(PINS))}") from None
+        from . import checkouts
+
+        raise PinError(f"unknown tool {pin_id!r}; pinned tools: {', '.join(sorted({*PINS, *checkouts.TOOLS}))}") from None
 
 
 def install_dir(pin_id: str, root: Path | None = None) -> Path:

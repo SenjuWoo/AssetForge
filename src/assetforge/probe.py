@@ -12,7 +12,7 @@ import os
 import re
 from pathlib import Path
 
-from . import audio, exporters, images, providers, sprites, texture
+from . import assetspec, audio, exporters, images, providers, sprites, texture
 from .adapters import CONVERTIBLE, IMPORTER_CAVEATS
 from .glb import GlbError, inspect_glb, validate_glb
 from .util import human_bytes
@@ -47,6 +47,8 @@ def classify(path: Path) -> str:
         return "motion"
     if suffix == ".json" and _sculpt_document(path) is not None:
         return "sculpt"
+    if suffix == ".md" and assetspec.read(path):
+        return "asset-list"
     return "unknown"
 
 
@@ -321,7 +323,27 @@ def _probe_audio(path: Path) -> dict:
         findings = [{"id": item["id"], "status": item["status"], "detail": item["detail"]} for item in checks if item["status"] in ("FAIL", "WARNING")]
     recommend = [_step("audio-process", "trim edge silence, level and encode (ogg by default)",
                        f"assetforge run audio-process --input {_quote(path)}")]
+    if (facts.get("seconds") or 0) >= 8:  # long enough to be music; whoever made it knows better
+        recommend += [
+            _step("audio-music-edit", "if it is music: close it into a seamless loop",
+                  f'assetforge run audio-music-edit --input {_quote(path)} --set task=loop --set "tags=<genre, mood, instruments>"'),
+            _step("audio-music-edit", "if it is music: make one stretch anew (seconds); also extend, cover, extract, lego, complete",
+                  f'assetforge run audio-music-edit --input {_quote(path)} --set start=<s> --set end=<s> --set "tags=<genre, mood, instruments>"')]
     return {"facts": facts, "findings": findings, "recommend": recommend}
+
+
+def _probe_asset_list(path: Path) -> dict:
+    """A written list of wanted assets: the recipe and params for each one that is still open."""
+    items = assetspec.read(path) or []
+    wanted = assetspec.open_items(items)
+    recommend = []
+    for item in wanted:
+        way = assetspec.route(item)
+        text = next(key for key in ("prompt", "tags", "text") if key in way["set"])
+        recommend.append({**_step(way["recipe"], f"{item['id']} {item['name']} ({item['fields'].get('category') or 'no category'})",
+                                  f"assetforge run {way['recipe']} --set \"{text}=<set.{text}>\" --set name={way['set']['name']}"),
+                          **{key: way[key] for key in ("set", "then") if key in way}})
+    return {"facts": {"bytes": path.stat().st_size, "assets": len(items), "open": len(wanted)}, "findings": [], "recommend": recommend}
 
 
 def _probe_motion(path: Path) -> dict:
@@ -355,6 +377,13 @@ def _probe_motion(path: Path) -> dict:
         facts["looks_like"] = "SOMA skeleton (Kimodo)"
     recommend = [_step("motion-retarget", "put this clip on your rigged character and export an animated GLB",
                        f"assetforge run motion-retarget --input target=<character.blend|.glb> --input bvh={_quote(path)}")]
+    if {"Hips", "LeftLeg", "LeftShin"} <= {name.rsplit(":", 1)[-1] for name in joints}:  # MotionBricks reads the SOMA skeleton
+        recommend += [
+            _step("motion-inbetween", "close it into a seamless loop", f"assetforge run motion-inbetween --input {_quote(path)}"),
+            _step("motion-inbetween", "join it to another clip with a generated transition",
+                  f"assetforge run motion-inbetween --input {_quote(path)} --input to=<next.bvh>"),
+            _step("motion-inbetween", "walk this gait along a path on the ground (metres)",
+                  f'assetforge run motion-inbetween --input {_quote(path)} --set "path=0,0 0,3 3,3"')]
     return {"facts": facts, "findings": [], "recommend": recommend}
 
 
@@ -443,12 +472,12 @@ def probe(path: Path, project=None) -> dict:
         raise FileNotFoundError(str(path))
     kind = classify(path)
     handler = {"glb": _probe_glb, "mesh": _probe_mesh, "image": _probe_image, "audio": _probe_audio,
-               "video": _probe_video, "motion": _probe_motion, "sculpt": _probe_sculpt,
+               "video": _probe_video, "motion": _probe_motion, "sculpt": _probe_sculpt, "asset-list": _probe_asset_list,
                "directory": _probe_directory}.get(kind)
     if handler is None:
         body = {
             "facts": {"bytes": path.stat().st_size},
-            "findings": [{"status": "WARNING", "detail": f"{path.suffix or 'this file'} is not an image, mesh, audio, video, BVH or sculpt-document format AssetForge reads"}],
+            "findings": [{"status": "WARNING", "detail": f"{path.suffix or 'this file'} is not an image, mesh, audio, video, BVH, sculpt-document or asset-spec format AssetForge reads"}],
             "recommend": [],
         }
     else:

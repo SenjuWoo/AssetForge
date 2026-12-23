@@ -22,7 +22,7 @@ _SAME = {
     "photo": "picture image", "polycount": "gameready", "printable": "print", "reduce": "gameready collapse", "rig": "rigged", "run": "motion",
     "say": "voice", "seamless": "tileable", "sfx": "sound effect", "song": "music", "soundtrack": "music",
     "speech": "voice", "spoken": "voice", "spritesheet": "sprite sheet", "stl": "print", "tiling": "tileable", "tts": "voice",
-    "walk": "motion",
+    "remix": "music cover", "walk": "motion",
 }
 
 

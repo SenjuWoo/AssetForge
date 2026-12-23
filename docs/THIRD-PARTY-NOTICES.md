@@ -32,6 +32,14 @@ Fetched only when asked, checked against a SHA-256 in `src/assetforge/pins.py`, 
 | [gltfpack (meshoptimizer)](https://github.com/zeux/meshoptimizer) | 1.3 | MIT | `glb-web` |
 | [Terrain3D](https://github.com/TokisanGames/Terrain3D) | 1.1.0 | MIT | `terrain-generate --set target=godot` |
 
+These have no release that fits and are fetched at a pinned Git commit (`src/assetforge/checkouts.py`), also only when asked:
+
+| Tool | Commit | License | Used by |
+| --- | --- | --- | --- |
+| [godot-mcp](https://github.com/Coding-Solo/godot-mcp) | `1209744` | MIT | the Godot route of `engines` |
+| [MotionBricks](https://github.com/NVlabs/motionbricks) | `54fc563` | Apache-2.0; SOMA weights NVIDIA Open Model Agreement | `motion-inbetween` |
+| [ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5) | `2e59c9d` | MIT, weights MIT | `audio-music-edit` |
+
 ## External owners
 
 Blender, blender-skills, comfy-forge, img2threejs, teardown, SwarmUI, ComfyUI and the audio model projects remain independently maintained and are not distributed by AssetForge. Their licenses, model licenses and terms apply to their own installations and outputs. The tested blender-skills revision is recorded in `docs/PROVIDERS.md`; its MIT copyright notice is preserved here and in that provider document.
