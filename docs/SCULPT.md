@@ -67,7 +67,7 @@ One key names each node:
 | `grooves` | a `shell`, `base` (the field the shell was built on), `out`, `cuts` [{point, normal}], `width`, `depth`: panel lines |
 | `profile` | `rows` [[height, half width left, half width right], ...], `plane` (`xz` front, `yz` side, `xy` top), `c` origin, `depth` extrusion along the plane normal, `round`, `smooth` (Catmull-Rom samples per row): a measured outline |
 | `rings` | `profile` (the options above), `offsets` [distance from the outline, + outside], `width`, `height`, `at` (offset along the normal): ridges that follow the outline |
-| `noise` | a node, `amp` metres, `freq` per metre, `octaves` (1-8), `seed`: fbm displacement of its surface |
+| `noise` | a node, `amp` metres, `freq` per metre, `octaves` (1 or more), `seed`: fbm displacement of its surface |
 
 Any node can carry `name`, and `mask`: `"skin"` or `{"name": "skin", "falloff": 0.02}`.
 After meshing, each mask becomes a 0..1 float vertex attribute (1 inside that

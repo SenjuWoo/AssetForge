@@ -339,8 +339,8 @@ assetforge run teardown-film --input my-machine --set stills=0,2,4,6
 | --- | --- | --- |
 | `entry` | | sim folder inside the input, as for `teardown-build` |
 | `to` | the sim's own duration | seconds to render |
-| `fps` | `30` | 1-120 |
-| `size` | `1080x1350` | layout in CSS px; each side 16-3840 |
+| `fps` | `30` | 1 or more |
+| `size` | `1080x1350` | layout in CSS px; each side 16-16384 |
 | `stills` | | a comma list of seconds or `every:<step>`; writes `<entry>-sheet.png` instead of a video |
 
 - The entry must be a film page: one built on the kit runtime that publishes `window.SIM` (upstream's `<machine>-film`). A `-live` page is driven by hand and fails with a message saying so.
@@ -503,7 +503,7 @@ Folds each edge over the opposite one and scales back to the source size; a pict
 | `metallic` | 0-1 | `0` |
 | `ao_strength` | 0-4 | `1.0` |
 | `height_invert` | boolean | `false` |
-| `height_blur` | 0-16 px | `1.0` |
+| `height_blur` | px, 0 or more | `1.0` |
 
 Writes `<name>-basecolor/-normal/-height/-roughness/-occlusion/-metallic/-orm.png` and `<name>-material.json`.
 
@@ -565,11 +565,11 @@ Needs GIMP 3 with the gimp-mcp plug-in; a closed GIMP is started headless, as fo
 
 | Parameter | Type | Default |
 | --- | --- | --- |
-| `size` | longer side, 4-1024 px | `64` |
+| `size` | longer side, 4-16384 px | `64` |
 | `palette` | `pico8`, `db16`, `sweetie16`, `cga`, `gameboy`, `1bit`, or `--input palette=<file>` | empty (pick `colors`) |
 | `colors` | 2-256 | `16` |
 | `dither` | boolean (fixed palette only) | `false` |
-| `preview_scale` | 1-32 | `8` |
+| `preview_scale` | 1 or more | `8` |
 
 ### `sprite-slice`
 

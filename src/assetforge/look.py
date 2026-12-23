@@ -9,6 +9,7 @@ itself. Nothing is judged here: `assetforge review` records the judgement.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tempfile
 from pathlib import Path
@@ -265,6 +266,14 @@ def asset(project, item, out: Path | None = None, size: int = SIZE, **options) -
     out = out or item.path("previews", "look")
     looked: list[dict] = []
     skipped: list[dict] = []
+    given = [record["path"] for record in item.manifest.get("inputs") or [] if record.get("kind") == "image" and record.get("path")]
+    stems = [Path(name).stem.lower() for name in [record["path"] for record in subjects(item)]]
+    given_stems = [Path(name).stem.lower() for name in given]
+
+    def home(name: str, base: Path, among: list[str]) -> Path:
+        """Pictures are named after the file; files that share a name get a folder each, or one would hide the other."""
+        shared = among.count(Path(name).stem.lower()) > 1
+        return base / hashlib.sha256(name.encode("utf-8")).hexdigest()[:8] if shared else base
 
     def attempt(name, work) -> None:
         # One file that cannot be drawn is reported; the others are still worth a look.
@@ -274,20 +283,20 @@ def asset(project, item, out: Path | None = None, size: int = SIZE, **options) -
             skipped.append({"file": name, "why": str(exc)})
 
     for record in item.manifest.get("inputs") or []:
-        if record.get("kind") == "image" and record.get("path"):
-            attempt(record["path"], lambda path, name=record.get("name"): {
+        if record.get("path") in given:
+            attempt(record["path"], lambda path, name=record.get("name"), key=record["path"]: {
                 "file": str(path), "kind": "reference", "facts": {},
-                "pictures": image(path, out / "input", size, f"input {name}")})
+                "pictures": image(path, home(key, out / "input", given_stems), size, f"input {name}")})
     stills = []
     for record in subjects(item):
         name = record["path"]
         if kind_of(name) == "image":
             stills.append(name)
         else:
-            attempt(name, lambda path, name=name: file(project, path, out, size, of=name, **options))
+            attempt(name, lambda path, name=name: file(project, path, home(name, out, stems), size, of=name, **options))
     if len(stills) <= FULL_SIZE_PICTURES:
         for name in stills:
-            attempt(name, lambda path, name=name: file(project, path, out, size, of=name))
+            attempt(name, lambda path, name=name: file(project, path, home(name, out, stems), size, of=name))
     else:
         for start in range(0, len(stills), PER_SHEET):
             part = stills[start:start + PER_SHEET]

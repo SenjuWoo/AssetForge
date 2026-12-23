@@ -31,7 +31,7 @@ images), so a preset drawn for one character lands in the same place on
 another. `amount=` overrides the horizontal percent (each band keeps its
 share: in `hourglass`, thighs take 0.8× and the waist cinch −0.3×), `depth=`
 overrides the front-to-back percent, and `falloff=` scales every band's
-height (30–300%).
+height (5–1000%).
 
 **Anchoring to bones (`anchor=bones`, models only).** Height fractions
 assume standing, normally-proportioned figures. A VRoid/VRM character

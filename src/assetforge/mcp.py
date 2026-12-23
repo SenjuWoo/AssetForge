@@ -24,6 +24,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -141,7 +142,16 @@ def _wait_of(args: dict, default: float = DEFAULT_WAIT) -> float:
         wait = float(args.get("wait_s") if args.get("wait_s") is not None else default)
     except (TypeError, ValueError):
         wait = default
-    return max(0.0, wait) if wait == wait else default
+    return max(0.0, wait) if math.isfinite(wait) else default
+
+
+def _megabytes(args: dict) -> float:
+    """max_mb, or its default when it is missing or not a number."""
+    try:
+        value = float(args.get("max_mb") or 12)
+    except (TypeError, ValueError):
+        return 12.0
+    return value if value > 0 else 12.0
 
 
 def _set_value(value) -> str:
@@ -342,19 +352,22 @@ def tool_look(a: dict) -> dict:
     folder, _ = _project_dir(a)
     chosen = [*data.get("pictures", []), *([] if a.get("previews") is False else data.get("previews", []))]
     side = int(a.get("size") or 1568)
+    unsent: list[str] = []
     if a.get("images") is not False:
         import tempfile
 
         shrunk = Path(tempfile.gettempdir()) / "assetforge-look" / "sent"
         sent, left = _media([_seen(item["path"], side, shrunk) for item in chosen], IMAGE_TYPES, "image",
-                            float(a.get("max_mb") or 12))
+                            _megabytes(a))
         result["_content"] = sent
-        if left:
-            result["not_sent"] = {"files": left, "why": "past max_mb; look at one target, or raise max_mb"}
+        unsent += left
     if a.get("audio"):
         sounds = [item["file"] for item in data.get("files", []) if item.get("kind") == "audio"]
-        sent, left = _media(sounds, AUDIO_TYPES, "audio", float(a.get("max_mb") or 12))
+        sent, left = _media(sounds, AUDIO_TYPES, "audio", _megabytes(a))
         result["_content"] = [*result.get("_content", []), *sent]
+        unsent += left
+    if unsent:
+        result["not_sent"] = {"files": unsent, "why": "past max_mb; look at one target, or raise max_mb"}
     return result
 
 
@@ -362,7 +375,7 @@ def tool_review(a: dict) -> dict:
     argv = ["review", *([str(a["target"])] if a.get("target") else ["--last"] if a.get("verdict") else []), "--json"]
     for key in ("verdict", "by", "note"):
         if a.get(key):
-            argv += [f"--{key}", str(a[key])]
+            argv.append(f"--{key}={a[key]}")  # one word, so a note may start with a dash
     checks = a.get("checks") or []
     for check in [checks] if isinstance(checks, str) else checks:
         argv += ["--check", str(check)]

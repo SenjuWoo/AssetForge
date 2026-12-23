@@ -19,13 +19,14 @@ Nothing an older version guessed about models holds a newer one back: inherited 
 
 - **`blender-script` runs code.** Recipe files still cannot carry any; only a script you name yourself runs, with your rights. `ASSETFORGE_ALLOW_SCRIPTS=0` switches it off. The MCP tool is marked destructive, so a host can ask first.
 - `comfy-3d`, `audio-music` and `motion-generate` take whatever model the installed tool has instead of a fixed list, and use that tool's own default when you name none.
-- Limits without a technical reason are gone: sampling steps, cfg, picture count, spoken lines per run and their length, sprite facings, frames and renders, noise octaves, voxel size. Sheets and textures go up to 16384 pixels a side.
-- Guards against running out of memory remain as defaults you can raise: `ASSETFORGE_IMAGE_MEMORY_GB` (6), `ASSETFORGE_SDF_MAX_CELLS` (1.2 billion) and `ASSETFORGE_TEARDOWN_MAX_MB` (512).
+- Limits without a technical reason are gone: sampling steps, cfg, picture count, takes, upscale factor, spoken lines per run and their length, sprite facings, frames and renders, noise octaves, voxel size. Sheets and textures go up to 16384 pixels a side.
+- Guards against running out of memory remain as defaults you can raise: `ASSETFORGE_IMAGE_MEMORY_GB` (6), `ASSETFORGE_SDF_MAX_CELLS` (1.2 billion) and `ASSETFORGE_TEARDOWN_MAX_MB` (512); `inf` switches one off, and a value that is not a number is refused by name.
 - The agent guide, provider notes, recipe guide and design records are rewritten and shorter: current facts and their reasons, without inherited scores or "do not try" lists.
 - Tested with blender-skills 2.1.2, img2threejs `d4a6795` and comfy-forge 0.20.0.
 
 ### Fixed
 
+- `probe` and `plan` know the project's own export targets, and `plan` no longer mistakes part of a word for one.
 - `Install.ps1` no longer fails when a running AssetForge server holds the old environment open.
 
 ## 0.30.1 — 2026-12-22

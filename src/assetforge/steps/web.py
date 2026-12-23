@@ -12,7 +12,7 @@ import shutil
 from pathlib import Path
 
 from .. import adapters
-from ..util import human_bytes, sha256_file
+from ..util import env_limit, human_bytes, sha256_file
 from .base import _provider, Context, RunFailed
 
 
@@ -43,12 +43,13 @@ def _img2threejs_codegen(ctx: Context) -> dict:
 TEARDOWN_MAX_BYTES = 512 * 1024 * 1024  # a wrong folder is noticed before gigabytes are copied
 
 
-def _teardown_max_bytes() -> int:
+def _teardown_max_bytes() -> float:
     """ASSETFORGE_TEARDOWN_MAX_MB, default 512."""
     try:
-        return int(float(os.environ["ASSETFORGE_TEARDOWN_MAX_MB"]) * 1024 * 1024)
-    except (KeyError, ValueError):
-        return TEARDOWN_MAX_BYTES
+        return env_limit("ASSETFORGE_TEARDOWN_MAX_MB", TEARDOWN_MAX_BYTES / 1024 ** 2) * 1024 ** 2
+    except ValueError as exc:
+        raise RunFailed(str(exc)) from None
+
 
 TEARDOWN_SKIP = {"node_modules", "teardown-out", "__pycache__"}
 STILLS = re.compile(r"^(?:\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)*|every:\d+(?:\.\d+)?)$")

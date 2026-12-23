@@ -189,7 +189,13 @@ def main() -> dict:
                         "the mesher can punch pin-holes through it; use a smaller voxel or a thicker wall")
     lo, hi = node.bounds
     cells = float(np.prod((hi - lo) / voxel))
-    limit = float(os.environ.get("ASSETFORGE_SDF_MAX_CELLS") or 1.2e9)
+    asked = os.environ.get("ASSETFORGE_SDF_MAX_CELLS", "").strip() or "1.2e9"
+    try:
+        limit = float(asked)
+    except ValueError:
+        limit = 0.0
+    if not limit > 0:
+        raise ValueError(f"ASSETFORGE_SDF_MAX_CELLS={asked!r} is not a number above 0 (inf switches the guard off)")
     if cells > limit:
         raise ValueError(f"{cells:.2g} voxels at {voxel * 1000:g} mm is above {limit:.2g} (hours, and tens of GB): use a larger "
                          "voxel (preview 0.004), or set ASSETFORGE_SDF_MAX_CELLS on a machine that can take it")

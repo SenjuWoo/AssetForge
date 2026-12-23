@@ -763,7 +763,7 @@ def validate_mask_params(params: dict) -> dict:
             raise LatticeError(f"mask_region must be one of {', '.join(REGIONS)}, got {region!r}")
         if region == "custom" and centre is None:
             raise LatticeError("mask_region=custom needs mask_center=x,y (fractions of the picture)")
-    falloff = _percent("mask_falloff", params.get("mask_falloff") or 100, 30, 300) / 100.0
+    falloff = _percent("mask_falloff", params.get("mask_falloff") or 100, 5, 1000) / 100.0
     raw_feather = params.get("mask_feather")
     feather = None
     if raw_feather not in (None, "", -1, "-1"):

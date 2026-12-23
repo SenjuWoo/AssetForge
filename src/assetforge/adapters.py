@@ -755,8 +755,8 @@ def _generate_options(root: Path, params: dict, init_image: Path | None, mask_im
             factor = float(upscale)
         except ValueError as exc:
             raise AdapterError(f"upscale must be a number, got {upscale!r}") from exc
-        if not 1.0 < factor <= 4.0:
-            raise AdapterError("upscale must be more than 1 and at most 4 (empty leaves it off)")
+        if not 1.0 < factor < float("inf"):
+            raise AdapterError("upscale must be more than 1 (empty leaves it off)")
         wanted.append(("Upscale", [f"{factor:g}"]))
     if params.get("transparent") is True:
         wanted.append(("Transparent", []))

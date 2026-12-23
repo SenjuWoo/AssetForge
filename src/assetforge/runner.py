@@ -315,7 +315,7 @@ def plan(recipe: dict, inputs: dict[str, Path], params: dict, project: Project |
     }
 
 
-def _check_params(recipe: dict, params: dict) -> None:
+def _check_params(recipe: dict, params: dict, inputs: dict | None = None) -> None:
     """Parameter ranges a step would refuse, refused before an asset or job exists (exit 2)."""
     if "charbaby.generate" in recipe.get("steps", []) and int(params.get("timeout", 3600)) <= 0:
         raise RecipeError("character-generate timeout must be positive")
@@ -323,6 +323,8 @@ def _check_params(recipe: dict, params: dict) -> None:
         script_step.check_params(params)
     if "comfyforge.workflow" in recipe.get("steps", []):
         workflow_params(params)
+        if not str(params.get("workflow") or "").strip() and not (inputs or {}).get("graph"):
+            raise RecipeError("name a workflow (--set workflow=NAME) or pass its file (--input graph=FILE.json)")
     if "blender.gameready" in recipe.get("steps", []):
         try:
             gameready.resolve_budget(str(params.get("budget") or "game"), int(params.get("tris") or 0),
@@ -426,7 +428,7 @@ def execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dic
 
 def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: dict, name: str | None, dry_run: bool, job: Job | None = None):
     _check_inputs(recipe, inputs)
-    _check_params(recipe, params)
+    _check_params(recipe, params, inputs)
     if dry_run:
         return plan(recipe, inputs, params, project), None, None
     _check_providers(recipe, params, project)

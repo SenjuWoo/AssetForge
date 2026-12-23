@@ -22,6 +22,23 @@ from pathlib import Path
 from . import proc as procs
 
 
+PROFILE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")  # an export target: a file name on every system
+
+
+def env_limit(name: str, default: float) -> float:
+    """A guard the user can move: a number above 0, or `inf` for none. A value that is neither is refused by name."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.0
+    if not value > 0:
+        raise ValueError(f"{name}={raw!r} is not a number above 0 (inf switches the guard off)")
+    return value
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 

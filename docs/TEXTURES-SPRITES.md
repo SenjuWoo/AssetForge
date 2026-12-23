@@ -180,7 +180,7 @@ A `.dds` is also accepted as an input picture (probe, image-prep, texture recipe
 
 ## Limits
 
-- Pictures up to 8192 px a side; atlases and sheets up to 8192 px a side.
-- `sprite-atlas` takes up to 4,096 frames and a sheet of 8192 x 8192 pixels; `sprite-render` up to 1024 rendered frames.
+- Pictures, atlases and sheets up to 16384 px a side, the largest texture desktop graphics hardware takes; many engines and phones stop at 8192 or 4096.
+- A sheet may hold 6 GB of decoded pixels (`ASSETFORGE_IMAGE_MEMORY_GB` raises it).
 - The cut-out is a colour key. A subject photographed on a busy background needs a matting model, which comfy-forge has (`transparent=true` on a comfy-forge that supports it).
 - A derived normal map is not a baked one. For a hero asset, bake from geometry.

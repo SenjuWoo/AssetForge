@@ -569,7 +569,7 @@ def note_take(result: dict, result_path: Path | None, item: dict, take: dict) ->
 def speech_job(request: dict, result: dict) -> None:
     engine = request["engine"]
     items = request["items"]
-    takes = max(1, min(int(request.get("takes") or 1), 8))
+    takes = max(1, int(request.get("takes") or 1))
     base_seed = int(request.get("seed") or 0)
     ref_audio = request.get("ref_audio") or ""
     ref_text = request.get("ref_text") or ""
@@ -605,7 +605,7 @@ def speech_job(request: dict, result: dict) -> None:
         # are scored like takes; the best becomes reference.wav.
         ref_text = request.get("reference_text") or "Hello there. This is how I sound when I speak, calm and clear, and sometimes a little louder."
         auditions = []
-        for k in range(max(2, min(takes + 1, 6))):
+        for k in range(max(2, takes + 1)):
             seed = base_seed + 1000 + k
             beat(f"designing reference voice {k + 1}", take_limit)
             audio, sr = generator.design(ref_text, seed)
@@ -668,10 +668,10 @@ def speech_job(request: dict, result: dict) -> None:
 
 def sfx_job(request: dict, result: dict) -> None:
     items = request["items"]
-    takes = max(1, min(int(request.get("takes") or 1), 8))
+    takes = max(1, int(request.get("takes") or 1))
     base_seed = int(request.get("seed") or 0)
-    seconds = max(0.5, min(float(request.get("seconds") or 3), 30.0))
-    steps = max(4, min(int(request.get("steps") or 100), 200))
+    seconds = max(0.5, min(float(request.get("seconds") or 3), 30.0))  # MOSS-SoundEffect v2 is trained on up to 30 s
+    steps = max(1, int(request.get("steps") or 100))
     cfg = float(request.get("cfg") or 4.0)
     takes_dir = Path(request["out_dir"]) / "takes"
     made = []

@@ -104,10 +104,10 @@ def _step(recipe: str, reason: str, command: str) -> dict:
     return {"recipe": recipe, "reason": reason, "command": command}
 
 
-def _budget_fit(stats: dict) -> list[dict]:
-    """How the mesh sits against every export profile's budgets."""
+def _budget_fit(stats: dict, project=None) -> list[dict]:
+    """How the mesh sits against every export profile's budgets, the project's own included."""
     fits = []
-    for name, profile in sorted(exporters.profiles().items()):
+    for name, profile in sorted(exporters.profiles(project).items()):
         budgets = profile.get("budgets") or {}
         over = []
         for key, value in (("triangles", stats["triangles"]), ("vertices", stats["vertices"]),
@@ -124,7 +124,7 @@ def _budget_fit(stats: dict) -> list[dict]:
 LEVEL_SPAN = 8.0
 
 
-def _probe_glb(path: Path) -> dict:
+def _probe_glb(path: Path, project=None) -> dict:
     try:
         stats = inspect_glb(path)
     except (GlbError, OSError) as exc:
@@ -135,7 +135,7 @@ def _probe_glb(path: Path) -> dict:
         for item in report["checks"]
         if item["status"] in ("FAIL", "WARNING")
     ]
-    fits = _budget_fit(stats)
+    fits = _budget_fit(stats, project)
     facts = {
         "bytes": stats["bytes"],
         "triangles": stats["triangles"],
@@ -437,7 +437,7 @@ def _probe_directory(path: Path) -> dict:
     return {"facts": facts, "findings": findings, "recommend": recommend}
 
 
-def probe(path: Path) -> dict:
+def probe(path: Path, project=None) -> dict:
     path = Path(path).expanduser().resolve()
     if not path.exists():
         raise FileNotFoundError(str(path))
@@ -452,7 +452,7 @@ def probe(path: Path) -> dict:
             "recommend": [],
         }
     else:
-        body = handler(path)
+        body = handler(path, project) if kind == "glb" else handler(path)
     return {"schema": 1, "path": str(path), "kind": kind, **body}
 
 

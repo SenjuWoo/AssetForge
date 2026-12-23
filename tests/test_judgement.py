@@ -84,6 +84,21 @@ class ReviewTests(Tmp):
         self.assertEqual(status_of(exporters.validate_asset(self.project, again), "THING-VISUAL"), "PASS")
         self.assertEqual(len(again.manifest["reviews"]), 2)
 
+    def test_a_verdict_covers_every_file_that_was_shown(self):
+        asset, _ = self.judged_asset()
+        second = make_glb(asset.path("outputs", "second.glb"))
+        third = make_glb(asset.path("outputs", "third.glb"))
+        asset.add_artifact(second, "mesh", "second")
+        asset.add_artifact(third, "mesh", "third")
+        # third.glb has a check of its own, so the first verdict does not depend on it.
+        asset.manifest["validation"].append({"artifact": "third.glb", "id": "THING-VISUAL", "status": "NOT_TESTED", "detail": "open it"})
+        asset.save()
+        review.record(self.project, asset, "pass", "me", "all three")
+        judged = [sorted(Path(name).name for name in item["files"]) for item in self.project.asset(asset.id).manifest["reviews"]]
+        self.assertEqual(judged, [["second.glb", "thing.glb"], ["second.glb", "third.glb"]])
+        make_glb(second, node_name="Edited")
+        self.assertIn("thing.glb", [check["artifact"] for check in review.open_checks(self.project.asset(asset.id))])
+
     def test_a_fail_blocks_export_until_a_new_verdict(self):
         asset, _ = self.judged_asset()
         review.record(self.project, asset, "fail", "me", "inside out")
@@ -126,6 +141,31 @@ class LookTests(Tmp):
         self.assertEqual(run_cli(["look", str(self.dir / "none.png"), "--json"], self.project.root).returncode, 3)
         (self.dir / "x.xyz").write_text("?", encoding="utf-8")
         self.assertIn(run_cli(["look", str(self.dir / "x.xyz"), "--json"], self.project.root).returncode, (2, 5, 6))
+
+    def test_two_files_of_one_name_are_both_shown(self):
+        from PIL import Image
+
+        asset = self.project.create_asset("icons", "texture")
+        for folder, colour in (("red", (255, 0, 0, 200)), ("blue", (0, 0, 255, 200))):
+            path = asset.path("outputs", folder, "icon.png")
+            path.parent.mkdir(parents=True)
+            Image.new("RGBA", (64, 64), colour).save(path)
+            asset.add_artifact(path, "image", folder)
+        asset.save()
+        shown = [picture["path"] for item in look.asset(self.project, asset)["looked"] for picture in item["pictures"]]
+        self.assertEqual(len(set(shown)), 2)
+        found = set()
+        for path in shown:
+            with Image.open(path) as picture:
+                red, _green, blue = picture.convert("RGB").getpixel((3, 3))
+            found.add("red" if red > blue else "blue")
+        self.assertEqual(found, {"red", "blue"})
+
+    def test_a_missing_file_is_called_missing_and_a_size_has_a_reason(self):
+        gone = run_cli(["look", "nowhere/thing.glb", "--json"], self.project.root)
+        self.assertEqual(gone.returncode, 3)
+        self.assertIn("no such file", gone.stdout)
+        self.assertEqual(run_cli(["look", "--last", "--size", "100000", "--json"], self.project.root).returncode, 2)
 
     @unittest.skipUnless(FFMPEG, "FFmpeg is not installed")
     def test_a_sound_becomes_a_picture(self):
@@ -223,6 +263,24 @@ class ScriptTests(Tmp):
         self.assertIn("line 2", bad.stdout)
 
 
+    @unittest.skipUnless(BLENDER, "Blender is not installed")
+    def test_a_script_keeps_its_own_files_and_a_blend_opens_with_factory_settings(self):
+        code = ("import bpy, json\n"
+                "bpy.ops.wm.save_as_mainfile(filepath=AF.path('cube.blend')) if not AF.source else None\n"
+                "json.dump({'factory': bpy.app.factory_startup}, open(AF.path('script.json'), 'w'))\n"
+                "AF.role('script.json', 'data')\n"
+                "bpy.ops.mesh.primitive_cube_add()\n")
+        first = run_cli(["run", "blender-script", "--input", self.script(code), "--json"], self.project.root)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        blend = self.project.asset(Job.latest(self.project).data["asset"]).path("outputs", "cube.blend")
+        again = run_cli(["run", "blender-script", "--input", self.script(code), "--input", f"model={blend}", "--json"], self.project.root)
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        asset = self.project.asset(Job.latest(self.project).data["asset"])
+        self.assertEqual(json.loads(asset.path("outputs", "script.json").read_text(encoding="utf-8")), {"factory": True})
+        roles = {Path(item["path"]).name: item["role"] for item in asset.manifest["artifacts"]}
+        self.assertEqual((roles["script.json"], roles["assetforge-script.json"]), ("data", "report"))
+
+
 @unittest.skipUnless(PIL_OK, "Pillow is not installed")
 class McpTests(Tmp):
     def exchange(self, *calls):
@@ -245,6 +303,15 @@ class McpTests(Tmp):
         self.assertGreater(len(shown[0]["data"]), 100)
         self.assertTrue(got[2]["isError"])
         self.assertIn("assetforge_blender_script", json.dumps(got[2]))
+
+    def test_a_note_may_start_with_a_dash_and_odd_numbers_fall_back(self):
+        asset, _ = self.judged_asset()
+        got = self.exchange(("review", {"target": asset.id, "verdict": "pass", "by": "me", "note": "-ok, a triangle"}),
+                            ("look", {"target": str(make_png(self.dir / "p.png")), "max_mb": "abc"}),
+                            ("job", {"wait_s": "inf"}))
+        self.assertFalse(got[1].get("isError"), got[1])
+        self.assertTrue([item for item in got[2]["content"] if item["type"] == "image"])
+        self.assertNotIn("OverflowError", json.dumps(got[3]))
 
     def test_the_script_tool_is_marked_as_able_to_change_things(self):
         tool = mcp.TOOLS["blender_script"][1]
@@ -270,6 +337,37 @@ class ProjectProfileTests(Tmp):
         done = run_cli(["export", asset.id, "--target", "myengine", "--json"], self.project.root)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(run_cli(["export", asset.id, "--target", "nowhere", "--json"], self.project.root).returncode, 2)
+
+    def test_a_projects_own_triangle_budget_counts_on_every_base(self):
+        asset, _ = self.judged_asset()
+        for base in ("roblox", "godot"):
+            self.write("tight", {"extends": base, "budgets": {"triangles": 0.5}})
+            done = run_cli(["export", asset.id, "--target", "tight", "--dry-run", "--json"], self.project.root)
+            self.assertEqual(done.returncode, 5, f"{base}: {done.stdout}")
+
+    def test_brief_probe_and_plan_agree_with_export_on_the_names(self):
+        self.write("MyGame", {"extends": "roblox"})
+        self.write("own", {"extends": "godot"})
+        self.write("has space", {"extends": "roblox"})
+        asset, glb = self.judged_asset()
+        root = self.project.root
+        targets = json.loads(run_cli(["brief", "--json"], root).stdout)["targets"]
+        self.assertEqual(targets, exporters.profile_ids(self.project))
+        self.assertIn("MyGame", targets)
+        self.assertNotIn("has space", targets)
+        self.assertEqual(run_cli(["export", asset.id, "--target", "MyGame", "--dry-run", "--json"], root).returncode, 0)
+        fits = json.loads(run_cli(["probe", str(glb), "--json"], root).stdout)["facts"]["budget_fit"]
+        self.assertEqual([row["target"] for row in fits], targets)
+        self.assertNotIn("finish", json.loads(run_cli(["plan", "make my downtown sword"], root).stdout))
+
+    def test_a_malformed_profile_is_refused_before_anything_is_written(self):
+        asset, _ = self.judged_asset()
+        for wrong in ({"notes": [1]}, {"audio": 5}, {"audio": {"formats": 5}}, {"budgets": {"triangles": "abc"}},
+                      {"budgets": []}, {"format": "stl"}, {"audio": {"max_seconds": "long"}}):
+            self.write("bad", {"extends": "roblox", **wrong})
+            done = run_cli(["export", asset.id, "--target", "bad", "--json"], self.project.root)
+            self.assertEqual(done.returncode, 2, f"{wrong}: {done.stdout}")
+            self.assertFalse(list(self.project.root.glob("exports/bad*")) + list(self.project.root.glob("assets/*/exports/bad*")), wrong)
 
     def test_a_loop_of_extends_is_an_error_not_a_hang(self):
         self.write("a", {"extends": "b"})
@@ -327,8 +425,24 @@ class OpenLimits(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"ASSETFORGE_IMAGE_MEMORY_GB": "12"}):
             self.assertEqual(images.memory_budget(), 12 * 1024 ** 3)
-        with mock.patch.dict(os.environ, {"ASSETFORGE_IMAGE_MEMORY_GB": "lots"}):
-            self.assertEqual(images.memory_budget(), 6 * 1024 ** 3)
+        with mock.patch.dict(os.environ, {"ASSETFORGE_IMAGE_MEMORY_GB": "inf"}):
+            self.assertEqual(images.memory_budget(), float("inf"))
+        for wrong in ("lots", "nan", "-1"):
+            with mock.patch.dict(os.environ, {"ASSETFORGE_IMAGE_MEMORY_GB": wrong}):
+                with self.assertRaisesRegex(images.ImageError, "ASSETFORGE_IMAGE_MEMORY_GB"):
+                    images.memory_budget()
+
+    def test_words_about_limits_follow_the_code(self):
+        texts = {path.name: path.read_text(encoding="utf-8") for folder, kind in (("docs", "*.md"), ("src/assetforge/data/recipes", "*.json"))
+                 for path in (ROOT / folder).glob(kind)}
+        for name, text in texts.items():
+            for stale in ("-60..150", "10..400", "at most 8192", "up to 4096 images", "facings (1, 4, 8 or 16", "/10**", "quality bar"):
+                self.assertNotIn(stale, text.lower() if stale == "quality bar" else text, name)
+
+    def test_a_workflow_without_a_name_is_refused_before_a_job(self):
+        with self.assertRaisesRegex(RecipeError, "name a workflow"):
+            runner._check_params(recipes.get("comfy-workflow"), {}, {})
+        runner._check_params(recipes.get("comfy-workflow"), {}, {"graph": Path("x.json")})
 
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("powershell"), "Windows PowerShell only")

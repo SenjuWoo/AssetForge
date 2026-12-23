@@ -22,7 +22,7 @@ it can be shared, and what happened.
   started with argument lists, never a shell string. A recipe file cannot carry a command or code.
 - **Your own scripts.** `blender-script` runs the Blender Python its caller passes, with the caller's
   rights; Blender is not a sandbox. Nothing else in AssetForge runs caller code, no recipe file can
-  name a script, and over MCP it is a separate tool marked destructive so a host can ask first.
+  name a script, and over MCP it is a separate tool marked destructive so a host can ask first (`assetforge_run`, which passes any command, carries the same mark).
   Set `ASSETFORGE_ALLOW_SCRIPTS=0` to switch it off, for example on a shared machine.
 - **Writes.** Every other recipe writes inside the project folder. Source files are copied, never modified.
 

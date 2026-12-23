@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 from . import __version__
+from .util import PROFILE_ID
 
 EXIT_OK = 0
 EXIT_USAGE = 2
@@ -46,10 +48,10 @@ _COMMAND = ""
 # What to do about an error of each kind when the error itself names no fix.
 FIXES = {
     EXIT_USAGE: "correct the command line; `next` shows the arguments this command takes",
-    EXIT_NOT_FOUND: "check the name or path; `next` shows what exists here",
+    EXIT_NOT_FOUND: "check the name or path, then run `next`",
     EXIT_PROVIDER: "install the missing tool or set the variable that selects it; `next` names it",
     EXIT_VALIDATION: "read the failing checks and fix the input, the parameters or the budget",
-    EXIT_RUN: "read the failed step's message; `next` shows the job",
+    EXIT_RUN: "read the failed step's message, then run `next`",
 }
 
 
@@ -490,7 +492,8 @@ def cmd_plan(args) -> int:
     sources = {kind: text for kind, text in _INPUT_FROM.items() if kind in kinds}
     if sources:
         result["input_from"] = sources
-    engine = next((name for name in _profile_ids(project) if name in request.lower()), None)
+    engine = next((name for name in _profile_ids(project)
+                   if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", request, re.IGNORECASE)), None)
     if engine:
         # The part a request about an engine leaves unsaid: package for it, then prove the import.
         result["finish"] = [f"assetforge export <asset> --target {engine} --dry-run --json"] + (
@@ -752,7 +755,7 @@ def cmd_probe(args) -> int:
     from . import probe as probe_lib
 
     try:
-        report = probe_lib.probe(Path(args.path))
+        report = probe_lib.probe(Path(args.path), _soft_project()[0])
     except FileNotFoundError as exc:
         return _fail(f"no such file or folder: {exc}", EXIT_NOT_FOUND)
     if args.json:
@@ -1323,7 +1326,7 @@ def cmd_run(args) -> int:
         # a bad input or a missing provider must not become a zombie job.
         try:
             runner_lib._check_inputs(recipe, inputs)
-            runner_lib._check_params(recipe, params)
+            runner_lib._check_params(recipe, params, inputs)
             runner_lib._check_providers(recipe, params, project)
         except ProviderMissing as exc:
             return _fail(str(exc), EXIT_PROVIDER, hint="assetforge doctor --json")
@@ -1580,8 +1583,8 @@ def cmd_look(args) -> int:
     project, _ = _soft_project()
     options = {"views": args.views, "animations": args.animations, "frames": args.frames, "engine": args.engine,
                "timeout": args.timeout}
-    if args.size < 64:
-        return _fail(f"--size must be at least 64 pixels (got {args.size})", EXIT_USAGE)
+    if not 64 <= args.size <= 16384:
+        return _fail(f"--size is 64 to 16384 pixels, the largest picture graphics hardware takes (got {args.size})", EXIT_USAGE)
     if look.bad_view(args.views):
         return _fail(f"unknown view {look.bad_view(args.views)!r}; choose from {', '.join(look.VIEW_NAMES)}, "
                      "or AZIMUTH:ELEVATION in degrees", EXIT_USAGE)
@@ -1604,6 +1607,8 @@ def cmd_look(args) -> int:
         if project is None:
             return _fail(f"no such file: {target} (and no AssetForge project here to look for an asset in)" if target
                          else "no AssetForge project here; run `assetforge init` first", EXIT_NOT_FOUND)
+        if path is not None and not path.exists() and (look.kind_of(path) or len(path.parts) > 1):
+            return _fail(f"no such file: {target}", EXIT_NOT_FOUND)
         asset = _resolve_asset(project, target, args.last)
         result = look.asset(project, asset, folder, args.size, **options)
         looked += result["looked"]
@@ -1783,7 +1788,7 @@ def _profile_ids(project=None) -> list[str]:
     folders = [Path(__file__).resolve().parent / "data" / "profiles"]
     if project is not None:
         folders.append(project.root / "profiles")
-    return sorted({path.stem for folder in folders for path in folder.glob("*.json")})
+    return sorted({path.stem for folder in folders for path in folder.glob("*.json") if PROFILE_ID.match(path.stem)})
 
 
 JSON_HELP = "print JSON; errors become one {\"schema\":1,\"error\":{...}} object on stdout"

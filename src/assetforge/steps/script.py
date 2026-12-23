@@ -47,14 +47,22 @@ def check_params(params: dict) -> dict:
     return found
 
 
+def _own_file(ctx: Context, name: str) -> Path:
+    """Where AssetForge writes its own record: never over a file of that name the script made."""
+    path = ctx.asset.path("outputs", name)
+    while path.exists():
+        path = path.with_name(f"assetforge-{path.name}")
+    return path
+
+
 def _command(provider: dict, ctx: Context, script: Path, source: Path | None, out: Path, args: dict) -> list[str]:
     command = [provider["path"], "-b"]
     user = str(ctx.params.get("startup") or "factory") == "user"
+    if not user:
+        command.append("--factory-startup")
     if source is not None and source.suffix.lower() == ".blend":
         command.append(str(source))
         source = None
-    elif not user:
-        command.append("--factory-startup")
     if source is not None and source.suffix.lower() not in adapters.BLEND_IMPORTS:
         raise RunFailed(f"{source.suffix or 'this file'} is not a model Blender can open here; "
                         f"use .blend or {', '.join(adapters.BLEND_IMPORTS)}")
@@ -82,7 +90,7 @@ def _blender_script(ctx: Context) -> dict:
     except audio.AudioError as exc:
         raise RunFailed(str(exc)) from exc
     printed = done.get("stdout") or ""
-    log = ctx.asset.path("outputs", "script.log")
+    log = _own_file(ctx, "script.log")
     write_text(log, printed + ("\n--- stderr ---\n" + done["stderr"] if done.get("stderr") else ""))
     ctx.artifact(log, "report", "script-log")
     if done.get("timed_out"):
@@ -100,10 +108,10 @@ def _blender_script(ctx: Context) -> dict:
 
 def _collect(ctx: Context, out: Path, result: dict) -> dict:
     """Record what the script wrote, by the role it gave each file or the file's type."""
-    files = [name for name in result["files"] if name != "script.log"]
+    files = list(result["files"])
     checks, primary = record_files(ctx, out, files, result.get("roles") or {}, result.get("primary") or result.get("exported") or "",
                                    "the script finished but left nothing: no geometry in the scene and no file in AF.out")
-    ctx.report("script.json", {key: result.get(key) for key in ("report", "files", "exported", "seconds", "blender")})
+    ctx.report(_own_file(ctx, "script.json").name, {key: result.get(key) for key in ("report", "files", "exported", "seconds", "blender")})
     ctx.validation.append({"artifact": primary or files[0], "id": "SCRIPT-VISUAL", "status": "NOT_TESTED",
                            "detail": "a script made this; `assetforge look` shows it, `assetforge review` records the judgement"})
     status = "FAIL" if "FAIL" in checks else "WARNING" if "WARNING" in checks else "PASS"

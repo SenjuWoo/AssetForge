@@ -22,22 +22,22 @@
     "stiffness": {
       "type": "integer",
       "default": 90,
-      "description": "spring constant in 1/s^2; 10..400 (90 ≈ firm, 25 ≈ floppy)"
+      "description": "spring constant in 1/s^2, 1 and up (90 ≈ firm, 25 ≈ floppy)"
     },
     "damping": {
       "type": "integer",
       "default": 25,
-      "description": "damping as percent of critical; 2..150 (25 = bouncy, 100 = settles at once)"
+      "description": "damping as percent of critical, 0 and up (25 = bouncy, 100 = settles at once)"
     },
     "amplitude": {
       "type": "integer",
       "default": 65,
-      "description": "max vertex weight the secondary bone takes; 5..90 percent"
+      "description": "max vertex weight the secondary bone takes; 0..100 percent"
     },
     "gravity": {
       "type": "integer",
       "default": 0,
-      "description": "downward sag in m/s^2; 0..20"
+      "description": "downward sag in m/s^2, 0 and up (9.8 = Earth)"
     },
     "frames": {
       "type": "string",

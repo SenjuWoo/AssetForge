@@ -30,17 +30,17 @@
     "amount": {
       "type": "integer",
       "default": 0,
-      "description": "horizontal percent (0 = the region preset default); -60..150"
+      "description": "horizontal percent (0 = the region preset default); -95 and up, 150 is already extreme"
     },
     "depth": {
       "type": "integer",
       "default": 0,
-      "description": "front-to-back percent (0 = the region preset ratio); -60..150"
+      "description": "front-to-back percent (0 = the region preset ratio); -95 and up"
     },
     "falloff": {
       "type": "integer",
       "default": 100,
-      "description": "band width as a percent of the preset; 30..300"
+      "description": "band width as a percent of the preset; 5..1000"
     },
     "center": {
       "type": "string",

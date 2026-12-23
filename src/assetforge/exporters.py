@@ -7,6 +7,7 @@ asset was imported into an engine; that check is always NOT_TESTED here.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 from pathlib import Path
@@ -14,7 +15,7 @@ from pathlib import Path
 from . import audio, images, official, providers, review
 from .glb import inspect_glb, validate_glb
 from .store import Asset, Project, StoreError
-from .util import now_iso, read_json, sha256_file, write_json, write_text
+from .util import PROFILE_ID, now_iso, read_json, sha256_file, write_json, write_text
 
 
 class ExportError(RuntimeError):
@@ -49,12 +50,37 @@ def _profile(path: Path, folder: Path) -> dict:
     for key in ("budgets", "audio"):
         if isinstance(base.get(key), dict) and isinstance(own.get(key), dict):
             merged[key] = {**base[key], **own[key]}
-    if not isinstance(merged["budgets"], dict):
-        raise ExportError(f"export profile {path}: budgets must be an object")
+    wrong = _profile_problem(merged)
+    if wrong:
+        raise ExportError(f"export profile {path}: {wrong}")
     return merged
 
 
-PROFILE_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+def _profile_problem(profile: dict) -> str:
+    """What a hand-written profile gets wrong, said before anything is written; "" when it is usable."""
+    def limit(value) -> bool:
+        return value is None or isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < float("inf")
+
+    if profile["format"] not in ("glb", "ogg"):
+        return f'format must be "glb" or "ogg", got {profile["format"]!r}'
+    for key in ("title", "notes"):
+        if not isinstance(profile[key], str):
+            return f"{key} must be text"
+    if not isinstance(profile["budgets"], dict) or not all(map(limit, profile["budgets"].values())):
+        return 'budgets must be an object of numbers, e.g. {"triangles": 20000}'
+    sound = profile.get("audio")
+    if sound is None:
+        return ""
+    if not isinstance(sound, dict):
+        return 'audio must be an object, e.g. {"formats": ["ogg"], "max_seconds": 30}'
+    formats = sound.get("formats")
+    if formats is not None and not (isinstance(formats, list) and formats and all(isinstance(item, str) for item in formats)):
+        return 'audio.formats must be a list of names, e.g. ["ogg", "wav"]'
+    codecs = sound.get("codecs")
+    if codecs is not None and not (isinstance(codecs, dict) and all(isinstance(item, str) for item in codecs.values())):
+        return 'audio.codecs must be an object of names, e.g. {"ogg": "vorbis"}'
+    bad = [key for key, value in sound.items() if key.startswith("max_") and not limit(value)]
+    return f"audio.{bad[0]} must be a number" if bad else ""
 
 
 def _project_profiles(project: Project | None) -> dict[str, Path]:
@@ -74,14 +100,19 @@ def load_profile(profile_id: str, project: Project | None = None) -> dict:
     if profile_id in own:
         return _profile(own[profile_id], profile_dir())
     path = profile_dir() / f"{profile_id}.json"
-    if not PROFILE_ID.match(profile_id) or not path.exists():
+    if profile_id not in profile_ids(project):
         raise ExportError(f"unknown export profile {profile_id!r}; targets: {', '.join(profile_ids(project))} "
-                          "(a project adds its own as profiles/<name>.json)")
+                          "(a project adds its own as profiles/<name>.json; letters, digits, . _ and - in the name)")
     return read_json(path)
 
 
-def profiles() -> dict[str, dict]:
-    return {path.stem: read_json(path) for path in sorted(profile_dir().glob("*.json"))}
+def profiles(project: Project | None = None) -> dict[str, dict]:
+    """Every readable target; a broken project profile is left out here and explained when it is exported to."""
+    found = {}
+    for name in profile_ids(project):
+        with contextlib.suppress(ExportError):
+            found[name] = load_profile(name, project)
+    return found
 
 
 def _primary_mesh(asset: Asset) -> tuple[Path, bool]:
@@ -403,6 +434,8 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
         if budgets.get("mesh_triangles"):
             # An engine limit on one mesh says nothing about a model made of several.
             _budget(checks, "triangles", stats["max_mesh_triangles"], budgets["mesh_triangles"], " in the largest mesh")
+            if budgets.get("triangles"):
+                _budget(checks, "total_triangles", stats["triangles"], budgets["triangles"])
         else:
             _budget(checks, "triangles", stats["triangles"], budgets.get("triangles"))
         _budget(checks, "vertices", stats["vertices"], budgets.get("vertices"))

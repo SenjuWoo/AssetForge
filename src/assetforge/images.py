@@ -7,11 +7,10 @@ implemented here.
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
-from .util import sha256_file, write_json
+from .util import env_limit, sha256_file, write_json
 
 FORMATS = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "webp": "WEBP", "tga": "TGA"}
 # Largest side `convert_image` writes: a typo such as width=100000 must not
@@ -304,13 +303,12 @@ def pack_orm(occlusion: Path, roughness: Path, metallic: Path, target: Path, res
 ATLAS_MAX_SIDE = MAX_SIDE
 
 
-def memory_budget() -> int:
+def memory_budget() -> float:
     """Bytes of decoded pixels one sheet may hold at once: ASSETFORGE_IMAGE_MEMORY_GB, default 6."""
     try:
-        value = float(os.environ.get("ASSETFORGE_IMAGE_MEMORY_GB", "") or 6)
-    except ValueError:
-        value = 6.0
-    return int(max(value, 0.001) * 1024 ** 3)
+        return env_limit("ASSETFORGE_IMAGE_MEMORY_GB", 6) * 1024 ** 3
+    except ValueError as exc:
+        raise ImageError(str(exc)) from None
 
 
 def _header_size(path: Path) -> tuple[int, int]:

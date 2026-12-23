@@ -39,13 +39,18 @@ def _original(check: dict) -> dict:
 
 
 def _judged_files(asset: Asset, check: dict) -> dict[str, str]:
-    """path -> SHA-256 of what a verdict on this check is about: the file the check names, else every deliverable."""
+    """path -> SHA-256 of what a verdict on this check is about: the file it names and every deliverable that has
+    no check of the same kind of its own. A step names its main file, but whoever judged saw all of them."""
     records = [item for item in asset.manifest.get("artifacts") or [] if item.get("path")]
+
+    def is_named(item: dict, name: str) -> bool:
+        return bool(name) and name in (item["path"], item["path"].rsplit("/", 1)[-1])
+
     named = str(check.get("artifact") or "")
-    chosen = [item for item in records if named and (item["path"] == named or item["path"].rsplit("/", 1)[-1] == named)]
-    # A contact sheet is a picture of the result, not the result: the deliverables are judged with it.
-    if not chosen or all(item.get("role") == "preview" for item in chosen):
-        chosen += [item for item in records if item.get("role") in EVIDENCE]
+    others = {str(other.get("artifact") or "") for other in asset.manifest.get("validation") or []
+              if other.get("id") == check.get("id")} - {named}
+    chosen = [item for item in records if is_named(item, named)
+              or item.get("role") in EVIDENCE and not any(is_named(item, other) for other in others)]
     if not chosen:
         chosen = [item for item in records if item.get("role") != "report"]
     found = {}

@@ -183,7 +183,7 @@ class GenerateOptionTests(unittest.TestCase):
         self.assertIn("init", self.refused(root, {"creativity": "0.5"}))
         self.assertIn("creativity", self.refused(root, {"creativity": "2"}, init_image=picture))
         self.assertIn("creativity", self.refused(root, {"creativity": "lots"}, init_image=picture))
-        self.assertIn("upscale", self.refused(root, {"upscale": "9"}))
+        self.assertIn("upscale", self.refused(root, {"upscale": "0.5"}))
 
 
 class Model3dAdapterTests(unittest.TestCase):
@@ -359,9 +359,8 @@ class WorkflowRecipeTests(unittest.TestCase):
                 self.run_recipe(workflow="x", set=bad)
         with self.assertRaisesRegex(recipes.RecipeError, "count"):
             self.run_recipe(workflow="x", count="0")
-        for said, params in (("name a workflow", {}), ("closest: image_z", {"workflow": "nope"})):
-            with self.assertRaisesRegex(Exception, said):
-                self.run_recipe(**params)
+        with self.assertRaisesRegex(Exception, "closest: image_z"):
+            self.run_recipe(workflow="nope")
         self.env["STUB_ELSEWHERE"] = str(self.dir)
         with self.assertRaisesRegex(Exception, "not in the assigned folder"):
             self.run_recipe(workflow="x")
@@ -511,7 +510,7 @@ class ImageEditRecipeTests(unittest.TestCase):
         self.assertEqual(diffs["final"]["protected"], 0.0)
 
     def test_bad_mask_and_creativity_values_are_refused_before_a_job(self):
-        for overrides in ({"mask_region": "custom"}, {"mask_falloff": "5"}, {"mask_edge": "outside"},
+        for overrides in ({"mask_region": "custom"}, {"mask_falloff": "2"}, {"mask_edge": "outside"},
                           {"creativity": "lots"}, {"creativity": "1.5"}, {"mask_center": "0.5"}):
             recipe = recipes.get("image-edit", self.project)
             with self.subTest(overrides=overrides):

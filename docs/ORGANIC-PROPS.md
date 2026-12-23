@@ -4,17 +4,14 @@ A route for soft, organic hero props (a creature, a growth, a sealed pod that
 opens) from a JSON field to a game GLB with baked maps and working morphs, and
 the patterns that made such props read well.
 
-## Quality bar
+## What made the difference
 
-One reference build went through this whole route: a procedural organic portal
-with a measured outline, displacement detail, mask-layered skin, 11 shape keys
-on one seamless 96-frame loop, and a decimated game GLB with baked maps and the
-loop as one clip. The operator scored it **8.5/10**, with all 18 automated
-checks passing on the same build. An earlier build of the same subject without
-measured profiles, masks or baked maps was scored **6/10**, and **6.8/10** after
-a reveal-state rework, with named gaps: hard intersections up close, plain
-detail at full-mound distance, a subtle seam glow in stills. Treat 8.5 as the
-bar for this kind of asset and those gaps as the list to check.
+An organic portal was built twice. The version that read clearly better had a
+measured outline, displacement detail, mask-layered skin and baked maps; the
+first had none of them. What still gave it away up close: hard intersections,
+plain detail at a distance and a faint glow along seams in stills. Look for
+those three. The route below is one that worked, not a ceiling: the brief
+decides how good the asset has to be, and a better method is welcome.
 
 ## The route
 
