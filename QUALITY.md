@@ -5,7 +5,7 @@ record: a score expires with its version, and what was not run again is listed a
 not a target or a ceiling; raise or lower it when you have better evidence.
 
 Version: 0.32.0
-Commit: @COMMIT@
+Commit: 4ea0f7e
 Date: 2026-12-23
 Assessor: owner session (Opus 5.6), from command runs, measurements and inspected pictures; an independent verifier
 Verdict: usable-with-gaps
