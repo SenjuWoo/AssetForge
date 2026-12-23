@@ -136,7 +136,7 @@ class CutoutTests(unittest.TestCase):
 
     def test_bad_values_are_refused(self):
         source = self.subject()
-        for bad in ({"mode": "magic"}, {"tolerance": 999}, {"feather": 50}, {"key": "white"}, {"padding": -1}):
+        for bad in ({"mode": "magic"}, {"tolerance": 999}, {"feather": -1}, {"key": "white"}, {"padding": -1}):
             with self.assertRaises(ImageError, msg=str(bad)):
                 sprites.cutout(source, self.dir / "cut.png", **bad)
 
@@ -211,7 +211,7 @@ class PixelArtTests(unittest.TestCase):
             self.assertEqual(len(colors), len(set(colors)), name)
 
     def test_bad_values_are_refused(self):
-        for bad in ({"size": 2}, {"colors": 1}, {"palette": "nope"}, {"preview_scale": 99}):
+        for bad in ({"size": 2}, {"colors": 1}, {"palette": "nope"}, {"preview_scale": 0}):
             with self.assertRaises(ImageError, msg=str(bad)):
                 sprites.pixelate(self.source, self.dir / "px.png", **bad)
 

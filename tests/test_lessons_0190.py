@@ -260,7 +260,7 @@ class NewRecipeTests(unittest.TestCase):
 
     def test_bad_parameters_are_usage_errors(self):
         sculpt = recipes.get("sdf-sculpt")
-        for params in ({"voxel": "1"}, {"voxel": "x"}, {"views": "front,nope"}, {"decimate_glb": "0"}):
+        for params in ({"voxel": "-1"}, {"voxel": "x"}, {"views": "front,nope"}, {"decimate_glb": "0"}):
             with self.assertRaises(RecipeError):
                 runner._check_params(sculpt, params)
         runner._check_params(sculpt, {"voxel": "0.004", "views": "front,side"})

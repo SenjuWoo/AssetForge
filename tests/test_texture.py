@@ -189,7 +189,7 @@ class PbrSetTests(unittest.TestCase):
             self.assertEqual(one["files"][kind].read_bytes(), two["files"][kind].read_bytes(), kind)
 
     def test_out_of_range_values_are_refused(self):
-        for bad in ({"strength": 0}, {"roughness": 1.5}, {"metallic": -0.1}, {"ao_strength": 9}, {"convention": "x"}):
+        for bad in ({"strength": 0}, {"roughness": 1.5}, {"metallic": -0.1}, {"ao_strength": -1}, {"convention": "x"}):
             with self.assertRaises(ImageError, msg=str(bad)):
                 texture.make_pbr_set(self.source, self.dir / "bad", **bad)
 

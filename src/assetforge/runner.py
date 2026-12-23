@@ -88,7 +88,6 @@ from .steps.web import (  # noqa: F401
     SIZE,
     STILLS,
     TEARDOWN_MAX_BYTES,
-    TEARDOWN_MAX_FILES,
     TEARDOWN_SKIP,
 )
 from .steps.audio import (  # noqa: F401

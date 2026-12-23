@@ -48,9 +48,9 @@ class ParamTests(unittest.TestCase):
         with self.assertRaises(LatticeError):
             validate_params({"region": "custom"}, three_dimensional=True)
         with self.assertRaises(LatticeError):
-            validate_params({"amount": 999}, three_dimensional=True)
+            validate_params({"amount": 9999}, three_dimensional=True)
         with self.assertRaises(LatticeError):
-            validate_params({"falloff": 10}, three_dimensional=False)
+            validate_params({"falloff": 1}, three_dimensional=False)
         with self.assertRaises(LatticeError):
             validate_params({"front": "sideways"}, three_dimensional=True)
         clean = validate_params({"region": "custom", "center": "0.5,0.6"}, three_dimensional=False)
@@ -215,7 +215,7 @@ class ImageWarpTests(unittest.TestCase):
             source = _body_picture(tmp_path / "body.png")
             project = Project.init(tmp_path / "project", "Lattice picture")
             ran = run_cli(
-                ["run", "image-lattice", "--input", str(source), "--set", "amount=999", "--json"],
+                ["run", "image-lattice", "--input", str(source), "--set", "amount=9999", "--json"],
                 project.root,
             )
             self.assertEqual(ran.returncode, 2, ran.stdout[-1200:] + ran.stderr[-1200:])

@@ -135,10 +135,6 @@ class ImageTests(unittest.TestCase):
                 path = root / f"{index:03d}.png"
                 Image.new("RGBA", (4, 4), (index, 0, 0, 255)).save(path)
                 sources.append(path)
-            with mock.patch.object(images, "ATLAS_MAX_FRAMES", 8):
-                with self.assertRaises(images.ImageError) as caught:
-                    images.make_atlas(sources, root / "atlas.png", root / "atlas.json")
-            self.assertIn("at most 8", str(caught.exception))
             # 0 columns picks a near-square sheet, so a long animation is not refused as one tall strip.
             info = images.make_atlas(sources, root / "atlas.png", root / "atlas.json", columns=0, padding=0)
             self.assertEqual((info["width"], info["height"]), (12, 12))
@@ -149,8 +145,8 @@ class ImageTests(unittest.TestCase):
             with mock.patch.object(images, "ATLAS_MAX_SIDE", 7):
                 with self.assertRaises(images.ImageError):
                     images.make_atlas(sources[:1], root / "atlas.png", root / "atlas.json")
-            with mock.patch.object(images, "ATLAS_MAX_PIXELS", 20):
-                with self.assertRaises(images.ImageError):
+            with mock.patch.object(images, "memory_budget", return_value=20):
+                with self.assertRaisesRegex(images.ImageError, "ASSETFORGE_IMAGE_MEMORY_GB"):
                     images.make_atlas(sources[:2], root / "atlas.png", root / "atlas.json", padding=0)
 
     def test_jpeg_flattens_alpha_with_warning(self):

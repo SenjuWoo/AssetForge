@@ -153,8 +153,10 @@ class Lines(unittest.TestCase):
             (tmp / "d.txt").write_text("a: one\na: two\n", encoding="utf-8")
             with self.assertRaisesRegex(audio.AudioError, "duplicate"):
                 audio.load_lines(tmp / "d.txt")
-            with self.assertRaisesRegex(audio.AudioError, "600"):
-                audio.load_lines(None, "x" * 601)
+            # A long line is the caller's choice; the word check of the result judges it.
+            self.assertEqual(len(audio.load_lines(None, "x " * 900)[0]["text"]), 1799)
+            (tmp / "many.txt").write_text("\n".join(f"n{i}: word" for i in range(500)), encoding="utf-8")
+            self.assertEqual(len(audio.load_lines(tmp / "many.txt")), 500)
 
     def test_names_that_differ_only_by_case_are_duplicates(self):
         # Hit.ogg and hit.ogg are one file on NTFS: the second line would overwrite the first.
@@ -869,7 +871,7 @@ class Music(unittest.TestCase):
         self.assertIn("no ComfyUI answered", result.stderr + result.stdout)
 
     def test_bad_parameters_fail_before_any_backend(self):
-        for bad in (["--set", "key=H major"], ["--set", "seconds=900"], ["--set", "bpm=10"]):
+        for bad in (["--set", "key=H major"], ["--set", "seconds=0.0"], ["--set", "bpm=-10"]):
             result = run_cli(["run", "audio-music", "--set", "tags=x", "--set", "backend=running", *bad, "--json"], self.project, self.env)
             self.assertEqual(result.returncode, 6, (bad, result.stderr))
 

@@ -48,14 +48,33 @@ function Test-SamePath([string]$a, [string]$b) {
 }
 Write-Host "root: $Root"
 
+# A Windows program that runs from a folder (an MCP server an AI app keeps open) locks its files, not the folder's name:
+# rename first, then delete what can be deleted. What is still in use goes at the next install, or with -Uninstall.
+function Remove-Environment([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $aside = Join-Path $Root ('.venv.old-{0}' -f [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    if ((Split-Path -Leaf $path) -like '.venv.old-*') { $aside = $path } else { Rename-Item -LiteralPath $path -NewName (Split-Path -Leaf $aside) }
+    try { Remove-Item -LiteralPath $aside -Recurse -Force }
+    catch { Write-Host ("note: {0} is still used by a running program; the next install removes it." -f (Split-Path -Leaf $aside)) }
+}
+
+function Remove-OldEnvironments {
+    Get-ChildItem -LiteralPath $Root -Directory -Force -Filter '.venv.old-*' | ForEach-Object { Remove-Environment $_.FullName }
+}
+
 if ($Uninstall) {
     # Only what this installer makes. Projects, the audio home and the source stay.
-    foreach ($item in $venv, $stage, $previous, $stateFile) {
+    foreach ($item in $venv, $stage, $previous) {
         if (Test-Path -LiteralPath $item) {
-            Remove-Item -LiteralPath $item -Recurse -Force
+            Remove-Environment $item
             Write-Host "removed $item"
         }
     }
+    if (Test-Path -LiteralPath $stateFile) {
+        Remove-Item -LiteralPath $stateFile -Force
+        Write-Host "removed $stateFile"
+    }
+    Remove-OldEnvironments
     # .tools also holds folders other installers put there (MCP server venvs
     # registered elsewhere); only the Node tools -WithNodeTools made are removed.
     $tools = Join-Path $Root '.tools'
@@ -93,7 +112,7 @@ if ($Rollback) {
         throw "No previous environment to roll back to: $previous does not exist."
     }
     $swap = Join-Path $Root '.venv.swap'
-    if (Test-Path -LiteralPath $swap) { Remove-Item -LiteralPath $swap -Recurse -Force }
+    Remove-Environment $swap
     if (Test-Path -LiteralPath $venv) { Rename-Item -LiteralPath $venv -NewName '.venv.swap' }
     Rename-Item -LiteralPath $previous -NewName '.venv'
     if (Test-Path -LiteralPath $swap) { Rename-Item -LiteralPath $swap -NewName '.venv.prev' }
@@ -167,9 +186,8 @@ if ($DryRun) {
     exit 0
 }
 
-if (Test-Path -LiteralPath $stage) {
-    Remove-Item -LiteralPath $stage -Recurse -Force
-}
+Remove-OldEnvironments
+Remove-Environment $stage
 
 # No pip of its own: a venv's pip.exe records the folder it was made in, and
 # this one is made in .venv.new and renamed. pip still runs as `python -m pip`
@@ -203,9 +221,7 @@ if ($LASTEXITCODE -ne 0) {
 $pythonVersion = (& $stagePython -c "import sys; print(sys.version.split()[0])").Trim()
 
 if (Test-Path -LiteralPath $venv) {
-    if (Test-Path -LiteralPath $previous) {
-        Remove-Item -LiteralPath $previous -Recurse -Force
-    }
+    Remove-Environment $previous
     Rename-Item -LiteralPath $venv -NewName '.venv.prev'
 }
 try {

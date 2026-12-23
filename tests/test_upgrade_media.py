@@ -292,7 +292,7 @@ class ImageOrientationAndAlpha(_Tmp):
         paths = []
         for index in range(2):
             path = self.dir / f"wide{index}.png"
-            Image.new("RGBA", (5000, 64)).save(path)
+            Image.new("RGBA", (9000, 64)).save(path)
             paths.append(path)
         with mock.patch.object(images, "open_image", side_effect=AssertionError("decoded before the limit check")):
             with self.assertRaisesRegex(images.ImageError, "side limit"):

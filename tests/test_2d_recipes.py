@@ -320,7 +320,7 @@ class ComfyImageAdapterTests(unittest.TestCase):
         self.assertEqual(result["prompt"], "oak planks, seamless")
 
     def test_bad_steps_and_cfg_are_refused_before_anything_runs(self):
-        for params in ({"prompt": "x", "steps": 999}, {"prompt": "x", "cfg": "hot"}, {"prompt": "x", "cfg": "99"}):
+        for params in ({"prompt": "x", "steps": -5}, {"prompt": "x", "cfg": "hot"}, {"prompt": "x", "cfg": "-1"}):
             with mock.patch("assetforge.adapters.shutil.which", return_value="powershell"), \
                  mock.patch("assetforge.adapters.run") as run:
                 with self.assertRaises(adapters.AdapterError, msg=str(params)):
@@ -539,7 +539,7 @@ class ImageLimitsTests(unittest.TestCase):
             self.assertEqual(image.getpixel((7, 7))[3], 0)  # the cell with no frame stays empty
 
     def test_an_oversized_sheet_is_refused(self):
-        big = make_png(self.dir / "big.png", size=(4096, 8))
+        big = make_png(self.dir / "big.png", size=(8192, 8))
         with self.assertRaises(images.ImageError):
             images.make_sheet([[big, big, big]], self.dir / "sheet.png")
 

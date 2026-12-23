@@ -183,7 +183,7 @@ class TeardownBuildRecipe(unittest.TestCase):
             project = tmp / "project"
             env = {"TEARDOWN_ROOT": str(root)}
             run_cli(["init", str(project), "--name", "T"], tmp, env)
-            for bad in (["--set", "size=99999x10"], ["--set", "fps=500"], ["--set", "stills=0;rm"], ["--set", "to=-1"]):
+            for bad in (["--set", "size=99999x10"], ["--set", "fps=-1"], ["--set", "stills=0;rm"], ["--set", "to=-1"]):
                 # A value out of range is a usage error, refused before any provider is needed.
                 result = run_cli(["run", "teardown-film", "--input", str(sim), *bad, "--json"], project, env)
                 self.assertEqual(result.returncode, cli.EXIT_USAGE, (bad, result.stdout + result.stderr))

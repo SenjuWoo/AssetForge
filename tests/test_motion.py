@@ -220,10 +220,13 @@ class Generate(Env):
             motion.check_args("  ", "5.0", 1, motion.DEFAULT_MODEL, "cpu")
         with self.assertRaisesRegex(motion.MotionError, "duration"):
             motion.check_args("walks", "soon", 1, motion.DEFAULT_MODEL, "cpu")
-        with self.assertRaisesRegex(motion.MotionError, "SMPL-X"):
-            motion.check_args("walks", "5.0", 1, "Kimodo-SMPL-X-RP-v1.2", "cpu")
+        with self.assertRaisesRegex(motion.MotionError, "model"):
+            motion.check_args("walks", "5.0", 1, "--output=x", "cpu")
         with self.assertRaisesRegex(motion.MotionError, "samples"):
-            motion.check_args("walks", "5.0", 99, motion.DEFAULT_MODEL, "cpu")
+            motion.check_args("walks", "5.0", 0, motion.DEFAULT_MODEL, "cpu")
+
+    def test_a_newer_model_long_clips_and_one_length_per_sentence_pass(self):
+        self.assertEqual(motion.check_args("walks. sits", "3, 90.5", 40, "Kimodo-SOMA-RP-v9", "cpu"), ("3.0 90.5", 40))
 
 
 class Recipe(Env):

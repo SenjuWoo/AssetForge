@@ -35,7 +35,7 @@ class JiggleParamTests(unittest.TestCase):
 
     def test_ranges_and_frames(self):
         with self.assertRaises(LatticeError):
-            validate_jiggle_params({"stiffness": 9999})
+            validate_jiggle_params({"stiffness": 99999})
         with self.assertRaises(LatticeError):
             validate_jiggle_params({"regions": "elbows"})
         with self.assertRaises(LatticeError):
@@ -166,7 +166,7 @@ class BlenderJiggleTests(unittest.TestCase):
             source.write_bytes(b"not a blend")
             project = Project.init(tmp_path / "project", "Jiggle body")
             ran = run_cli(
-                ["run", "mesh-jiggle", "--input", str(source), "--set", "stiffness=9999", "--json"],
+                ["run", "mesh-jiggle", "--input", str(source), "--set", "stiffness=99999", "--json"],
                 project.root,
             )
             self.assertEqual(ran.returncode, 2, ran.stdout[-1200:] + ran.stderr[-1200:])

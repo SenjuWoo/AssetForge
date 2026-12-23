@@ -351,10 +351,11 @@ def check_args(prompt: str, duration, samples, model: str, text_encoder_device: 
     if not str(prompt).strip():
         raise MotionError('describe the motion with --set prompt="a person walks forward and sits down"')
     try:
-        seconds = float(duration)
+        # Kimodo takes one length for all sentences of the prompt, or one per sentence separated by spaces.
+        seconds = [float(part) for part in str(duration).replace(",", " ").split()]
     except (TypeError, ValueError):
         raise MotionError(f"duration must be seconds, not {duration!r}") from None
-    if not 0 < seconds < float("inf"):
+    if not seconds or not all(0 < value < float("inf") for value in seconds):
         raise MotionError(f"duration must be more than 0 seconds, not {duration!r}")
     try:
         count = int(samples)
@@ -366,7 +367,7 @@ def check_args(prompt: str, duration, samples, model: str, text_encoder_device: 
         raise MotionError(f"model must be a Kimodo model name such as {DEFAULT_MODEL}, not {model!r}")
     if text_encoder_device not in ("", "cpu", "gpu", "auto"):
         raise MotionError(f"text_encoder_device must be cpu, gpu or auto, not {text_encoder_device!r}")
-    return str(seconds), count
+    return " ".join(str(value) for value in seconds), count
 
 
 def generate(prompt: str, duration="5.0", samples=1, seed=0, model: str = DEFAULT_MODEL,

@@ -362,7 +362,7 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "pixel-art", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"], "note": "downscale onto a fixed palette or picked colours"},
         {"id": "sprite-slice", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"]},
         {"id": "sprite-atlas", "status": "IMPLEMENTED", "provider": "pillow", "available": now["pillow"]["available"]},
-        {"id": "sprite-render", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"] and now["pillow"]["available"], "note": "a GLB rendered as sprite frames in 1-16 facings at a fixed camera pitch, per animation, with anchors"},
+        {"id": "sprite-render", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"] and now["pillow"]["available"], "note": "a GLB rendered as sprite frames in any number of facings at a fixed camera pitch, per animation, with anchors"},
         {"id": "image-dds", "status": "IMPLEMENTED", "provider": "imagemagick", "available": now["imagemagick"]["available"], "note": "image-prep format=dds: DXT1/DXT5 with mipmaps"},
         {"id": "glb-inspect", "status": "IMPLEMENTED", "provider": "core", "available": True},
         {"id": "glb-validate-structural", "status": "IMPLEMENTED", "provider": "core", "available": True},
@@ -397,7 +397,7 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "audio-voice-fast", "status": "IMPLEMENTED", "provider": "audio-kokoro", "available": now["audio-kokoro"]["available"] and now["ffmpeg"]["available"], "note": "Kokoro preset voices"},
         {"id": "audio-sfx", "status": "IMPLEMENTED", "provider": "audio-sfx", "available": now["audio-sfx"]["available"] and now["ffmpeg"]["available"], "note": "MOSS-SoundEffect v2; CLAP scores prompt match; nobody listens"},
         {"id": "audio-process", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "trim, level, convert and measure existing audio"},
-        {"id": "audio-music", "status": "IMPLEMENTED", "provider": "comfy-forge", "available": bool(now["comfy-forge"].get("details", {}).get("music")) and now["ffmpeg"]["available"], "note": "ACE-Step 1.5 through comfy-forge's ComfyUI (running, or started for the job); CLAP scores the takes when audio-sfx is installed; nobody listens"},
+        {"id": "audio-music", "status": "IMPLEMENTED", "provider": "comfy-forge", "available": bool(now["comfy-forge"].get("details", {}).get("music")) and now["ffmpeg"]["available"], "note": "music through comfy-forge's ComfyUI (running, or started for the job); CLAP scores the takes when audio-sfx is installed; nobody listens"},
         {"id": "export-generic", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED"},
         {"id": "export-minecraft-sounds", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "Ogg sounds plus sounds.json for a resource pack or mod; sounds only"},
         {"id": "character-generate", "status": "IMPLEMENTED", "provider": "charbaby", "available": bool(now.get("charbaby", {}).get("available") and now["blender"]["available"]), "note": "WIP, experimental reference photos to a rigged character GLB; optional and not fully tested. Requires MPFB, faceunits01/visemes01 and visual review."},
@@ -417,7 +417,7 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "gimp-mcp-server", "status": "IMPLEMENTED", "provider": "gimp", "available": now["gimp"]["available"], "note": "assetforge gimp-mcp: gimp-mcp's stdio server with a headless GIMP behind it"},
         {"id": "motion-generate", "status": "IMPLEMENTED", "provider": "kimodo", "available": now["kimodo"]["available"], "note": "text to a SOMA-77 BVH + NPZ through Kimodo (motion-setup); needs a text-encoder route"},
         {"id": "motion-retarget", "status": "IMPLEMENTED", "provider": "blender-skills", "available": now["blender"]["available"] and now["blender-skills"]["available"], "note": "a BVH onto a rigged character as an animated GLB; rest aligned, limbs matched by structure, drift measured"},
-        {"id": "rig-deformation-preview", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "posed-mesh frame strips from mesh-jiggle and motion-retarget, sprite-render per animation; judging them stays a person's job (*-VISUAL NOT_TESTED)"},
+        {"id": "rig-deformation-preview", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "posed-mesh frame strips from mesh-jiggle and motion-retarget, sprite-render per animation; whoever looks answers *-VISUAL with `assetforge review`"},
         {"id": "texture-procedural", "status": "IMPLEMENTED", "provider": "material-maker", "available": now["material-maker"]["available"], "note": "a Material Maker .ptex graph (43 examples ship) to engine PBR maps + material file for Godot/Unity/Unreal/Blender/glTF; install with material-maker-setup"},
         {"id": "mesh-collision", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"] and now["godot"]["available"], "note": "convex hulls named -convcolonly (Godot import hint), proven by a Jolt drop test in headless Godot"},
         {"id": "physics-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "drop a GLB in headless Godot with Jolt Physics: engine, stable, no tunnelling, comes to rest"},
@@ -425,7 +425,11 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "glb-web", "status": "IMPLEMENTED", "provider": "gltfpack", "available": now["gltfpack"]["available"], "note": "pack a GLB for browsers with gltfpack: meshopt geometry, quantization, KTX2 or WebP textures; decode proven by glTF-Transform; LOADER.md for three.js/Babylon; install with tool-setup gltfpack"},
         {"id": "terrain-generate", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "terrain heightmap + splat for unreal, unity, godot (Terrain3D, reload-checked) or generic; presets, erosion, 16-bit PNG/RAW"},
         {"id": "graphite-integration", "status": "PLANNED"},
-        {"id": "mcp-server", "status": "IMPLEMENTED", "provider": "python", "available": True, "note": "opt-in stdio MCP server: `assetforge mcp` or `python forge_mcp.py` (plan, brief, capabilities, doctor, probe, recipe, run_recipe, job, cancel, validate, export, run); `assetforge gimp-mcp` serves GIMP"},
+        {"id": "mcp-server", "status": "IMPLEMENTED", "provider": "python", "available": True, "note": "opt-in stdio MCP server: `assetforge mcp` or `python forge_mcp.py` (plan, brief, probe, run_recipe, blender_script, job, look, review, validate, export, run and more; `look` returns the picture itself); `assetforge gimp-mcp` serves GIMP"},
+        {"id": "look", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge look`: one picture a vision model can judge, of an asset or any file: mesh turntable, topology and animation strips (Blender), images, sound waveform and spectrogram, video contact sheet (FFmpeg)"},
+        {"id": "review", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge review`: a person or a model answers *-VISUAL and *-LISTEN checks; kept with the files' SHA-256 and open again when they change"},
+        {"id": "blender-script", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "your own Blender Python as a tracked job with checks and export; ASSETFORGE_ALLOW_SCRIPTS=0 switches it off"},
+        {"id": "project-profiles", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`<project>/profiles/<id>.json` adds or `extends` an export target"},
         {"id": "detached-jobs", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`run --detach` starts a job in its own process and returns its id; `status --wait` polls it (and exits with its code), `cancel` stops it and its tools, `jobs --active` lists what is running"},
     ]
     return {"schema": 1, "version": __version__, "capabilities": capabilities, "commands": command_list()}
@@ -795,7 +799,9 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
                     "mcp": engines.summary(name, available.get(name))}
                    for name in engines.ENGINES if name in available]
     # The input kind stays in `recipes --json`; brief keeps id, title and readiness.
-    rows = [{key: value for key, value in _recipe_row(recipe, available).items() if key != "input"}
+    # A recipe that cannot run says what it needs; that already says it is not ready.
+    rows = [{key: _clip(value, 64) if key == "title" else value for key, value in _recipe_row(recipe, available).items()
+             if key != "input" and not (key == "ready" and value is False)}
             for recipe in sorted(recipe_lib.load_all(project, []).values(), key=lambda item: item["id"])]
     ready = available["pillow"].get("available")
     state = "BLOCKED" if problem or sys.version_info < (3, 11) else "READY" if ready else "DEGRADED"
@@ -830,16 +836,16 @@ def brief_payload(project=None, problem: str | None = None, refresh: bool = Fals
         "exit_codes": {"0": "success", "2": "usage or recipe error", "3": "missing project, asset or job",
                        "4": "provider unavailable", "5": "validation or budget failed", "6": "run failed"},
         "workflow": [
-            "assetforge brief --json                 this document (start here)",
-            "assetforge probe <file> --json          which recipes fit a file you have",
-            "assetforge recipes --search <words>     find a recipe by what it does",
-            "assetforge run <recipe> --detach --json start a job; returns its id at once",
-            "assetforge status <job> --wait 30 --json poll (exits with the job's code once done)",
-            "assetforge cancel <job> --json          stop a running job and its tools",
-            "assetforge look <asset> --json          pictures of the result (models, sounds, clips too); open them",
-            "assetforge review <asset> --verdict pass|fail --by NAME --note TEXT --json   record what you saw",
-            "assetforge validate <asset> --json      re-check a result; assetforge export packages it",
-            "assetforge engines --print-config       engine MCP routes (Unreal 5.9 built-in, Unity-MCP, godot-mcp) for every agent",
+            "assetforge brief --json: this document (start here)",
+            "assetforge probe <file> --json: which recipes fit a file you have",
+            "assetforge recipes --search <words>: find a recipe by what it does",
+            "assetforge run <recipe> --detach --json: start a job; returns its id at once",
+            "assetforge status <job> --wait 30 --json: poll (exits with the job's code once done)",
+            "assetforge cancel <job> --json: stop a running job and its tools",
+            "assetforge look <asset> --json: pictures of the result (models, sounds, clips too); open them",
+            "assetforge review <asset> --verdict pass|fail --by NAME --note TEXT --json: record what you saw",
+            "assetforge validate <asset> --json: re-check a result; assetforge export packages it",
+            "assetforge engines --print-config: engine MCP routes (Unreal 5.9 built-in, Unity-MCP, godot-mcp) for every agent",
         ],
         "next": following,
     }
@@ -858,7 +864,7 @@ def cmd_brief(args) -> int:
         if missing:
             print(f"providers missing: {', '.join(missing)} (assetforge doctor --json says why)")
         for row in payload["recipes"]:
-            state = "ready" if row["ready"] else f"needs {', '.join(row['needs'])}"
+            state = "ready" if row.get("ready") else f"needs {', '.join(row['needs'])}"
             print(f"  {row['id']:<24} [{state}] {row['title']}")
         print(f"next: {payload['next']}")
     return 0

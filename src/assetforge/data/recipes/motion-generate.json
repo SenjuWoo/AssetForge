@@ -10,7 +10,8 @@
     },
     "duration": {
       "type": "string",
-      "default": "5.0"
+      "default": "5.0",
+      "description": "seconds; with several sentences in the prompt, one length per sentence (\"3 2.5 4\") or one for all"
     },
     "samples": {
       "type": "integer",

@@ -52,7 +52,12 @@ sub = parser.add_subparsers(dest="verb")
 g = sub.add_parser("generate")
 g.add_argument("--variant"); g.add_argument("--image"); g.add_argument("--url"); g.add_argument("--no-start", action="store_true")
 g.add_argument("--out"); g.add_argument("--timeout"); g.add_argument("--name", default="model"); g.add_argument("--seed")
+v = sub.add_parser("variants"); v.add_argument("--json", action="store_true")
 args = parser.parse_args()
+if args.verb == "variants":
+    print(json.dumps({"next-model": {"title": "newer than AssetForge"}, "pixal3d": {"title": "t"}}))
+    sys.exit(0)
+args.variant = args.variant or "next-model"  # the tool's own default
 mode = os.environ.get("STUB_MODE", "ok")
 print(f"..   variant {args.variant} seed {args.seed} url {args.url} no_start {args.no_start}")
 if mode == "fail":
@@ -195,11 +200,14 @@ class Model3dAdapterTests(unittest.TestCase):
             self.call("outside")
         self.assertIn("not in the assigned folder", str(caught.exception))
 
-    def test_an_unknown_variant_is_refused_before_anything_runs(self):
-        with mock.patch("assetforge.adapters.run") as run:
-            with self.assertRaises(adapters.AdapterError):
-                self.call(variant="idol")
-            run.assert_not_called()
+    def test_variants_are_the_installed_tools_own(self):
+        root = forge(self.dir / "asked")
+        self.assertEqual(adapters.check_variant(root, "model3d", "next-model"), "next-model")
+        self.assertEqual(adapters.check_variant(root, "model3d", ""), "")
+        with self.assertRaisesRegex(adapters.AdapterError, "it has next-model, pixal3d"):
+            adapters.check_variant(root, "model3d", "gone")
+        # A release that cannot list them decides for itself when it runs.
+        self.assertEqual(adapters.check_variant(self.dir / "nowhere", "model3d", "x"), "x")
 
 
 class Comfy3dRecipeTests(unittest.TestCase):
@@ -242,7 +250,7 @@ class Comfy3dRecipeTests(unittest.TestCase):
         self.assertTrue(asset.manifest["primary"]["mesh"].endswith("axe-gameready.glb"))
         self.assertEqual(collapsed.call_args[0][1].name, "axe.glb")      # the sculpt is what gets collapsed
         report = json.loads(next(self.project.root.rglob("model3d-generation.json")).read_text(encoding="utf-8"))
-        self.assertEqual((report["seed"], report["variant"], report["image"]), (11, "pixal3d", "axe.png"))
+        self.assertEqual((report["seed"], report["variant"], report["image"]), (11, "next-model", "axe.png"))
         state = {item["id"]: item["status"] for item in asset.manifest["validation"]}
         self.assertEqual(state["GEN-VISUAL"], "NOT_TESTED")
         exported = exporters.export(self.project, asset, "generic")
