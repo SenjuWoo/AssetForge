@@ -180,8 +180,8 @@ def main() -> dict:
         doc = json.load(handle)
     node, settings = sdf_field.build_spec(doc)
     voxel = float(a.voxel or doc.get("voxel") or 0.002)
-    if not 0.0002 <= voxel <= 0.05:
-        raise ValueError(f"voxel {voxel:g} m is outside 0.0002..0.05")
+    if not 0.0 < voxel < float("inf"):
+        raise ValueError(f"voxel {voxel:g} m must be more than 0")
     warnings = []
     hollow = settings["hollow"]
     if hollow and hollow["wall"] < 2.4 * voxel:
@@ -189,8 +189,10 @@ def main() -> dict:
                         "the mesher can punch pin-holes through it; use a smaller voxel or a thicker wall")
     lo, hi = node.bounds
     cells = float(np.prod((hi - lo) / voxel))
-    if cells > 1.2e9:
-        raise ValueError(f"{cells:.2g} voxels at {voxel * 1000:g} mm: too many; use a larger voxel (preview 0.004)")
+    limit = float(os.environ.get("ASSETFORGE_SDF_MAX_CELLS") or 1.2e9)
+    if cells > limit:
+        raise ValueError(f"{cells:.2g} voxels at {voxel * 1000:g} mm is above {limit:.2g} (hours, and tens of GB): use a larger "
+                         "voxel (preview 0.004), or set ASSETFORGE_SDF_MAX_CELLS on a machine that can take it")
 
     sampled = sdf_field.sample_blocks(node, voxel, pad=voxel * 6)
     stats = sampled["stats"]

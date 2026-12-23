@@ -20,7 +20,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afblender  # noqa: E402
 
 NAMES_8 = ("south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west")
-MAX_RENDERS = 1024
 
 
 def _still(scene, path):
@@ -193,12 +192,12 @@ def main() -> int:
     args = _args()
     if args.engine not in ("workbench", "flat", "eevee"):
         raise ValueError("engine must be workbench, flat or eevee")
-    if args.directions not in (1, 4, 8, 16):
-        raise ValueError("directions must be 1, 4, 8 or 16")
-    if not 16 <= args.size <= 2048:
-        raise ValueError("size must be between 16 and 2048")
-    if not 1 <= args.frames <= 64:
-        raise ValueError("frames must be between 1 and 64")
+    if not 1 <= args.directions <= 360:
+        raise ValueError("directions must be between 1 and 360: facings are named by whole degrees")
+    if not 8 <= args.size <= 16384:
+        raise ValueError("size must be between 8 and 16384")
+    if args.frames < 1:
+        raise ValueError("frames must be 1 or more")
     if not 0.0 <= args.pitch <= 90.0:
         raise ValueError("pitch must be between 0 and 90 degrees")
     afblender.empty_scene()
@@ -223,9 +222,6 @@ def main() -> int:
         if missing:
             raise ValueError(f"no animation named {', '.join(missing)}; the file has {', '.join(sorted(available))}")
     plan = [(name, _samples(*available[name], args.frames)) for name in chosen] or [("static", [float(scene.frame_current)])]
-    total = args.directions * sum(len(moments) for _, moments in plan)
-    if total > MAX_RENDERS:
-        raise ValueError(f"that is {total} frames; the limit is {MAX_RENDERS}. Use fewer facings, frames or animations")
 
     # One box around every pose that will be drawn, so all frames share a scale.
     low, high = [math.inf] * 3, [-math.inf] * 3

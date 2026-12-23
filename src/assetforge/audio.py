@@ -205,6 +205,38 @@ def gpu_wait_seconds() -> float:
         raise AudioError(f"ASSETFORGE_AUDIO_GPU_WAIT must be a number of seconds, not {value!r}") from None
 
 
+def gpu_lock_path() -> Path:
+    """The lock file: ASSETFORGE_GPU_LOCK, else `<audio home>/gpu.lock`. A second card, or a test run that must not
+    queue behind real work, names its own file."""
+    value = os.environ.get("ASSETFORGE_GPU_LOCK", "").strip()
+    return Path(value).expanduser() if value else home() / "gpu.lock"
+
+
+# Called with a sentence when a job starts to queue for the GPU and with "" when it gets it (or gives up),
+# so whoever polls the job sees why nothing moves. The runner sets it for the job it executes.
+on_gpu_wait = None
+gpu_job = ""  # what this process does, for whoever queues behind it
+
+
+def _holder_file(lock: Path) -> Path:
+    return lock.with_name(lock.name + ".holder.json")
+
+
+def gpu_holder(lock: Path | None = None) -> str:
+    """Who holds the GPU lock, as its holder wrote it; "" when unknown. Information only: the lock file decides."""
+    try:
+        data = json.loads(_holder_file(lock or gpu_lock_path()).read_text(encoding="utf-8"))
+        return f"{data['what']} (pid {data['pid']}, since {data['since']})"
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def _waiting(text: str) -> None:
+    if on_gpu_wait is not None:
+        with contextlib.suppress(Exception):
+            on_gpu_wait(text)
+
+
 # Which thread of this process holds the GPU lock, per lock file, and how deeply it has entered it.
 _GPU_GUARD = threading.Lock()
 _GPU_HELD: dict[str, list] = {}  # lock path -> [thread ident, depth]
@@ -216,7 +248,7 @@ def gpu_lock(wait: float | None = None):
     the audio workers and the comfy-forge backends (images, music, 3D) all take
     it. Two audio workers at once filled a 16 GB card and stalled, and a third
     ran a live batch out of memory. The lock is an OS file lock on
-    `<audio home>/gpu.lock`, so it is released when its holder exits or dies;
+    `gpu_lock_path()`, so it is released when its holder exits or dies;
     a waiting job queues for up to `wait` seconds (ASSETFORGE_AUDIO_GPU_WAIT,
     default 4 hours; 0 fails at once). It orders AssetForge's own GPU jobs
     only: a ComfyUI or another program that AssetForge did not start does not
@@ -228,7 +260,7 @@ def gpu_lock(wait: float | None = None):
     ends. Another thread of the same process still waits like another
     process does."""
     wait = gpu_wait_seconds() if wait is None else max(0.0, float(wait))
-    path = home() / "gpu.lock"
+    path = gpu_lock_path()
     key = os.path.normcase(os.path.abspath(path))
     me = threading.get_ident()
     with _GPU_GUARD:
@@ -254,16 +286,24 @@ def gpu_lock(wait: float | None = None):
                 _lock_handle(handle)
                 break
             except OSError:
+                holder = gpu_holder(path) or "another AssetForge job"
                 if time.monotonic() >= deadline:
-                    raise AudioError(f"GPU busy: another AssetForge audio job holds {path} (waited {wait:g} s; "
+                    raise AudioError(f"GPU busy: {holder} holds {path} (waited {wait:g} s; "
                                      "ASSETFORGE_AUDIO_GPU_WAIT sets the wait)") from None
                 if not told:
                     if os.environ.get("ASSETFORGE_JSON") != "1":
-                        print(f"waiting for the GPU: another AssetForge audio job holds {path}", file=sys.stderr, flush=True)
+                        print(f"waiting for the GPU: {holder} holds {path}", file=sys.stderr, flush=True)
+                    _waiting(f"queued for the GPU behind {holder}, for at most {wait:g} s")
                     told = True
                 time.sleep(min(2.0, max(0.05, deadline - time.monotonic())))
         with _GPU_GUARD:
             _GPU_HELD[key] = [me, 1]
+        if told:
+            _waiting("")
+        with contextlib.suppress(OSError):
+            _holder_file(path).write_text(json.dumps({
+                "pid": os.getpid(), "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "what": gpu_job or "an AssetForge job"}), encoding="utf-8")
         try:
             # The lock orders AssetForge's own jobs only; record who else is on the card.
             with contextlib.suppress(Exception):
@@ -274,6 +314,8 @@ def gpu_lock(wait: float | None = None):
         finally:
             with _GPU_GUARD:
                 _GPU_HELD.pop(key, None)
+            with contextlib.suppress(OSError):
+                _holder_file(path).unlink()
             with contextlib.suppress(OSError):
                 _unlock_handle(handle)
     finally:
@@ -660,8 +702,6 @@ def load_lines(path: Path | None, text: str = "", name: str = "") -> list[dict]:
         items.append({"name": name or "line01", "text": text.strip()})
     if not items:
         raise AudioError("nothing to make: pass --set text=... (or prompt=...) or an input file of lines")
-    if len(items) > 200:
-        raise AudioError("at most 200 lines per run")
     seen = set()
     for item in items:
         item["name"] = _item_name(item["name"])
@@ -670,8 +710,6 @@ def load_lines(path: Path | None, text: str = "", name: str = "") -> list[dict]:
         if key in seen:
             raise AudioError(f"duplicate line name {item['name']!r}")
         seen.add(key)
-        if len(item["text"]) > 600:
-            raise AudioError(f"line {item['name']!r} is longer than 600 characters; split it")
     return items
 
 

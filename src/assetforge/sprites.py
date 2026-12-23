@@ -11,10 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .images import ImageError, flat_pixels, inspect_image, open_image, save_image
+from .images import MAX_SIDE, ImageError, flat_pixels, inspect_image, open_image, save_image
 
-MAX_SIDE = 8192
-MAX_FRAMES = 1024
 
 # Fixed palettes as published by their authors (lospec.com/palette-list).
 PALETTES = {
@@ -152,10 +150,10 @@ def cutout(source: Path, target: Path, key: str = "auto", tolerance: int = 24, f
         raise ImageError("mode must be flood or key")
     if not 0 <= tolerance <= 200:
         raise ImageError("tolerance must be between 0 and 200")
-    if not 0 <= feather <= 8:
-        raise ImageError("feather must be between 0 and 8 pixels")
-    if not 0 <= padding <= 256:
-        raise ImageError("padding must be between 0 and 256 pixels")
+    if feather < 0:
+        raise ImageError("feather must be 0 or more pixels")
+    if padding < 0:
+        raise ImageError("padding must be 0 or more pixels")
     image = open_image(source)
     if image.width > MAX_SIDE or image.height > MAX_SIDE:
         raise ImageError(f"{source.name} is {image.width}x{image.height}; the limit is {MAX_SIDE}px a side")
@@ -285,12 +283,12 @@ def pixelate(source: Path, target: Path, size: int = 64, palette: str = "", colo
     from PIL import Image
 
     source, target = Path(source), Path(target)
-    if not 4 <= size <= 1024:
-        raise ImageError("size must be between 4 and 1024 pixels")
+    if not 4 <= size <= MAX_SIDE:
+        raise ImageError(f"size must be between 4 and {MAX_SIDE} pixels")
     if not 2 <= colors <= 256:
         raise ImageError("colors must be between 2 and 256")
-    if not 1 <= preview_scale <= 32:
-        raise ImageError("preview_scale must be between 1 and 32")
+    if preview_scale < 1:
+        raise ImageError("preview_scale must be 1 or more")
     fixed = load_palette(palette) if palette else None
     image = open_image(source)
     if image.width > MAX_SIDE or image.height > MAX_SIDE:
@@ -374,8 +372,6 @@ def slice_sheet(source: Path, out_dir: Path, mode: str = "grid", columns: int = 
             raise ImageError("grid needs columns and rows, or cell_width and cell_height")
         if columns < 1 or rows < 1 or cell_width < 1 or cell_height < 1:
             raise ImageError(f"a {w}x{h} sheet cannot be cut into those cells")
-        if columns * rows > MAX_FRAMES:
-            raise ImageError(f"that is {columns * rows} frames; the limit is {MAX_FRAMES}")
         for row in range(rows):
             for column in range(columns):
                 box = (column * cell_width, row * cell_height, (column + 1) * cell_width, (row + 1) * cell_height)
@@ -391,8 +387,6 @@ def slice_sheet(source: Path, out_dir: Path, mode: str = "grid", columns: int = 
             if found and found[1] >= min_area:
                 left, top, right, bottom = found[0]
                 boxes.append((left, top, right + 1, bottom + 1))
-                if len(boxes) > MAX_FRAMES:
-                    raise ImageError(f"more than {MAX_FRAMES} separate pieces; raise min_area or use mode=grid")
             position = mask.find(1, position)
         boxes = _rows(boxes)
     if not boxes:

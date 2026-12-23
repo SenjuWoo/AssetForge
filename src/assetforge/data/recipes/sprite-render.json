@@ -12,12 +12,7 @@
     "directions": {
       "type": "integer",
       "default": 8,
-      "choices": [
-        1,
-        4,
-        8,
-        16
-      ]
+      "description": "facings around the model, 1 or more, spread evenly (8 is the usual)"
     },
     "pitch": {
       "type": "string",

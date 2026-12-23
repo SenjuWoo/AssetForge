@@ -808,7 +808,7 @@ def comfykit_generate(root: Path, params: dict, out_dir: Path, timeout: float = 
         "-Seed",
         str(params.get("seed", -1)),
         "-Count",
-        str(max(1, min(int(params.get("count") or 1), 24))),
+        str(max(1, int(params.get("count") or 1))),
         "-Out",
         str(out_dir),
     ]
@@ -818,8 +818,8 @@ def comfykit_generate(root: Path, params: dict, out_dir: Path, timeout: float = 
         command.extend(["-Model", str(params["model"])])
     steps = int(params.get("steps") or 0)
     if steps:
-        if not 1 <= steps <= 200:
-            raise AdapterError("steps must be between 1 and 200 (0 keeps the preset's)")
+        if steps < 1:
+            raise AdapterError("steps must be 1 or more (0 keeps the preset's)")
         command.extend(["-Steps", str(steps)])
     cfg = str(params.get("cfg") or "").strip()
     if cfg:
@@ -827,8 +827,8 @@ def comfykit_generate(root: Path, params: dict, out_dir: Path, timeout: float = 
             value = float(cfg)
         except ValueError as exc:
             raise AdapterError(f"cfg must be a number, got {cfg!r}") from exc
-        if not 0 < value <= 30:
-            raise AdapterError("cfg must be more than 0 and at most 30 (empty keeps the preset's)")
+        if not 0 < value < float("inf"):
+            raise AdapterError("cfg must be more than 0 (empty keeps the preset's)")
         command.extend(["-Cfg", f"{value:g}"])
     if port:
         command.extend(["-Port", str(int(port))])
@@ -877,20 +877,36 @@ def comfy_music(root: Path, url: str, args: list[str], out_dir: Path, timeout: f
     return data
 
 
-MODEL3D_VARIANTS = ("pixal3d", "pixal3d-multi", "trellis2")
+def comfy_variants(root: Path, tool: str) -> dict:
+    """The model variants this comfy-forge's `TOOLS/<tool>.py` offers ({name: {"title", ...}}); {} when it cannot say.
+    Asked of the installed release every time, so a model it gains works here the same day."""
+    result = run([sys.executable, str(Path(root) / "TOOLS" / f"{tool}.py"), "variants", "--json"], timeout=60, cwd=root)
+    try:
+        data = json.loads(result.get("stdout") or "")
+    except ValueError:
+        return {}
+    return data if result.get("returncode") == 0 and isinstance(data, dict) else {}
 
 
-def comfy_model3d(root: Path, url: str, image: Path, out_dir: Path, variant: str = "pixal3d", name: str = "",
+def check_variant(root: Path, tool: str, wanted: str) -> str:
+    """`wanted` if this comfy-forge has it, checked before a backend starts. "" means comfy-forge's own default."""
+    wanted = str(wanted or "").strip()
+    if wanted:
+        known = comfy_variants(root, tool)
+        if known and wanted not in known:
+            raise AdapterError(f"this comfy-forge has no {tool} variant {wanted!r}; it has {', '.join(known)} (empty uses its default)")
+    return wanted
+
+
+def comfy_model3d(root: Path, url: str, image: Path, out_dir: Path, variant: str = "", name: str = "",
                   seed: int | None = None, timeout: float = 3600) -> dict:
     """Run comfy-forge's `TOOLS/model3d.py generate` (stdlib only, so
     AssetForge's own interpreter runs it) on one picture and return its
     closing JSON line with the written model. The backend is the one
     AssetForge reached, so the tool is told not to start another."""
     script = root / "TOOLS" / "model3d.py"
-    if variant not in MODEL3D_VARIANTS:
-        raise AdapterError(f"variant must be one of {', '.join(MODEL3D_VARIANTS)}")
     out_dir.mkdir(parents=True, exist_ok=True)
-    command = [sys.executable, str(script), "generate", "--variant", variant, "--image", str(image),
+    command = [sys.executable, str(script), "generate", *(["--variant", variant] if variant else []), "--image", str(image),
                "--url", url, "--no-start", "--out", str(out_dir), "--timeout", str(int(timeout))]
     if name:
         command += ["--name", name]

@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from .images import ImageError, flat_pixels, has_alpha, inspect_image, open_image, save_image
+from .images import MAX_SIDE, ImageError, flat_pixels, has_alpha, inspect_image, open_image, save_image
 from .util import write_json
 
 # Seam ratio: how much the wrap-around edge differs from one pixel to the
@@ -23,7 +23,6 @@ SEAM_WARN = 2.0
 # Below this mean step (of 255) a picture is flat; the floor keeps a flat
 # picture from dividing by nothing.
 SEAM_FLOOR = 0.5
-MAX_SIDE = 8192
 
 
 def _math():
@@ -356,12 +355,12 @@ def make_pbr_set(source: Path, out_dir: Path, name: str = "", strength: float = 
     from PIL import Image
 
     source, out_dir = Path(source), Path(out_dir)
-    if not 0.0 < strength <= 20.0:
-        raise ImageError("strength must be more than 0 and at most 20")
-    if not 0.0 <= height_blur <= 16.0:
-        raise ImageError("height_blur must be between 0 and 16")
-    if not 0.0 <= ao_strength <= 4.0:
-        raise ImageError("ao_strength must be between 0 and 4")
+    if not 0.0 < strength < float("inf"):
+        raise ImageError("strength must be more than 0")
+    if not 0.0 <= height_blur < float("inf"):
+        raise ImageError("height_blur must be 0 or more")
+    if not 0.0 <= ao_strength < float("inf"):
+        raise ImageError("ao_strength must be 0 or more")
     _unit(roughness, "roughness")
     _unit(roughness_variation, "roughness_variation")
     _unit(metallic, "metallic")

@@ -93,9 +93,9 @@ def _blender_collision(ctx: Context) -> dict:
 def _godot_physics(ctx: Context) -> dict:
     provider = _provider(ctx, "godot")
     source = ctx.mesh()
-    drop = _num_param(ctx.params, "drop", 1.0, 0.05, 50.0)
-    seconds = _num_param(ctx.params, "seconds", 10.0, 1.0, 60.0)
-    tilt = _num_param(ctx.params, "tilt", 7.0, 0.0, 45.0)
+    drop = _num_param(ctx.params, "drop", 1.0, 0.0, 100_000.0)
+    seconds = _num_param(ctx.params, "seconds", 10.0, 0.1, 86_400.0)
+    tilt = _num_param(ctx.params, "tilt", 7.0, 0.0, 180.0)
     try:
         result = adapters.godot_physics_check(provider, Path(source), drop=drop, seconds=seconds, tilt=tilt,
                                               timeout=float(ctx.params.get("timeout") or 300))

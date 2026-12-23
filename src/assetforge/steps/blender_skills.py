@@ -222,10 +222,10 @@ def _blender_skills_qa(ctx: Context) -> dict:
 def _res_margin_args(ctx: Context) -> list[str]:
     res = int(ctx.params.get("res") or 2048)
     margin = int(ctx.params.get("margin_px") or 8)
-    if not 64 <= res <= 8192:
-        raise RunFailed("res must be between 64 and 8192")
-    if not 0 <= margin <= 256:
-        raise RunFailed("margin_px must be between 0 and 256")
+    if not 16 <= res <= 16384:
+        raise RunFailed("res must be between 16 and 16384")
+    if margin < 0:
+        raise RunFailed("margin_px must be 0 or more")
     return ["--res", str(res), "--margin-px", str(margin)]
 
 

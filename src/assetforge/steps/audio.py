@@ -285,8 +285,6 @@ def _audio_source(ctx: Context) -> dict:
         files = sorted(p for p in source.iterdir() if p.is_file() and p.suffix.lower() in audio.AUDIO_SUFFIXES)
         if not files:
             raise RunFailed(f"no audio files ({', '.join(sorted(audio.AUDIO_SUFFIXES))}) directly in {source}")
-        if len(files) > 200:
-            raise RunFailed("at most 200 audio files per run")
         copies = []
         try:
             for path in files:
@@ -345,8 +343,8 @@ def _audio_finish(ctx: Context) -> dict:
         raise RunFailed("true_peak must be a number of dBTP such as -1") from exc
     sample_rate = int(ctx.params.get("sample_rate") or 44100)
     channels = int(ctx.params.get("channels") or 1)
-    if sample_rate not in (22050, 24000, 32000, 44100, 48000) or channels not in (1, 2):
-        raise RunFailed("sample_rate must be 22050, 24000, 32000, 44100 or 48000 and channels 1 or 2")
+    if not 8000 <= sample_rate <= 192000 or channels not in (1, 2):
+        raise RunFailed("sample_rate must be 8000-192000 and channels 1 or 2")
     trim = bool(ctx.params.get("trim", True))
     # tail: what to do with a second hit after a one-shot has died away (audioedit.tail_hit). Only recipes that
     # declare the param check it; voice pauses and music rests would read as tail hits.
@@ -485,21 +483,26 @@ def _comfyforge_music(ctx: Context) -> dict:
         seconds = float(ctx.params.get("seconds") or 60)
     except ValueError as exc:
         raise RunFailed("seconds must be a number") from exc
-    if not 1 <= seconds <= 600:
-        raise RunFailed("seconds must be 1-600")
+    # Upper limits belong to the model, and comfy-forge knows them: it refuses what its variant cannot make.
+    if not 0 < seconds < float("inf"):
+        raise RunFailed("seconds must be more than 0")
     bpm = int(ctx.params.get("bpm") or 120)
-    if not 30 <= bpm <= 300:
-        raise RunFailed("bpm must be 30-300")
+    if bpm < 1:
+        raise RunFailed("bpm must be 1 or more")
     key = str(ctx.params.get("key") or "C major").strip()
     if not MUSIC_KEY.match(key):
         raise RunFailed("key must read like 'C major', 'F# minor' or 'Bb major'")
-    takes = max(1, min(int(ctx.params.get("takes") or 2), 8))
+    takes = max(1, int(ctx.params.get("takes") or 2))
+    try:
+        variant = adapters.check_variant(root, "music", ctx.params.get("variant"))
+    except adapters.AdapterError as exc:
+        raise RunFailed(str(exc)) from exc
     name = audio._item_name(str(ctx.params.get("name") or "track"))
     work = _audio_work(ctx, "music")
     args = ["--tags", tags, "--duration", f"{seconds:g}", "--bpm", str(bpm), "--key", key,
             "--time-signature", str(ctx.params.get("time_signature") or "4"),
             "--language", str(ctx.params.get("language") or "en"),
-            "--variant", str(ctx.params.get("variant") or "aio"), "--format", "flac"]
+            *(["--variant", variant] if variant else []), "--format", "flac"]
     if instrumental:
         args.append("--instrumental")
     elif lyrics_file is not None:

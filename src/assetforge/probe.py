@@ -431,7 +431,7 @@ def _probe_directory(path: Path) -> dict:
     if top_audio:
         recommend.append(_step("audio-process", f"{len(top_audio)} audio file(s) sit directly in this folder; finish them all",
                                f"assetforge run audio-process --input {_quote(path)}"))
-    if 2 <= len(top_images) <= images.ATLAS_MAX_FRAMES and not channels:
+    if len(top_images) >= 2 and not channels:
         recommend.append(_step("sprite-atlas", f"{len(top_images)} images sit directly in this folder",
                                f"assetforge run sprite-atlas --input {_quote(path)}"))
     return {"facts": facts, "findings": findings, "recommend": recommend}

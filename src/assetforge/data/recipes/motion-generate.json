@@ -23,10 +23,7 @@
     "model": {
       "type": "string",
       "default": "Kimodo-SOMA-RP-v1.2",
-      "choices": [
-        "Kimodo-SOMA-RP-v1.2",
-        "Kimodo-SOMA-SEED-v1.1"
-      ]
+      "description": "any model name the installed Kimodo knows; motion-retarget reads the SOMA skeleton"
     },
     "text_encoder_device": {
       "type": "string",

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -44,6 +45,8 @@ KIMODO_GIT = "kimodo @ git+https://github.com/nv-tlabs/kimodo.git@e1c219c99b4b94
 # gated MPI body-model download; the G1 models make robot CSV, not assets.
 MODELS = ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-SEED-v1.1")
 DEFAULT_MODEL = MODELS[0]
+# Any model the installed Kimodo knows can be named; the two above are the ones setup downloads and detection looks for.
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 # The prompt encoder Kimodo loads (kimodo/model/load_model.py): a public
 # LLM2Vec base checkpoint plus its public PEFT adapter. The adapter's
 # config names the gated meta-llama repo as its base, and PEFT resolves
@@ -351,16 +354,16 @@ def check_args(prompt: str, duration, samples, model: str, text_encoder_device: 
         seconds = float(duration)
     except (TypeError, ValueError):
         raise MotionError(f"duration must be seconds, not {duration!r}") from None
-    if not 0.5 <= seconds <= 60:
-        raise MotionError(f"duration must be between 0.5 and 60 seconds, not {duration!r}")
+    if not 0 < seconds < float("inf"):
+        raise MotionError(f"duration must be more than 0 seconds, not {duration!r}")
     try:
         count = int(samples)
     except (TypeError, ValueError):
         raise MotionError(f"samples must be a number, not {samples!r}") from None
-    if not 1 <= count <= 8:
-        raise MotionError(f"samples must be between 1 and 8, not {samples!r}")
-    if model not in MODELS:
-        raise MotionError(f"model must be one of {', '.join(MODELS)} (the SMPL-X and G1 Kimodo variants are not game-asset models)")
+    if count < 1:
+        raise MotionError(f"samples must be 1 or more, not {samples!r}")
+    if not MODEL_NAME.match(str(model)):
+        raise MotionError(f"model must be a Kimodo model name such as {DEFAULT_MODEL}, not {model!r}")
     if text_encoder_device not in ("", "cpu", "gpu", "auto"):
         raise MotionError(f"text_encoder_device must be cpu, gpu or auto, not {text_encoder_device!r}")
     return str(seconds), count

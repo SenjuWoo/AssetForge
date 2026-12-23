@@ -7,6 +7,7 @@ implemented here.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -15,7 +16,8 @@ from .util import sha256_file, write_json
 FORMATS = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "webp": "WEBP", "tga": "TGA"}
 # Largest side `convert_image` writes: a typo such as width=100000 must not
 # allocate gigabytes.
-MAX_OUTPUT_SIDE = 16384
+MAX_SIDE = 16384  # the largest 2D texture side Direct3D 11/12 and Vulkan desktop hardware takes; an engine may take less
+MAX_OUTPUT_SIDE = MAX_SIDE
 
 
 class ImageError(RuntimeError):
@@ -35,6 +37,8 @@ def _pillow():
         from PIL import Image
     except ImportError as exc:
         raise ImageError("Pillow is not installed; run `pip install Pillow` or the installer with -WithImages") from exc
+    if Image.MAX_IMAGE_PIXELS:  # Pillow's own guard stops at 13k x 13k; the side limits here are the ones that count
+        Image.MAX_IMAGE_PIXELS = max(Image.MAX_IMAGE_PIXELS, MAX_SIDE * MAX_SIDE)
     return Image
 
 
@@ -297,10 +301,16 @@ def pack_orm(occlusion: Path, roughness: Path, metallic: Path, target: Path, res
     return result
 
 
-ATLAS_MAX_FRAMES = 4096
-ATLAS_MAX_SIDE = 8192  # the largest texture every target engine takes at default settings
-ATLAS_MAX_PIXELS = ATLAS_MAX_SIDE * ATLAS_MAX_SIDE
-ATLAS_MEMORY_BUDGET = 1024 * 1024 * 1024
+ATLAS_MAX_SIDE = MAX_SIDE
+
+
+def memory_budget() -> int:
+    """Bytes of decoded pixels one sheet may hold at once: ASSETFORGE_IMAGE_MEMORY_GB, default 6."""
+    try:
+        value = float(os.environ.get("ASSETFORGE_IMAGE_MEMORY_GB", "") or 6)
+    except ValueError:
+        value = 6.0
+    return int(max(value, 0.001) * 1024 ** 3)
 
 
 def _header_size(path: Path) -> tuple[int, int]:
@@ -331,15 +341,10 @@ def _atlas_layout(sizes: list[tuple[int, int]], columns: int, padding: int) -> t
             f"atlas would be {width}x{height}, above the {ATLAS_MAX_SIDE}px side limit; "
             "set columns=0 for a near-square sheet, or reduce frame size or padding"
         )
-    pixels = width * height
-    if pixels > ATLAS_MAX_PIXELS:
-        raise ImageError(
-            f"atlas would be {width}x{height} ({pixels} pixels), above the {ATLAS_MAX_PIXELS} pixel limit; "
-            "split the folder or reduce frame size"
-        )
-    source_bytes = sum(w * h * 4 for w, h in sizes)
-    if pixels * 4 + source_bytes > ATLAS_MEMORY_BUDGET:
-        raise ImageError("atlas would exceed the configured memory budget; split the folder or reduce frame size")
+    need = width * height * 4 + sum(w * h * 4 for w, h in sizes)
+    if need > memory_budget():
+        raise ImageError(f"atlas needs {need / 1024 ** 3:.1f} GB of pixels, above the memory budget; raise "
+                         "ASSETFORGE_IMAGE_MEMORY_GB, split the folder or reduce frame size")
     return cell_w, cell_h, cols, rows, width, height
 
 
@@ -352,11 +357,6 @@ def make_atlas(sources: list[Path], target: Path, metadata: Path, columns: int =
     paths = [Path(item) for item in sources]
     if not paths:
         raise ImageError("atlas needs at least one image")
-    if len(paths) > ATLAS_MAX_FRAMES:
-        raise ImageError(
-            f"atlas accepts at most {ATLAS_MAX_FRAMES} images, got {len(paths)}; "
-            "split the folder into smaller batches"
-        )
     if not isinstance(columns, int) or columns < 0:
         raise ImageError("atlas columns must be a positive integer, or 0 for a near-square sheet")
     if not isinstance(padding, int) or padding < 0:
@@ -417,9 +417,9 @@ def make_sheet(rows: list[list[Path | None]], target: Path, padding: int = 0) ->
     columns = max(len(row) for row in rows)
     width = padding + columns * (cell_w + padding)
     height = padding + len(rows) * (cell_h + padding)
-    if width > ATLAS_MAX_SIDE or height > ATLAS_MAX_SIDE or width * height > ATLAS_MAX_PIXELS:
+    if width > ATLAS_MAX_SIDE or height > ATLAS_MAX_SIDE:
         raise ImageError(
-            f"the sheet would be {width}x{height}, above the {ATLAS_MAX_SIDE}px side or {ATLAS_MAX_PIXELS} pixel limit; "
+            f"the sheet would be {width}x{height}, above the {ATLAS_MAX_SIDE}px side limit; "
             "use a smaller frame size, fewer frames or fewer facings"
         )
     canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))

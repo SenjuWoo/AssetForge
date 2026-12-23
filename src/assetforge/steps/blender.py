@@ -204,8 +204,8 @@ CLAY_VIEWS = SCULPT_VIEWS + ("closeup",)
 
 def _sdf_sculpt_args(params: dict) -> dict:
     return {
-        "voxel": _num_param(params, "voxel", 0.0, 0.0, 0.05),
-        "scale": _num_param(params, "scale", 1.0, 0.001, 1000.0),
+        "voxel": _num_param(params, "voxel", 0.0, 0.0, 1000.0),
+        "scale": _num_param(params, "scale", 1.0, 1e-6, 1e6),
         "decimate": _num_param(params, "decimate_glb", 0.25, 0.01, 1.0),
         "smooth": int(params.get("smooth_iters") if params.get("smooth_iters") is not None else 4),
         "views": _views_param(params, "front,q34,side,back", SCULPT_VIEWS),
@@ -236,7 +236,7 @@ def _blender_sdf_sculpt(ctx: Context) -> dict:
             doc_voxel = float(doc.get("voxel") or 0.002)
         except (TypeError, ValueError):
             doc_voxel = 0.002
-        clean["voxel"] = min((clean["voxel"] or doc_voxel) * 2.0, 0.05)
+        clean["voxel"] = (clean["voxel"] or doc_voxel) * 2.0
     base = _base(spec)
     out_blend = ctx.asset.path("outputs", f"{base}.blend")
     out_glb = ctx.asset.path("outputs", f"{base}.glb")
@@ -256,7 +256,8 @@ def _blender_sdf_sculpt(ctx: Context) -> dict:
         size = int(ctx.params.get('preview_size') or 600)
         samples = int(ctx.params.get('samples') or 32)
         if tier == "preview":
-            size, samples = min(size, 400), min(samples, 16)
+            # The recipe's own defaults drop; a size or sample count the caller chose stays.
+            size, samples = 400 if size == 600 else size, 16 if samples == 32 else samples
         args += [f"--preview-dir={preview_dir}", f"--preview-size={size}",
                  f"--samples={samples}", f"--views={','.join(clean['views'])}",
                  f"--slices={clean['slices']}"]

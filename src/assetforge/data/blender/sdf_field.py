@@ -589,8 +589,6 @@ def _build(kind, body, spec, here):
     child = build(body, f"{here}")
     if kind == "noise":
         octaves = int(_num(spec.get("octaves", 4), f"{here}.octaves", 1.0))
-        if octaves > 8:
-            raise SpecError(f"{here}.octaves: 8 at most")
         return Noise(child, _num(spec.get("amp", 0.005), f"{here}.amp"), _num(spec.get("freq", 10.0), f"{here}.freq", 1e-6),
                      octaves, int(_num(spec.get("seed", 0), f"{here}.seed")))
     if kind == "offset":

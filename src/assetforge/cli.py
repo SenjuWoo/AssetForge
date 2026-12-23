@@ -1426,7 +1426,7 @@ def cmd_status(args) -> int:
 def _status_text(job, view: dict) -> str:
     lines = [f"{job.id}  {job.data['recipe']}  {job.data['status']}"]
     if job.data.get("current"):
-        lines.append(f"  running: {job.data['current']}")
+        lines.append(f"  running: {job.data['current']}" + (f" ({view['waiting']})" if view.get("waiting") else ""))
     for step in job.data["steps"]:
         lines.append(f"  {step['status']:<4} {step['name']:<20} {step.get('detail', '')}")
     if job.data.get("error"):

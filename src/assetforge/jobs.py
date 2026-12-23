@@ -256,6 +256,7 @@ def summarize(project: Project, job: Job, asset=None, tail_lines: int = 0, load_
         "detached": bool(job.data.get("detached")),
         "pid": job.data.get("pid"),
         "current": job.data.get("current"),
+        **({"waiting": job.data["waiting"]} if job.data.get("waiting") and job.data.get("status") in ACTIVE else {}),
         "started": job.data.get("started"),
         "finished": job.data.get("finished"),
         "error": job.data.get("error"),

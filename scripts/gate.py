@@ -60,6 +60,8 @@ def classes(words: list[str]) -> list[str]:
 def run_class(name: str) -> dict:
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT / "src"), str(TESTS), os.environ.get("PYTHONPATH", "")]),
                PYTHONIOENCODING="utf-8")
+    # A test never queues behind a real job of the person at this PC, and never makes one queue. --heavy bounds the load.
+    env["ASSETFORGE_GPU_LOCK"] = str(Path(tempfile.gettempdir()) / "assetforge-gate" / f"{name}.lock")
     started = time.time()
     proc = subprocess.run([sys.executable, "-W", "error::DeprecationWarning", "-m", "unittest", "-v", name], cwd=ROOT, env=env,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")

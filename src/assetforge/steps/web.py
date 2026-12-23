@@ -40,11 +40,19 @@ def _img2threejs_codegen(ctx: Context) -> dict:
 
 # A teardown sim is a small code folder; these caps stop a mistaken input such
 # as a whole drive or a node_modules tree from being copied into the project.
-TEARDOWN_MAX_FILES = 2000
-TEARDOWN_MAX_BYTES = 512 * 1024 * 1024
+TEARDOWN_MAX_BYTES = 512 * 1024 * 1024  # a wrong folder is noticed before gigabytes are copied
+
+
+def _teardown_max_bytes() -> int:
+    """ASSETFORGE_TEARDOWN_MAX_MB, default 512."""
+    try:
+        return int(float(os.environ["ASSETFORGE_TEARDOWN_MAX_MB"]) * 1024 * 1024)
+    except (KeyError, ValueError):
+        return TEARDOWN_MAX_BYTES
+
 TEARDOWN_SKIP = {"node_modules", "teardown-out", "__pycache__"}
-STILLS = re.compile(r"^(?:\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?){0,23}|every:\d+(?:\.\d+)?)$")
-SIZE = re.compile(r"^(\d{2,4})x(\d{2,4})$")
+STILLS = re.compile(r"^(?:\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)*|every:\d+(?:\.\d+)?)$")
+SIZE = re.compile(r"^(\d{2,5})x(\d{2,5})$")
 ENTRY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -87,10 +95,10 @@ def _teardown_copy_sim(ctx: Context, source: Path) -> Path:
                 raise RunFailed(f"teardown sim contains a link, which is not copied: {path}")
             files.append(path)
             total += path.stat().st_size
-            if len(files) > TEARDOWN_MAX_FILES or total > TEARDOWN_MAX_BYTES:
+            if total > _teardown_max_bytes():
                 raise RunFailed(
-                    f"teardown sim is larger than {TEARDOWN_MAX_FILES} files or {human_bytes(TEARDOWN_MAX_BYTES)}; "
-                    "pass the folder that holds main.js"
+                    f"teardown sim is larger than {human_bytes(_teardown_max_bytes())}; pass the folder that holds main.js, "
+                    "or raise ASSETFORGE_TEARDOWN_MAX_MB"
                 )
     inputs = ctx.asset.manifest.setdefault("inputs", [])
     for path in files:
@@ -156,12 +164,12 @@ def _teardown_capture_args(ctx: Context) -> tuple[list[str], str]:
     args: list[str] = []
     size = str(ctx.params.get("size") or "1080x1350").strip()
     match = SIZE.match(size)
-    if not match or not all(16 <= int(value) <= 3840 for value in match.groups()):
-        raise RunFailed("size must be WIDTHxHEIGHT with each side 16-3840 CSS px")
+    if not match or not all(16 <= int(value) <= 16384 for value in match.groups()):
+        raise RunFailed("size must be WIDTHxHEIGHT with each side 16-16384 CSS px")
     args += ["--size", size]
     fps = int(ctx.params.get("fps") or 30)
-    if not 1 <= fps <= 120:
-        raise RunFailed("fps must be 1-120")
+    if fps < 1:
+        raise RunFailed("fps must be 1 or more")
     args += ["--fps", str(fps)]
     end = str(ctx.params.get("to") or "").strip()
     if end:
@@ -169,13 +177,13 @@ def _teardown_capture_args(ctx: Context) -> tuple[list[str], str]:
             seconds = float(end)
         except ValueError as exc:
             raise RunFailed("to must be a number of seconds") from exc
-        if not 0 < seconds <= 600:
-            raise RunFailed("to must be more than 0 and at most 600 seconds")
+        if not 0 < seconds < float("inf"):
+            raise RunFailed("to must be more than 0 seconds")
         args += ["--to", end]
     stills = str(ctx.params.get("stills") or "").strip()
     if stills:
         if not STILLS.match(stills):
-            raise RunFailed("stills must be a comma list of seconds (at most 24) or every:<step>")
+            raise RunFailed("stills must be a comma list of seconds or every:<step>")
         args += ["--stills", stills, "--cols", str(min(4, max(1, stills.count(",") + 1)))]
     return args, ("png" if stills else "mp4")
 

@@ -110,9 +110,9 @@ def validate_params(params: dict, *, three_dimensional: bool) -> dict:
     region = canonical(params.get("region") or DEFAULT_REGION)
     if region not in REGIONS:
         raise LatticeError(f"region must be one of {', '.join(REGIONS)}, got {region!r}")
-    amount = _percent("amount", params.get("amount") or 0, -60, 150)
-    depth = _percent("depth", params.get("depth") or 0, -60, 150)
-    falloff = _percent("falloff", params.get("falloff") or 100, 30, 300) / 100.0
+    amount = _percent("amount", params.get("amount") or 0, -95, 1000)
+    depth = _percent("depth", params.get("depth") or 0, -95, 1000)
+    falloff = _percent("falloff", params.get("falloff") or 100, 5, 1000) / 100.0
     centre = _centre(params.get("center"), 3 if three_dimensional else 2)
     if region == "custom" and centre is None:
         raise LatticeError("region=custom needs center=<fractions>, such as center=0.5,0.5,0.53 for a model "
@@ -966,10 +966,10 @@ def validate_jiggle_params(params: dict) -> dict:
     unknown = [name for name in regions if name not in JIGGLE_DRIVER_PATTERNS and name != "custom"]
     if unknown or not regions:
         raise LatticeError(f"regions must be a comma list from chest, hair, skirt, custom or all, got {regions_raw!r}")
-    stiffness = _percent("stiffness", params.get("stiffness") or 90, 10, 400)
-    damping = _percent("damping", params.get("damping") or 25, 2, 150) / 100.0
-    amplitude = _percent("amplitude", params.get("amplitude") or 65, 5, 90) / 100.0
-    gravity = _percent("gravity", params.get("gravity") or 0, 0, 20)
+    stiffness = _percent("stiffness", params.get("stiffness") or 90, 1, 10000)
+    damping = _percent("damping", params.get("damping") or 25, 0, 1000) / 100.0
+    amplitude = _percent("amplitude", params.get("amplitude") or 65, 0, 100) / 100.0
+    gravity = _percent("gravity", params.get("gravity") or 0, 0, 1000)
     bones = [item.strip() for item in str(params.get("bones") or "").split(",") if item.strip()]
     if "custom" in regions and not bones:
         raise LatticeError("regions=custom needs bones=<driver bone names>")

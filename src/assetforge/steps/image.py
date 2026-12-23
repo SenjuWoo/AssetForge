@@ -91,11 +91,6 @@ def _image_atlas(ctx: Context) -> dict:
     )
     if not files:
         raise RunFailed(f"atlas input has no images: {source}")
-    if len(files) > images.ATLAS_MAX_FRAMES:
-        raise RunFailed(
-            f"atlas accepts at most {images.ATLAS_MAX_FRAMES} images, got {len(files)}; "
-            "split the folder into smaller batches"
-        )
     copied = []
     provenance = ctx.job.data.setdefault("sources", {}).setdefault("source_frames", [])
     try:

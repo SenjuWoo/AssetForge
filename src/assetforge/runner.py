@@ -452,6 +452,13 @@ def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: di
         job.data["sources"] = sources
         job.save()
     ctx = Context(project, asset, job, recipe, inputs, params, copied)
+
+    def waiting(text: str) -> None:
+        job.data["waiting"] = text or None
+        job.log(f"[WAIT] {text}" if text else "[WAIT] over")
+        job.save()
+
+    audio.on_gpu_wait, audio.gpu_job = waiting, f"{recipe['id']} job {job.id}"
     try:
         for input_name, path in inputs.items():
             if sources[input_name]["kind"] == "directory":
@@ -502,3 +509,5 @@ def _execute(project: Project, recipe: dict, inputs: dict[str, Path], params: di
         failure = RunFailed(message)
         failure.job = job
         raise failure from exc
+    finally:
+        audio.on_gpu_wait, audio.gpu_job = None, ""

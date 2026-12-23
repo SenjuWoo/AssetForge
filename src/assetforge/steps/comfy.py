@@ -270,7 +270,7 @@ def _comfykit_import(ctx: Context) -> dict:
         key=lambda item: item.stat().st_mtime,
         reverse=True,
     )
-    limit = max(1, min(int(ctx.params.get("limit") or 1), 24))
+    limit = max(1, int(ctx.params.get("limit") or 1))
     if not files:
         raise RunFailed(f"no images in {source_dir}")
     imported = []
@@ -302,7 +302,10 @@ def _comfyforge_model3d(ctx: Context) -> dict:
     if seed < 0:
         seed = secrets.randbelow(2 ** 31 - 1)
         ctx.params["seed"] = seed
-    variant = str(ctx.params.get("variant") or "pixal3d")
+    try:
+        variant = adapters.check_variant(root, "model3d", ctx.params.get("variant"))
+    except adapters.AdapterError as exc:
+        raise RunFailed(str(exc)) from exc
     try:
         with comfybackend.backend(root, str(ctx.params.get("backend") or "auto"), ctx.asset.path("work", "comfyui.log"),
                                   explicit=str(ctx.params.get("url") or "")) as (url, how):
@@ -312,6 +315,7 @@ def _comfyforge_model3d(ctx: Context) -> dict:
     except comfybackend.BackendError as exc:
         raise ProviderMissing(str(exc)) from exc
     model = Path(result["model"])
+    variant = str(result.get("variant") or variant or "default variant")
     ctx.outputs["mesh"] = model
     ctx.report("model3d-generation.json", {
         "backend": how, "variant": variant, "seed": seed, "image": image.name, "model": model.name,

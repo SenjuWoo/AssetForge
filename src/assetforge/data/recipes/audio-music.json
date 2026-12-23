@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "audio-music",
   "title": "Make a music track from tags (and lyrics) through comfy-forge",
-  "description": "Renders ACE-Step 1.5 songs or instrumentals through comfy-forge's ComfyUI: describe the style in tags (genre, mood, instruments, production), optionally give lyrics with [Verse]/[Chorus] tags or a lyrics file; with no lyrics the track is instrumental. Uses a running ComfyUI (8188 or SwarmUI's 7820-7832) or, with backend=auto, starts comfy-forge's ComfyUI headless for the job and stops it after. Each take gets its own seed; CLAP scores each against the tags when the sfx runtime is installed, and the best is trimmed, levelled (-16 LUFS, stereo) and encoded. With loop=true the track is cut to whole bars and its last bar crossfaded into its first, so it repeats without a seam.",
+  "description": "Renders songs or instrumentals through comfy-forge's ComfyUI with whichever music model that release prefers (variant= picks another it has): describe the style in tags (genre, mood, instruments, production), optionally give lyrics with [Verse]/[Chorus] tags or a lyrics file; with no lyrics the track is instrumental. Uses a running ComfyUI (8188 or SwarmUI's 7820-7832) or, with backend=auto, starts comfy-forge's ComfyUI headless for the job and stops it after. Each take gets its own seed; CLAP scores each against the tags when the sfx runtime is installed, and the best is trimmed, levelled (-16 LUFS, stereo) and encoded. With loop=true the track is cut to whole bars and its last bar crossfaded into its first, so it repeats without a seam.",
   "input": {
     "name": "lyrics",
     "kind": "file",
@@ -58,15 +58,8 @@
     },
     "variant": {
       "type": "string",
-      "default": "aio",
-      "choices": [
-        "aio",
-        "turbo",
-        "turbo-4b",
-        "xl-turbo",
-        "xl-sft",
-        "xl-base"
-      ]
+      "default": "",
+      "description": "a model variant of the installed comfy-forge (`TOOLS/music.py variants`); empty = its default"
     },
     "steps": {
       "type": "string",

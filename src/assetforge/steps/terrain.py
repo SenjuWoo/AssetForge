@@ -63,7 +63,7 @@ def settings(params: dict, image_size: int | None = None) -> dict:
     if preset not in terrain.PRESETS:
         raise RunFailed(f"preset must be one of {', '.join(terrain.PRESETS)}")
     spec = terrain.PRESETS[preset]
-    size = _int_param(params, "size", 0, 0, 8192) or terrain.DEFAULT_SIZE[target]
+    size = _int_param(params, "size", 0, 0, 65_536) or terrain.DEFAULT_SIZE[target]
     region_size = _int_param(params, "region_size", 256, 64, 2048)
     if image_size is not None:
         if image_size < 2:
@@ -76,9 +76,9 @@ def settings(params: dict, image_size: int | None = None) -> dict:
             raise RunFailed(str(exc)) from None
     size_m = _num_param(params, "size_m", 0.0, 0.0, 1_000_000.0) or float(size - 1)
     height_m = _num_param(params, "height_m", 0.0, 0.0, 100_000.0) or round(spec["height"] * size_m, 3)
-    exponent = _num_param(params, "exponent", 0.0, 0.0, 8.0) or spec["exponent"]
+    exponent = _num_param(params, "exponent", 0.0, 0.0, 100.0) or spec["exponent"]
     erosion_raw = _text(params, "erosion")
-    erosion = (_int_param(params, "erosion", 0, 0, 2000) if erosion_raw
+    erosion = (_int_param(params, "erosion", 0, 0, 1_000_000) if erosion_raw
                else 0 if image_size is not None else int(round(spec["erosion"] * size / 1009)))
     snow = _optional_metres(params, "snow_height", spec["snow"] * height_m if spec["snow"] else None, 100_000.0)
     sand = _optional_metres(params, "sand_height", spec["sand"] * height_m if spec["sand"] else None, 100_000.0)
@@ -88,11 +88,11 @@ def settings(params: dict, image_size: int | None = None) -> dict:
             if _text(params, key) not in table:
                 raise RunFailed(f"{key} must be one of {', '.join(table)}")
             custom[key] = _text(params, key)
-    for key, low, high in (("frequency", 0.0, 10.0), ("lacunarity", 1.0, 8.0), ("gain", 0.0, 1.0), ("warp", 0.0, 1e6)):
+    for key, low, high in (("frequency", 0.0, 1e6), ("lacunarity", 1.0, 100.0), ("gain", 0.0, 1.0), ("warp", 0.0, 1e6)):
         if _text(params, key):
             custom[key] = _num_param(params, key, 0.0, low, high)
     if _text(params, "octaves"):
-        custom["octaves"] = _int_param(params, "octaves", 5, 1, 10)
+        custom["octaves"] = _int_param(params, "octaves", 5, 1, 32)
     if custom and preset != "custom":
         raise RunFailed(f"{', '.join(sorted(custom))} shape the noise of preset custom only; "
                         "add --set preset=custom, or drop them")
@@ -107,9 +107,9 @@ def settings(params: dict, image_size: int | None = None) -> dict:
         "target": target, "preset": preset, "size": size, "region_size": region_size,
         "size_m": size_m, "height_m": height_m, "cell_m": size_m / (size - 1), "exponent": exponent,
         "erosion": erosion, "seed": seed, "name": name,
-        "feature_scale": _num_param(params, "feature_scale", 1.0, 0.05, 20.0),
-        "slope_rock": _num_param(params, "slope_rock", 35.0, 5.0, 85.0), "snow_height": snow,
-        "sand_height": sand, "custom": custom, "raw_size": _int_param(params, "raw_size", 0, 0, 8192),
+        "feature_scale": _num_param(params, "feature_scale", 1.0, 0.0001, 10_000.0),
+        "slope_rock": _num_param(params, "slope_rock", 35.0, 0.0, 90.0), "snow_height": snow,
+        "sand_height": sand, "custom": custom, "raw_size": _int_param(params, "raw_size", 0, 0, 65_536),
         "preview": _text(params, "preview").lower() not in FALSE, "godot_folder": folder,
         "timeout": _num_param(params, "timeout", 300.0, 10.0, 86_400.0),
     }
