@@ -5,7 +5,7 @@ record: a score expires with its version, and what was not run again is listed a
 not a target or a ceiling; raise or lower it when you have better evidence.
 
 Version: 0.31.0
-Commit: @COMMIT@
+Commit: ebaccfd
 Date: 2026-12-23
 Assessor: owner session (Opus 5.6), from command runs and inspected pictures; an independent verifier in two rounds
 Verdict: usable-with-gaps
@@ -19,7 +19,7 @@ Bar: what an expert gets by driving Blender, ComfyUI and the engines by hand: As
 | Robustness (errors, edge cases, bad input) | 4 | cmd: the full suite on the release tree (`scripts/gate.py`; Blender, GIMP, Godot, Unreal, FFmpeg and local speech tests ran, 2 skipped as not applicable), result recorded in STATE.md. run: wrong views, args, `set`, names and switched-off scripts are refused before a job with the fix named; an independent verifier found 11 defects in the candidate (a review that outlived a changed sibling file, a project budget ignored on one base, a hidden picture, an inherited score in a guide, leftover caps); all were reproduced, fixed and retested. Finding that many in a finished candidate is why this is not a 5 |
 | Code and data health (structure, no dead or copied leftovers) | 4 | cmd: `ruff check src tests scripts --select E9,F` clean; the four step registries agree; script and workflow assets share one recorder and one GLB check with the recipes. Gap: `providers.py` and `cli.py` are about 2,000 lines each |
 | Install, docs and packaging (a stranger can use it) | 4 | cmd: `Install.ps1 -DryRun` names 0.31.0; `build_release.py` built the zip; locked-environment install tested. file: guides rewritten against the running commands. CI installs the zip on a clean Windows runner |
-| Evidence (what was really run or seen, not assumed) | 4 | the runs above; upstream blender-skills 2.1.2 (148 checks) and img2threejs `d4a6795` (59 tests) suites passed here. Not covered: see below |
+| Evidence (what was really run or seen, not assumed) | 4 | run: everything named above; upstream blender-skills 2.1.2 (148 checks) and img2threejs `d4a6795` (59 tests) suites passed here. Not covered: see below |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small
 gaps, 5 matches the bar. A 4 or 5 needs evidence from running, seeing or
