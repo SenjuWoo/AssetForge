@@ -359,6 +359,11 @@ class ProjectProfileTests(Tmp):
         fits = json.loads(run_cli(["probe", str(glb), "--json"], root).stdout)["facts"]["budget_fit"]
         self.assertEqual([row["target"] for row in fits], targets)
         self.assertNotIn("finish", json.loads(run_cli(["plan", "make my downtown sword"], root).stdout))
+        self.assertIn("--target godot ", json.loads(run_cli(["plan", "a sword for Godot4."], root).stdout)["finish"][0])
+        self.write("Roblox", {"extends": "roblox", "title": "Ours"})
+        targets = json.loads(run_cli(["brief", "--json"], root).stdout)["targets"]
+        self.assertEqual(targets, exporters.profile_ids(self.project))
+        self.assertEqual([name for name in targets if name.lower() == "roblox"], ["Roblox"])
 
     def test_a_malformed_profile_is_refused_before_anything_is_written(self):
         asset, _ = self.judged_asset()
@@ -436,7 +441,7 @@ class OpenLimits(unittest.TestCase):
         texts = {path.name: path.read_text(encoding="utf-8") for folder, kind in (("docs", "*.md"), ("src/assetforge/data/recipes", "*.json"))
                  for path in (ROOT / folder).glob(kind)}
         for name, text in texts.items():
-            for stale in ("-60..150", "10..400", "at most 8192", "up to 4096 images", "facings (1, 4, 8 or 16", "/10**", "quality bar"):
+            for stale in ("-60..150", "30..300", "30-300", "10..400", "at most 8192", "up to 4096 images", "facings (1, 4, 8 or 16", "/10**", "quality bar"):
                 self.assertNotIn(stale, text.lower() if stale == "quality bar" else text, name)
 
     def test_a_workflow_without_a_name_is_refused_before_a_job(self):

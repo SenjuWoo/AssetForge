@@ -38,7 +38,7 @@
     "mask_falloff": {
       "type": "string",
       "default": "100",
-      "description": "region mask height in percent of the preset band (30-300)"
+      "description": "region mask height in percent of the preset band (5-1000)"
     },
     "mask_center": {
       "type": "string",

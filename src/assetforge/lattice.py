@@ -22,7 +22,7 @@ Older names are accepted as aliases (REGION_ALIASES).
 horizontal scale and each band keeps its share of it (thighs 0.8x hips, the
 waist cinch -0.3x). `depth` is the front-to-back percent for 3D (and the
 vertical percent for pictures); 0 keeps each band's default ratio to its
-horizontal scale. `falloff` scales every band's width (30-300%).
+horizontal scale. `falloff` scales every band's width (5-1000%).
 """
 
 from __future__ import annotations
@@ -767,7 +767,7 @@ def validate_mask_params(params: dict) -> dict:
     raw_feather = params.get("mask_feather")
     feather = None
     if raw_feather not in (None, "", -1, "-1"):
-        feather = _percent("mask_feather", raw_feather, 0, 512)
+        feather = _percent("mask_feather", raw_feather, 0, 16384)
     edge = str(params.get("mask_edge") or "inside").strip().lower()
     if edge not in ("inside", "center"):
         raise LatticeError(f"mask_edge must be inside or center, got {edge!r}")

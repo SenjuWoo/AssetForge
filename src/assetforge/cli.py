@@ -493,7 +493,7 @@ def cmd_plan(args) -> int:
     if sources:
         result["input_from"] = sources
     engine = next((name for name in _profile_ids(project)
-                   if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", request, re.IGNORECASE)), None)
+                   if re.search(rf"(?<![\w-]){re.escape(name)}(?![a-z_-])", request, re.IGNORECASE)), None)
     if engine:
         # The part a request about an engine leaves unsaid: package for it, then prove the import.
         result["finish"] = [f"assetforge export <asset> --target {engine} --dry-run --json"] + (
@@ -1788,7 +1788,9 @@ def _profile_ids(project=None) -> list[str]:
     folders = [Path(__file__).resolve().parent / "data" / "profiles"]
     if project is not None:
         folders.append(project.root / "profiles")
-    return sorted({path.stem for folder in folders for path in folder.glob("*.json") if PROFILE_ID.match(path.stem)})
+    # The project's Roblox.json replaces the built-in roblox: both would export into one folder on Windows.
+    return sorted({path.stem.lower(): path.stem for folder in folders for path in sorted(folder.glob("*.json"))
+                   if PROFILE_ID.match(path.stem)}.values())
 
 
 JSON_HELP = "print JSON; errors become one {\"schema\":1,\"error\":{...}} object on stdout"

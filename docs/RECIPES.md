@@ -687,7 +687,7 @@ Rework an existing picture with a text prompt through comfy-forge's SwarmUI (img
 | `prompt` | string (required) | the edit instruction |
 | `creativity` | string 0..1 | `0.45` |
 | `mask_region` | lattice region name | `` (auto feathered inpaint mask; a `mask=` input wins) |
-| `mask_falloff` | percent of the preset band, 30..300 | `100` |
+| `mask_falloff` | percent of the preset band, 5..1000 | `100` |
 | `mask_center` | `x,y` fractions | `` (required for `mask_region=custom`) |
 | `mask_feather` | pixels | `-1` (1.8% of the short side, at least 6; `0` = hard edge) |
 | `mask_edge` | `inside`, `center` | `inside` (the feather stays inside the band) |

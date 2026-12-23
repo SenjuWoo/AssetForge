@@ -92,7 +92,8 @@ def _project_profiles(project: Project | None) -> dict[str, Path]:
 
 def profile_ids(project: Project | None = None) -> list[str]:
     """Export targets: the built-in profiles and the project's own profiles/*.json (which win by name)."""
-    return sorted({path.stem for path in profile_dir().glob("*.json")} | set(_project_profiles(project)))
+    names = [*(path.stem for path in profile_dir().glob("*.json")), *_project_profiles(project)]
+    return sorted({name.lower(): name for name in names}.values())
 
 
 def load_profile(profile_id: str, project: Project | None = None) -> dict:

@@ -399,7 +399,7 @@ class EditMasks(unittest.TestCase):
         self.assertEqual(effective.getpixel((8, 8)), 255)
 
     def test_mask_parameters_are_range_checked(self):
-        for bad in ({"mask_region": "custom"}, {"mask_falloff": "10"}, {"mask_feather": "9999"},
+        for bad in ({"mask_region": "custom"}, {"mask_falloff": "2"}, {"mask_feather": "-5"},
                     {"mask_edge": "out"}, {"mask_center": "1.5,0.5"}):
             with self.subTest(bad=bad), self.assertRaises(lattice.LatticeError):
                 lattice.validate_mask_params(bad)
