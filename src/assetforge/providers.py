@@ -1467,7 +1467,8 @@ def _detect_comfy(ctx: _Context) -> list[dict]:
                                     or "comfy-forge was not found; set COMFY_FORGE_ROOT or integrations.comfy_forge"),
         "capabilities": ["image.generate.delegated", "image.presets"] + (["music.generate.delegated"] if music else [])
                         + (["model3d.generate.delegated"] if model3d else []),
-        "details": {"presets": presets, "music": music, "model3d": model3d, "swarmui": state.get("swarm_root") or state.get("swarmRoot")},
+        "details": {"presets": presets, "music": music, "model3d": model3d,
+                    "workflow": bool(comfy and (comfy / "TOOLS" / "workflow.py").is_file()), "swarmui": state.get("swarm_root") or state.get("swarmRoot")},
         "use": "comfy-generate, texture-generate and sprite-generate render through its SwarmUI (started for the job when it is down); "
                "audio-music renders ACE-Step 1.5 songs and comfy-3d builds a model from a picture through its ComfyUI"
                + ("" if music or not comfy else " (this comfy-forge has no TOOLS/music.py; update it to 0.8.0 or later)")

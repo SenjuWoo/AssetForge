@@ -1,6 +1,8 @@
 # Recipes
 
-Recipes are declarative JSON. They name step kinds implemented in `src/assetforge/runner.py`; they cannot introduce shell commands or arbitrary code. Project recipes in `<project>/recipes/` override built-ins by id.
+Recipes are declarative JSON. They name step kinds implemented in `src/assetforge/runner.py`; a recipe file cannot introduce shell commands or code of its own. Project recipes in `<project>/recipes/` override built-ins by id. For work no recipe covers, write the Blender Python yourself and run it with [`blender-script`](#blender-script).
+
+Numbers in the parameter tables are defaults, not advice from the engine. Where a value is refused, the message names the format, engine or memory reason and the setting that moves it.
 
 ## `image-prep`
 
@@ -41,7 +43,7 @@ Use `--set resize=true` only when resampling every channel to the occlusion size
 
 ## `sprite-atlas`
 
-Pack every image in a folder (sorted by filename) into a grid. Frames are copied into the asset before the atlas is built, and `atlas.json` records the cell size, padding, columns and frame rectangles plus source hashes in the job record. Alpha is preserved. Limits: 4,096 frames, 8,192 px a side (what every target engine takes at default settings) and about 1 GiB of memory.
+Pack every image in a folder (sorted by filename) into a grid. Frames are copied into the asset before the atlas is built, and `atlas.json` records the cell size, padding, columns and frame rectangles plus source hashes in the job record. Alpha is preserved. A sheet may be up to 16,384 px a side (the largest Direct3D 12 texture; many games target 4,096 or 8,192) and may use 6 GiB of memory while it is built (`ASSETFORGE_IMAGE_MEMORY_GB` changes that). The number of frames is not limited.
 
 | Parameter | Type | Default |
 | --- | --- | --- |
@@ -52,7 +54,6 @@ Pack every image in a folder (sorted by filename) into a grid. Frames are copied
 assetforge run sprite-atlas --input path/to/frames --set columns=4
 ```
 
-Split larger sprite sets into multiple atlas jobs; nothing is silently dropped.
 
 ## `glb-inspect`
 
@@ -244,7 +245,6 @@ assetforge run blender-retopo-uv --input blend=asset.blend --set operation=texel
 
 `auto-retopo` creates `<name>_low` copies. `uv-pack` creates/packs UVs (and a lightmap UV2 when requested). `texel-density` reports density unless `target` is supplied, in which case it writes a scaled/repacked `.blend`. None of these recipes claims engine-import success or visual approval.
 
-
 ## `comfy-generate`
 
 Delegate one render to an installed comfy-forge.
@@ -322,7 +322,7 @@ assetforge run teardown-build --input my-machine            # a folder with main
 assetforge run teardown-build --input sims --set entry=pump-live
 ```
 
-- Input: a folder with `main.js`, or a folder of sims plus `entry=NAME` when the page imports sibling folders (upstream's own layout: `pump-live` imports `../pump-shared`). The whole input is copied into the asset with its layout; links are refused and the copy is capped at 2,000 files / 512 MiB.
+- Input: a folder with `main.js`, or a folder of sims plus `entry=NAME` when the page imports sibling folders (upstream's own layout: `pump-live` imports `../pump-shared`). The whole input is copied into the asset with its layout; links are refused, and a folder over 512 MB is taken for a mistake (`ASSETFORGE_TEARDOWN_MAX_MB` raises that).
 - Output: `outputs/teardown/dist/<entry>.html` (primary `page`), plus any files the build places beside it.
 - Evidence: `TEARDOWN-BUILD PASS` with the page size; `TEARDOWN-RENDER NOT_TESTED` because the page was not opened. `validate` adds `PAGE-001`: one file with a script and no network loads.
 
@@ -338,10 +338,10 @@ assetforge run teardown-film --input my-machine --set stills=0,2,4,6
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `entry` | | sim folder inside the input, as for `teardown-build` |
-| `to` | the sim's own duration | seconds to render (up to 600) |
+| `to` | the sim's own duration | seconds to render |
 | `fps` | `30` | 1-120 |
 | `size` | `1080x1350` | layout in CSS px; each side 16-3840 |
-| `stills` | | a comma list of seconds (up to 24) or `every:<step>`; writes `<entry>-sheet.png` instead of a video |
+| `stills` | | a comma list of seconds or `every:<step>`; writes `<entry>-sheet.png` instead of a video |
 
 - The entry must be a film page: one built on the kit runtime that publishes `window.SIM` (upstream's `<machine>-film`). A `-live` page is driven by hand and fails with a message saying so.
 - Needs teardown's Chromium (`npx playwright install chromium` in the teardown checkout) and, for video, FFmpeg.
@@ -410,11 +410,11 @@ Songs and instrumentals from style tags with ACE-Step 1.5, rendered by comfy-for
 | --- | --- | --- |
 | `tags` | (required) | genre, mood, instruments, production |
 | `name` | track | names the file and the asset |
-| `seconds` | 60 | 1-600 |
+| `seconds` | 60 | length; comfy-forge and the model decide what is too long |
 | `bpm`, `key`, `time_signature`, `language` | 120, C major, 4, en | musical settings passed to ACE-Step |
 | `instrumental` | false | `true` makes an instrumental even when lyrics are given; with no lyrics the track is instrumental anyway |
 | `loop` | false | make a seamless loop from the full-level bars, with the last bar crossfaded into the first (`AUDIO-LOOP`) |
-| `variant` | aio | comfy-forge variant (`aio`, `turbo`, `turbo-4b`, `xl-turbo`, `xl-sft`, `xl-base`); its weights must be installed by comfy-forge |
+| `variant` | (empty) | a music variant of the installed comfy-forge, whatever it offers; empty = comfy-forge's own default. A wrong name is answered with the list |
 | `steps`, `cfg` | variant default | sampler overrides |
 | `takes` | 2 | seeds tried. A take that fills the asked length beats one that stops early, and CLAP breaks ties |
 | `seed` | 0 | base seed |
@@ -432,10 +432,10 @@ Human motion from a text prompt through Kimodo-SOMA (isolated runtime, `assetfor
 | Param | Default | Meaning |
 | --- | --- | --- |
 | `prompt` | (empty, required) | what the person does |
-| `duration` | 5.0 | seconds, 0.5–60 |
-| `samples` | 1 | variants to generate, 1–8 |
+| `duration` | 5.0 | seconds; or one number per sentence of the prompt, for example `"3 2.5 4"` |
+| `samples` | 1 | variants to generate in one run |
 | `seed` | 0 | 0 lets Kimodo choose; a number makes the run reproducible |
-| `model` | `Kimodo-SOMA-RP-v1.2` | or `Kimodo-SOMA-SEED-v1.1` (the SMPL-X and G1 variants are not offered: different licence, robot output) |
+| `model` | `Kimodo-SOMA-RP-v1.2` | any model name the installed Kimodo knows. `motion-retarget` reads SOMA output; the SMPL-X and G1 models have their own licences and output formats |
 | `text_encoder_device` | `cpu` | the prompt encoder is an 8B model: on GPU Kimodo wants ~17 GB VRAM, on CPU generation stays under 3 GB |
 | `timeout` | 3600 | seconds |
 
@@ -586,11 +586,11 @@ Writes `outputs/frames/<name>_000.png` ... and `frames.json`.
 
 | Parameter | Type | Default |
 | --- | --- | --- |
-| `directions` | 1, 4, 8, 16 | `8` |
+| `directions` | facings, 1-360 (8 or 16 for most games) | `8` |
 | `pitch` | degrees above the ground | `30` |
 | `yaw` | degrees added to every facing | `0` |
-| `size` | frame px, 16-2048 | `128` |
-| `frames` | per animation, 1-64 | `8` |
+| `size` | frame px, 8-16384 | `128` |
+| `frames` | per animation | `8` |
 | `animations` | `all`, `none`, or names | `all` |
 | `engine` | `workbench`, `flat`, `eevee` | `workbench` |
 | `antialias`, `outline` | boolean | `true`, `false` |
@@ -602,7 +602,7 @@ Needs Blender. Writes the frames (evidence), `<name>-sheet.png` and `<name>-shee
 
 | Parameter | Type | Default |
 | --- | --- | --- |
-| `variant` | `pixal3d`, `pixal3d-multi`, `trellis2` | `pixal3d` |
+| `variant` | an image-to-3D variant of the installed comfy-forge; empty = its default | empty |
 | `budget`, `tris`, `texture` | as `mesh-gameready` | `game` |
 | `seed` | integer | `-1` (picked and recorded) |
 | `backend`, `url` | as `audio-music` | `auto` |
@@ -676,7 +676,7 @@ assetforge run mesh-jiggle --input character.blend --set regions=chest
 assetforge run mesh-jiggle --input character.blend --set regions=hair,skirt --set stiffness=45 --set damping=18
 ```
 
-Needs Blender. Writes a copy `.blend` with the secondary bones keyed, motion-strip previews across the range, and a report (drivers, keys baked, largest applied angle). `JIGGLE-VISUAL` stays `NOT_TESTED` until the strip is inspected and approved.
+Needs Blender. Writes a copy `.blend` with the secondary bones keyed, motion-strip previews across the range, and a report (drivers, keys baked, largest applied angle). `JIGGLE-VISUAL` stays `NOT_TESTED` until the strip has been looked at (`assetforge review`).
 
 ## `image-edit`
 
@@ -795,6 +795,61 @@ Outputs (every target): `<name>-height.png` (16-bit greyscale), `<name>-height.r
 
 Checks: `TERRAIN-SIZE` (legal for the target), `TERRAIN-FINITE`, `TERRAIN-RANGE` (FAIL when flat, WARNING under 25 % of the 16-bit range), `TERRAIN-SLOPE` (mean, p95, share over 45 degrees), `TERRAIN-SPLAT` (sums and coverage per layer), `TERRAIN-SEED` (seed and SHA-256 of the 16-bit heights: the same settings give the same hash), `TERRAIN-T3D` for `godot` (region files written, then the scene loaded in a second Godot process: heights at 5 probes within 2/65535 of the relief and control ids match after import and after reload), `TERRAIN-ENGINE` NOT_TESTED for `unreal` and `unity` (no engine import here; which image corner Unreal puts at minimum X/Y is not stated in Epic's docs, so compare the first import with the preview), `TERRAIN-VISUAL` NOT_TESTED (open the preview).
 
+## `comfy-workflow`
+
+Any workflow the installed ComfyUI can run, as a recorded asset: a template from its library (image, video, audio, speech, 3D, segmentation, upscale, inpaint), a workflow or API graph saved as `.json`, or the graph inside a PNG. No model is built in, so a new one works the day ComfyUI has it. Needs comfy-forge 0.20.0 or later, which finds templates and names their inputs:
+
+```bash
+comfy-forge workflow templates "image to video"      # which ones exist; --ready: only those that can run now
+comfy-forge workflow show NAME                       # what is missing, and every input `set` takes
+assetforge run comfy-workflow --input photo.png --set workflow=NAME --set "prompt=she turns and smiles" --set "set={\"duration\": 5}" --json
+```
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `media`, `media2`, `media3`, `media4` (inputs) | pictures, clips, sounds or models, each for the next loader of its kind | |
+| `graph` (input) | a workflow file instead of a template name | |
+| `workflow` | template name | empty |
+| `prompt` | the text that describes the result | empty |
+| `set` | JSON object of any other input | empty |
+| `seed` | a number, `random` or `keep` | empty (random for a template, the saved seed for a graph) |
+| `count` | runs, each with its own seed | `1` |
+| `backend`, `url`, `timeout` | as `audio-music`; seconds for each run | `auto`, empty, `3600` |
+
+Every saved file becomes an artifact by its type, with the graph that made it beside it. A GLB gets the structural checks; pictures and clips stay `GEN-VISUAL`, sounds `AUDIO-LISTEN` `NOT_TESTED` until reviewed. A missing model fails the job with its name: `comfy-forge workflow fetch NAME` lists the download. Workflows on a paid API are refused; run those with comfy-forge yourself. A GLB goes on to `mesh-gameready`, a sound to `audio-process`, a clip to `assetforge video`.
+
+## `blender-script`
+
+Your own Blender Python (`bpy`) as a tracked job: model, sculpt, rig, animate, simulate, bake, render or convert anything no other recipe covers. You get what every recipe gives: a project record, copies of the inputs, checks on the GLB, `look`, `review` and `export`.
+
+| Parameter | Type | Default |
+| --- | --- | --- |
+| `script` (input, required) | a `.py` file | |
+| `model` (input) | `.blend`, `.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`, `.ply`, opened before the script runs | |
+| `reference` (input) | any other file | |
+| `args` | JSON object, handed over as `AF.params` | empty |
+| `export` | `auto` (export the scene when the script wrote no GLB), `glb`, `none` | `auto` |
+| `startup` | `factory`, or `user` for your own add-ons and preferences | `factory` |
+| `gpu` | wait for AssetForge's GPU lock first (a Cycles render or bake) | `false` |
+| `timeout` | seconds | `3600` |
+
+The script runs in the output folder with one extra global, `AF`:
+
+```python
+import bpy, afblender                       # AssetForge's helpers import by name: afblender, meshkit, claykit, bakekit, sdf_field
+AF.source, AF.params, AF.inputs             # the opened model, the args, the other inputs
+AF.path("maps/base.png")                    # a path in the output folder
+AF.role("maps/base.png", "texture")         # mesh, texture, image, preview, audio, video, data or source
+AF.primary("hero.glb")                      # the file that is the result
+AF.report["leaves"] = 412                   # numbers kept in the job's report
+```
+
+```bash
+assetforge run blender-script --input script=tree.py --set "args={\"height\": 6}" --json
+```
+
+A script that raises fails the job and returns its traceback. The script is code with your rights, and Blender is not a sandbox: run only what you wrote or read. `ASSETFORGE_ALLOW_SCRIPTS=0` switches the recipe off. Over MCP use the `blender_script` tool, which takes the code as text.
+
 ## Custom recipes
 
 ```json
@@ -809,3 +864,16 @@ Checks: `TERRAIN-SIZE` (legal for the target), `TERRAIN-FINITE`, `TERRAIN-RANGE`
 ```
 
 The recipe is rejected if any step is not in the implementation set.
+
+## Judging a result: `look` and `review`
+
+A recipe measures what can be measured. Whether the result looks or sounds right is left open as a `*-VISUAL` or `*-LISTEN` check with `NOT_TESTED`. Close it with two commands:
+
+```bash
+assetforge look <asset|job|file> --json                  # pictures: model views, wireframe, animation strips, waveforms, clip frames
+assetforge review <asset> --verdict pass --by "<who>" --note "what was seen" --json
+```
+
+The judge may be a person or a model that opened the pictures; the record names which. It holds the SHA-256 of the files that were judged, so changing one opens the check again. `--verdict fail` blocks the export. A measured check cannot be overruled. `review` without a verdict lists what is still open.
+
+The `visual_review=approved` and `approval_note` parameters of the older recipes still work and mean the same thing, but they are given before the picture exists; `review` comes after it.

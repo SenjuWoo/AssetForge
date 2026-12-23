@@ -95,6 +95,11 @@ def brief(parser: argparse.ArgumentParser) -> dict[str, str]:
     return {c["command"]: c["help"] for c in commands(parser)}
 
 
+# A word list never knows tomorrow's task, so every plan also names the two routes without a fixed scope.
+OPEN = {"comfy-workflow": "any model or medium the installed ComfyUI can run (video, segmentation, a model released today)",
+        "blender-script": "anything Blender can do: write the Python, the result gets the same record, checks and look"}
+
+
 def plan(request: str, parser: argparse.ArgumentParser, prog: str, extra: list[dict] | None = None,
          limit: int = 5) -> dict:
     """Rank commands (and optional extra routes such as recipes) against a plain-language request.
@@ -110,5 +115,6 @@ def plan(request: str, parser: argparse.ArgumentParser, prog: str, extra: list[d
             for place, (total, c) in enumerate(ranked) if place < 3 or total >= ranked[0][0] * 0.3][:limit]
     return {"ok": True, "request": request, "matches": hits,
             "next": hits[0]["next"] if hits else f"{prog} capabilities",
+            "open": OPEN,
             "note": "ranked by words, not meaning: choose by the goal, from this list or from every recipe in `brief`"
                     + ("" if hits else ". Nothing matched: list every command with capabilities")}

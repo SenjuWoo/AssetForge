@@ -18,14 +18,15 @@ import tempfile
 from pathlib import Path
 
 from .. import adapters, audio
-from ..glb import validate_glb
 from ..recipes import RecipeError
 from ..util import run, safe_name, write_text
 from .base import Context, RunFailed, _gpu_render_turn, _provider
+from .glb import record_checks
 
 ROLES = ("mesh", "texture", "image", "preview", "audio", "video", "data", "source", "report")
 BY_SUFFIX = {".glb": "mesh", ".blend": "source", ".wav": "audio", ".ogg": "audio", ".mp3": "audio", ".flac": "audio",
-             ".mp4": "video", ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".json": "report"}
+             ".opus": "audio", ".m4a": "audio", ".mp4": "video", ".webm": "video", ".mov": "video", ".mkv": "video",
+             ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".gif": "image", ".json": "report"}
 
 
 def allowed() -> bool:
@@ -100,33 +101,8 @@ def _blender_script(ctx: Context) -> dict:
 def _collect(ctx: Context, out: Path, result: dict) -> dict:
     """Record what the script wrote, by the role it gave each file or the file's type."""
     files = [name for name in result["files"] if name != "script.log"]
-    roles = {}
-    for name in files:
-        role = (result.get("roles") or {}).get(name) or BY_SUFFIX.get(Path(name).suffix.lower(), "source")
-        if role not in ROLES:
-            raise RunFailed(f"AF.role gave {name} the role {role!r}; roles are {', '.join(ROLES)}")
-        roles[name] = role
-    meshes = [name for name in files if roles[name] == "mesh"]
-    given = result.get("roles") or {}
-    if meshes:
-        # A picture beside a model is a render of it unless the script says it is a texture.
-        roles.update({name: "preview" for name in files if roles[name] == "image" and name not in given})
-    if not any(role in ("mesh", "image", "texture", "audio", "video") for role in roles.values()):
-        raise RunFailed("the script finished but left nothing: no geometry in the scene and no file in AF.out")
-    checks = []
-    for name in files:
-        ctx.artifact(out / name, roles[name], name, save=False)
-        if roles[name] == "mesh" and name.lower().endswith(".glb"):
-            checks += [check["status"] for check in validate_glb(out / name)["checks"]]
-    primary = result.get("primary") or result.get("exported") or (
-        max(meshes, key=lambda name: (out / name).stat().st_size) if meshes else "")
-    for kind, wanted in (("mesh", ("mesh",)), ("image", ("texture", "image")), ("audio", ("audio",)), ("video", ("video",))):
-        chosen = primary if primary and roles.get(primary) in wanted else next(
-            (name for name in files if roles[name] in wanted), "")
-        if chosen:
-            ctx.asset.set_primary(kind, out / chosen)
-            if kind == "mesh":
-                ctx.outputs["mesh"] = out / chosen
+    checks, primary = record_files(ctx, out, files, result.get("roles") or {}, result.get("primary") or result.get("exported") or "",
+                                   "the script finished but left nothing: no geometry in the scene and no file in AF.out")
     ctx.report("script.json", {key: result.get(key) for key in ("report", "files", "exported", "seconds", "blender")})
     ctx.validation.append({"artifact": primary or files[0], "id": "SCRIPT-VISUAL", "status": "NOT_TESTED",
                            "detail": "a script made this; `assetforge look` shows it, `assetforge review` records the judgement"})
@@ -134,3 +110,34 @@ def _collect(ctx: Context, out: Path, result: dict) -> dict:
     return {"status": status, "detail": f"{len(files)} file(s) in {result.get('seconds')} s"
                                         + (f"; result {primary}" if primary else "")
                                         + ("; a GLB fails its structural checks" if status == "FAIL" else "")}
+
+
+def record_files(ctx: Context, out: Path, files: list[str], given: dict, primary: str, nothing: str) -> tuple[list[str], str]:
+    """Files of any kind a tool left in `out`, as artifacts with primaries. Returns the status of every GLB check and
+    the name of the result. `given` holds roles the maker chose; every other file goes by its type."""
+    roles = {}
+    for name in files:
+        role = given.get(name) or BY_SUFFIX.get(Path(name).suffix.lower(), "source")
+        if role not in ROLES:
+            raise RunFailed(f"AF.role gave {name} the role {role!r}; roles are {', '.join(ROLES)}")
+        roles[name] = role
+    meshes = [name for name in files if roles[name] == "mesh"]
+    if meshes:
+        # A picture beside a model is a render of it unless its maker says it is a texture.
+        roles.update({name: "preview" for name in files if roles[name] == "image" and name not in given})
+    if not any(role in ("mesh", "image", "texture", "audio", "video") for role in roles.values()):
+        raise RunFailed(nothing)
+    checks = []
+    for name in files:
+        ctx.artifact(out / name, roles[name], name, save=False)
+        if roles[name] == "mesh" and name.lower().endswith(".glb"):
+            checks.append(record_checks(ctx, out / name)["status"])
+    primary = primary or (max(meshes, key=lambda name: (out / name).stat().st_size) if meshes else "")
+    for kind, wanted in (("mesh", ("mesh",)), ("image", ("texture", "image")), ("audio", ("audio",)), ("video", ("video",))):
+        chosen = primary if primary and roles.get(primary) in wanted else next(
+            (name for name in files if roles[name] in wanted), "")
+        if chosen:
+            ctx.asset.set_primary(kind, out / chosen)
+            if kind == "mesh":
+                ctx.outputs["mesh"] = out / chosen
+    return checks, primary

@@ -25,7 +25,7 @@ The detail behind the README: what each capability has proven, which external pr
 | Rig and animation validation | VERIFIED | Joints, inverse bind matrices, skin weights and animation channels are consistent; deformation is not rendered |
 | Embedded texture budgets | VERIFIED | Sizes read from PNG, JPEG, WebP and KTX2 headers inside the GLB |
 | Mesh conversion | VERIFIED | Blender 5.3: rigged animated FBX and OBJ to GLB; other formats depend on the installed Blender build |
-| Lattice character reshaping | VERIFIED deformation, gated visual | `mesh-lattice` cage-before-Armature proven on a synthetic rigged capsule (band widening measured, modifier order checked) and on a real rigged character through the CLI; `image-lattice` cage warp measured per band. Both stay `LATTICE-VISUAL` `NOT_TESTED` until a person approves the comparison preview (`docs/LATTICE.md`) |
+| Lattice character reshaping | VERIFIED deformation | `mesh-lattice` cage-before-Armature proven on a synthetic rigged capsule (band widening measured, modifier order checked) and on a real rigged character through the CLI; `image-lattice` cage warp measured per band. Looks: `look` and `review` ([LATTICE.md](LATTICE.md)) |
 | Baked secondary motion (jiggle bones) | VERIFIED bake, gated visual | `mesh-jiggle` spring bake proven on an animated synthetic rig (secondary lag measured in evaluated vertices); real-character runs recorded per job. `JIGGLE-VISUAL` stays `NOT_TESTED` until the motion strip is inspected |
 | Motion retarget | VERIFIED transfer and engine import, gated visual | `motion-retarget` proven on a synthetic SOMA-named T-pose clip onto an A-pose Mixamo rig (knee bend lands on the right bone, arms follow the clip, source rig removed) and on a real Kimodo walk onto a Blender rig, imported by Godot 4 with the clip named. `RETARGET-VISUAL` stays `NOT_TESTED` until the strip is inspected |
 | Prompt picture editing | VERIFIED wiring, gated visual | `image-edit` drives comfy-forge img2img (`-InitImage`, source size, creativity) with before/after compare; stubbed-backend recipe test green. True instruction-edit models (Qwen-Image-Edit/FLUX Kontext) are not installed in the stack at release — pass one via `model=` once present. `EDIT-VISUAL` gated on inspection |
@@ -37,12 +37,12 @@ The detail behind the README: what each capability has proven, which external pr
 | Silhouette fidelity | VERIFIED | `measure-profile` on a synthetic photo (widths exact), `fidelity` IoU 0.97+ on a matching cube, FAIL (exit 5) on a wrong outline, 0.83 on a noised profile sculpt |
 | Game-ready mesh collapse | VERIFIED | `mesh-gameready` decimates a GLB in Blender to a named budget (default 20,000 triangles, Roblox's limit for one mesh; `character` 100,000), to your own `tris`, or not at all (`full`). Real Blender 5.3 runs: a 699,878-triangle GLB to 17,000 (official validator 0 errors) and the 21,856-triangle showcase sword to 16,951 (glTF checks PASS=14, FAIL=0). Engine import remains `NOT_TESTED` |
 | Blender background export | VERIFIED | Real Blender 5.3.0 (earlier 5.2.3); `blender-sample` and upstream export pipeline executed |
-| blender-skills catalog and routing | VERIFIED | 28 skills detected at upstream v2.1.1 (`164b01d`); CLI list/route tested on the 1.x and 2.x skill sets |
+| blender-skills catalog and routing | VERIFIED | 28 skills detected at upstream v2.1.2 (`04fbfe6`); CLI list/route tested on the 1.x and 2.x skill sets |
 | SDF sculpt and print checks | VERIFIED geometry, gated visual | `sdf-sculpt` on an open hollow test shape passes every `PRINT-*` check and the official glTF validator; its sealed twin fails `PRINT-VOIDS`; `print-qa` reads the stored rim from the `.blend` (Blender 5.3.1) |
 | Blender asset QA gate | VERIFIED | Upstream `blender-asset-qa`: 108 tris, 0 errors, 0 warnings; review sheets generated and explicitly approved after inspection |
 | Blender optimization and retopo/UV | VERIFIED | `blender-optimize` and `blender-retopo-uv` execute whitelisted `blender-game-optimization` and `blender-retopology-uv` scripts on real Blender; mutating operations create new `.blend` artifacts |
 | comfy-forge image generation | VERIFIED | `comfy-generate` and `texture-generate` through comfy-forge's running SwarmUI; starting SwarmUI for a job is covered by tests, not by a live run |
-| img2threejs probe | VERIFIED | Upstream v2.5.0 (`959fb8e`); technical probe only; reconstruction remains agent-driven |
+| img2threejs probe | VERIFIED | Upstream v2.5.0 (`d4a6795`); technical probe only; reconstruction remains agent-driven |
 | img2threejs spec-to-Three.js codegen | VERIFIED | Upstream deterministic generator; consumes an ObjectSculptSpec, not a raw image |
 | Roblox Studio import | NOT TESTED | No Studio run is automated |
 | img2threejs reconstruction | PLANNED | Image-to-spec review gates remain agent-driven |
@@ -58,14 +58,19 @@ The detail behind the README: what each capability has proven, which external pr
 | Engine MCP routes | VERIFIED read-only | `engines`: Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`, Unreal Assistant runs Claude Code/Codex/Cursor/OpenCode or a custom ACP agent), Unity-MCP and godot-mcp, with snippets for Claude, Codex, Antigravity, Hermes, Grok, Kimi; nothing is registered or started |
 | teardown simulator page | VERIFIED | Upstream example bundled through `teardown-build`; page opens offline (`PAGE-001`) |
 | teardown film | VERIFIED | Upstream example rendered to MP4 in headless Chromium through `teardown-film`; visual review stays `NOT_TESTED` |
-| Voice lines | VERIFIED | Qwen3-TTS designed a voice and cloned it for 3 lines, 100% Whisper word match; Dia and Kokoro lines also passed. Nobody listened: `AUDIO-LISTEN` stays `NOT_TESTED` |
+| Voice lines | VERIFIED | Qwen3-TTS designed a voice and cloned it for 3 lines, 100% Whisper word match; Dia and Kokoro lines also passed. How they sound was not judged |
 | Sound effects | VERIFIED | MOSS-SoundEffect v2 through `audio-sfx` with CLAP prompt scores; listening stays `NOT_TESTED` |
 | Audio finishing and checks | VERIFIED | Trim, fixed-gain loudness/peak levelling, encode; decode, level, true-peak, loudness, edge-silence and format checks |
 | Minecraft sound export | VERIFIED packaging | Ogg files plus `sounds.json` with numbered variants grouped; game load `NOT_TESTED` |
 | Music generation | VERIFIED | `audio-music`: ACE-Step 1.5 through comfy-forge, via a running SwarmUI backend and via a ComfyUI started for the job; instrumental and vocal takes passed CLAP and loudness checks. Listening and sung words stay `NOT_TESTED` |
 | FFmpeg | USED | Audio finishing and measurement; `teardown-film` encodes through it; `doctor` reports version and purpose |
 | ImageMagick | USED | `image-prep format=dds` writes DXT1/DXT5 with mipmaps through it |
-| Rig deformation preview, MCP, Graphite | PLANNED | Not implemented yet |
+| Look | VERIFIED | `assetforge look` on models (GLB, `.blend`, STL, OBJ, FBX, PLY; rigged and animated), sounds, clips, textures and whole assets on real Blender and FFmpeg; the sheets were opened and inspected |
+| Review | VERIFIED | `assetforge review`: a verdict closes the open look and listen checks, lapses when a judged file changes, blocks the export on `fail`, and cannot touch a measured check |
+| Any ComfyUI workflow | VERIFIED wiring | `comfy-workflow` ran a saved graph live through comfy-forge 0.20.0 (an input overridden, the saved pixels checked); file kinds, texts and refusals are tested against a stand-in. No generation model was run through it yet |
+| Your own Blender script | VERIFIED | `blender-script` on real Blender: scene export, own GLB, roles and report, a traceback for a failing script, refusal when switched off |
+| Project export profiles | VERIFIED | `<project>/profiles/<name>.json`, from nothing or `extends` a built-in one; used by `export`, `probe` and `brief` |
+| MCP server | VERIFIED | `assetforge mcp`: 16 tools over stdio, pictures returned as image content |
 
 `VERIFIED` means the behaviour was executed with recorded evidence. `IMPLEMENTED / UNVERIFIED` means code exists but the real integration was not exercised. A successful export is not proof that an asset works inside the target engine.
 
@@ -118,11 +123,11 @@ assetforge.cmd run blender-retopo-uv --input sculpt.blend --set operation=uv-pac
 assetforge.cmd export ASSET --target godot
 ```
 
-`blender-pipeline` builds a procedural crate, applies an upstream PBR preset, runs the **mandatory** `blender-asset-qa` gate, writes random/wire review sheets, exports GLB through upstream `blender-export-pipelines`, optimizes it and validates it. A QA error or unaccepted warning fails the job before delivery. Rendering the review sheets is not visual approval: `BLENDER-QA-VISUAL` stays `NOT_TESTED` until an explicit `--set visual_review=approved --set approval_note="..."` records the inspection. `blender-qa` applies the same gate to an existing `.blend`. `blender-optimize` and `blender-retopo-uv` expose the mesh-statistics, LOD generation, retopology, UV packing and texel-density scripts on an existing `.blend`; mutating operations write a new `.blend` artifact and leave the input untouched.
+`blender-pipeline` builds a procedural crate, applies an upstream PBR preset, runs the **mandatory** `blender-asset-qa` gate, writes random/wire review sheets, exports GLB through upstream `blender-export-pipelines`, optimizes it and validates it. A QA error or unaccepted warning fails the job before delivery. Rendering the review sheets is not a judgement: `BLENDER-QA-VISUAL` stays `NOT_TESTED` until someone looks and records it with `assetforge review`. `blender-qa` applies the same gate to an existing `.blend`. `blender-optimize` and `blender-retopo-uv` expose the mesh-statistics, LOD generation, retopology, UV packing and texel-density scripts on an existing `.blend`; mutating operations write a new `.blend` artifact and leave the input untouched.
 
 Blender 5.2+ is required. `BLENDER_EXE` selects the executable; detection also checks `PATH`, the Blender Foundation folders, the uninstall registry, every Steam library and a portable copy under a declared tool root. Blender MCP (pinned `mcp-for-blender` 2.7.0) is an optional live-editor route for agent chats: `providers` and `doctor` report whether `uvx` and a current addon (protocol 23) are present, and every AssetForge step still runs headless.
 
-Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed3523`) with Blender 5.3.0; v1.3.0 and v1.2.0 remain compatible. AssetForge finds a plain clone in a declared tool root, reports the detected release and revision, and never updates upstream automatically. Installation, Hermes `skills.external_dirs` setup, routing and the tested evidence are in [PROVIDERS.md](PROVIDERS.md).
+AssetForge finds a plain clone in a declared tool root, reports the detected release and revision, and never updates upstream automatically. The tested release, installation, Hermes `skills.external_dirs` setup and routing are in [PROVIDERS.md](PROVIDERS.md).
 
 ## Built-in recipes
 
@@ -130,7 +135,7 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | --- | --- |
 | `image-prep` | Inspect, resize/re-encode (PNG, JPEG, WebP, TGA, DDS with mipmaps) and thumbnail a raster image. |
 | `texture-pack` | Pack occlusion, roughness and metallic maps into an RGB ORM texture. |
-| `sprite-atlas` | Pack up to 256 images into a grid atlas with JSON frame metadata. |
+| `sprite-atlas` | Pack images into a grid atlas with JSON frame metadata. |
 | `texture-generate` | Prompt to a tileable PBR material through comfy-forge. |
 | `texture-tileable` | Make a picture repeat without a seam; the seam is measured (`TEX-SEAM`). |
 | `texture-pbr` | Normal (OpenGL or DirectX), height, roughness, occlusion, metallic and ORM from one colour map. |
@@ -138,7 +143,7 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `image-cutout` | Make a plain background transparent, trim, record the anchor. |
 | `pixel-art` | Downscale onto a palette (built-in, file, or picked colours). |
 | `sprite-slice` | Cut a sheet into frames by grid or by islands of pixels. |
-| `sprite-render` | Render a GLB as sprites: 1-16 facings at a camera pitch, every animation, sheet and anchors. |
+| `sprite-render` | Render a GLB as sprites: any number of facings at a camera pitch, every animation, sheet and anchors. |
 | `comfy-3d` | One picture to a game-ready GLB: comfy-forge image-to-3D, then the `mesh-gameready` collapse. |
 | `character-generate` (WIP) | Optional portrait-to-character route through CharBaby: body fit, repeatable GLB, master kept; not fully tested, visual review required. |
 | `mesh-convert` | FBX, OBJ, STL, PLY, glTF, USD, Alembic or `.blend` to one validated GLB through Blender; rigs and animations kept. |
@@ -148,6 +153,7 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `mesh-lattice` | Reshape a rigged `.blend`/GLB character (and Grease Pencil strokes) with a live Blender lattice cage, modifier before the Armature; optional baked GLB. |
 | `image-lattice` | Reshape a flat picture through a 2D B-spline lattice cage with the same region names. |
 | `mesh-jiggle` | Add baked secondary-motion bones (chest/hair/skirt) with painted weights and spring keys from the existing animation. |
+| `blender-script` | Your own Blender Python as a tracked job, for anything no recipe covers. |
 | `image-edit` | Rework a picture by prompt through comfy-forge img2img at native size, with before/after comparison. |
 | `blender-sample` | Headless Blender bevelled-cube export. Requires Blender. |
 | `blender-pipeline` | Procedural crate → PBR material → upstream QA gate → GLB export → optimize → validate. |
@@ -159,6 +165,7 @@ Upstream was tested at v1.3.1 (revision `b1b21dfb73bc40b874ebf2aa12645931bfed352
 | `blender-optimize` | Run whitelisted `blender-game-optimization` operations (`mesh-stats`, `make-lods`). |
 | `blender-retopo-uv` | Run whitelisted `blender-retopology-uv` operations (`auto-retopo`, `uv-pack`, `texel-density`). |
 | `comfy-generate` | One render through comfy-forge (SwarmUI started for the job when it is down); image to image with `--input init=`. |
+| `comfy-workflow` | Any workflow the installed ComfyUI can run (image, video, sound, 3D), as a recorded asset. |
 | `comfy-import` | Copy newest images from a comfy-forge output folder. |
 | `img2threejs-probe` | Run the external img2threejs technical image probe. |
 | `img2threejs-codegen` | Generate an editable Three.js factory from an ObjectSculptSpec through upstream img2threejs. |
@@ -195,7 +202,7 @@ Artifact paths in `asset.json` are project-relative and are validated against pa
 
 ## Security boundaries
 
-- Recipes are declarative JSON. They can only name implemented step kinds; they cannot inject shell commands or arbitrary code.
+- Recipes are declarative JSON. They can only name implemented step kinds; a recipe file cannot carry shell commands or code. The one recipe that runs code, `blender-script`, runs the file its caller passes, and `ASSETFORGE_ALLOW_SCRIPTS=0` switches it off.
 - External tools run through structured argument lists with explicit working directories and timeouts. AssetForge does not install them silently.
 - Asset inputs are copied into the project. Artifact paths are rejected if absolute, missing or outside the project, including `..` and symlink escapes.
 - Validation and export never claim an engine import was tested. `engine_import` is always `NOT_TESTED` until a real editor run is recorded.

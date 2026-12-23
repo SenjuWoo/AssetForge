@@ -1,19 +1,22 @@
-"""comfy-forge steps: image generation, masked image editing, import, and image-to-3D.
+"""comfy-forge steps: image generation, masked image editing, import, image-to-3D and any ComfyUI workflow.
 
 Moved out of runner.py unchanged; runner.HANDLERS maps step names to these functions.
 """
 
 from __future__ import annotations
 
+import json
 import secrets
 import shutil
 
 from pathlib import Path
 
 from .. import adapters, comfybackend, images, lattice
-from ..util import slugify
+from ..recipes import RecipeError
+from ..util import slugify, write_text
 from .base import _base, _provider, Context, IMAGE_SUFFIXES, ProviderMissing, RunFailed
 from .blender_skills import _blender_visual_review
+from .script import BY_SUFFIX, record_files
 
 
 def _comfykit_check(ctx: Context) -> dict:
@@ -324,3 +327,69 @@ def _comfyforge_model3d(ctx: Context) -> dict:
     ctx.validation.append({"artifact": model.name, "id": "GEN-VISUAL", "status": "NOT_TESTED",
                            "detail": "the model was generated from one picture, not looked at; the sides the picture does not show are guessed"})
     return {"status": "PASS", "detail": f"{model.name} ({result.get('triangles') or '?'} triangles, {variant}) through {how}"}
+
+
+def workflow_params(params: dict) -> dict:
+    """The `set` object of `comfy-workflow`, checked before a job exists."""
+    raw = str(params.get("set") or "").strip() or "{}"
+    try:
+        found = json.loads(raw)
+    except ValueError as exc:
+        raise RecipeError(f'set must be a JSON object, e.g. {{"duration": 5, "KSampler.steps": 30}}: {exc}') from None
+    if not isinstance(found, dict) or any("=" in key or isinstance(value, (dict, list)) for key, value in found.items()):
+        raise RecipeError('set must be a flat JSON object of input names and values, e.g. {"duration": 5, "KSampler.steps": 30}')
+    if int(params.get("count", 1)) < 1:
+        raise RecipeError("count must be 1 or more")
+    return found
+
+
+def _comfyforge_workflow(ctx: Context) -> dict:
+    """Any workflow the installed ComfyUI can run, recorded like every other asset."""
+    sets = workflow_params(ctx.params)
+    provider = _provider(ctx, "comfy-forge")
+    root = Path(provider["path"])
+    if not (root / "TOOLS" / "workflow.py").is_file():
+        raise ProviderMissing(f"comfy-forge {provider.get('version') or ''} has no TOOLS/workflow.py; update comfy-forge to 0.20.0 or later")
+    workflow = str(ctx.copied.get("graph") or ctx.params.get("workflow") or "").strip()
+    if not workflow:
+        raise RunFailed("name a workflow (--set workflow=NAME) or pass its file (--input graph=FILE.json)")
+    out = ctx.asset.path("outputs", "workflow").resolve()
+    if not out.is_relative_to(ctx.project.root.resolve()):
+        raise RunFailed("refusing to write comfy-forge output outside the project")
+    media = [ctx.copied[name] for name in ("media", "media2", "media3", "media4") if name in ctx.copied]
+    try:
+        with comfybackend.backend(root, str(ctx.params.get("backend") or "auto"), ctx.asset.path("work", "comfyui.log"),
+                                  explicit=str(ctx.params.get("url") or "")) as (url, how):
+            ctx.job.log(f"comfy-forge workflow: {how}")
+            result = adapters.comfy_workflow(
+                root, url, workflow, out, prompt=str(ctx.params.get("prompt") or ""), inputs=media, sets=sets,
+                seed=str(ctx.params.get("seed") or ""), count=int(ctx.params.get("count") or 1),
+                name=slugify(ctx.asset.manifest["name"]), timeout=float(ctx.params.get("timeout") or 3600))
+    except comfybackend.BackendError as exc:
+        raise ProviderMissing(str(exc)) from exc
+    files = [path.relative_to(out).as_posix() for path in (Path(item).resolve() for item in result["files"])]
+    if result.get("texts"):
+        write_text(out / "texts.txt", "\n\n".join(str(item) for item in result["texts"]) + "\n")
+        files.append("texts.txt")
+    given = {"texts.txt": "data"}
+    label = str(result.get("workflow") or workflow)
+    if files == ["texts.txt"]:
+        ctx.artifact(out / "texts.txt", "data", "texts.txt")
+        checks, primary = [], "texts.txt"
+    else:
+        checks, primary = record_files(ctx, out, files, given, "", f"workflow {label} saved no picture, model, sound or video "
+                                                                   f"AssetForge knows: {', '.join(files) or 'no file'}")
+    ctx.report("workflow.json", {"workflow": label, "backend": how, "comfy_forge": provider.get("version"), "set": sets,
+                                 "prompt": ctx.params.get("prompt") or None, "seeds": result.get("seeds"),
+                                 "files": files, "texts": result.get("texts"), "warnings": result.get("warnings")})
+    sound = [name for name in files if BY_SUFFIX.get(Path(name).suffix.lower()) == "audio"]
+    if len(sound) < len([name for name in files if name != "texts.txt"]):
+        ctx.validation.append({"artifact": primary or files[0], "id": "GEN-VISUAL", "status": "NOT_TESTED",
+                               "detail": "generated and not looked at: `assetforge look`, then `assetforge review`"})
+    if sound:
+        ctx.validation.append({"artifact": sound[0], "id": "AUDIO-LISTEN", "status": "NOT_TESTED",
+                               "detail": "generated and not listened to: `assetforge look`, then `assetforge review`"})
+    status = "FAIL" if "FAIL" in checks else "WARNING" if "WARNING" in checks or result.get("warnings") else "PASS"
+    return {"status": status, "detail": f"{label}: {len(files)} file(s) through {how}"
+                                        + (f"; {'; '.join(map(str, result['warnings']))[:300]}" if result.get("warnings") else "")
+                                        + ("; a GLB fails its structural checks" if "FAIL" in checks else "")}

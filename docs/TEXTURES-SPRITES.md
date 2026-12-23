@@ -110,7 +110,7 @@ Blender renders the model with a fixed orthographic camera and a transparent bac
 
 | Parameter | Meaning |
 | --- | --- |
-| `directions` | 1, 4, 8 or 16 facings. The first is `south`: the model faces the viewer. Then `south-east`, `east`, and so on round. `yaw` turns the whole set (45 with `directions=4` gives the four diagonals an isometric game uses). |
+| `directions` | Facings, usually 1, 4, 8 or 16; any number up to 360 (others are named by their angle). The first is `south`: the model faces the viewer. Then `south-east`, `east`, and so on round. `yaw` turns the whole set (45 with `directions=4` gives the four diagonals an isometric game uses). |
 | `pitch` | Camera height above the ground in degrees: 30 for 2:1 isometric, 35.264 for true isometric, 50 to 60 for top-down, 0 for a side view. |
 | `animations` | `all`, `none`, or names separated by commas. Each is sampled as a loop into `frames` frames. |
 | `engine` | `workbench` shaded and fast; `flat` the base colour with no shading; `eevee` lit, with materials and emission. |

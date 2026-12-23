@@ -155,10 +155,36 @@ class LookTests(Tmp):
         self.assertEqual(bad.returncode, 2, bad.stdout)
         self.assertIn("sideways", bad.stdout)
 
+    @unittest.skipUnless(BLENDER, "Blender is not installed")
+    def test_a_mesh_without_a_material_shows_its_form(self):
+        rows = ["solid s"]
+        for z, y in ((0, 0), (1, 1)):  # two steps, lit differently from the front and the top
+            for a, b, c in (((0, y, z), (2, y, z), (2, y, z + 1)), ((0, y, z), (2, y, z + 1), (0, y, z + 1)),
+                            ((0, y, z + 1), (2, y, z + 1), (2, y + 1, z + 1)), ((0, y, z + 1), (2, y + 1, z + 1), (0, y + 1, z + 1))):
+                rows += ["facet normal 0 0 0", "outer loop", *(f"vertex {p[0]} {p[1]} {p[2]}" for p in (a, b, c)), "endloop", "endfacet"]
+        path = self.dir / "steps.stl"
+        path.write_text("\n".join([*rows, "endsolid s"]), encoding="ascii")
+        done = run_cli(["look", str(path), "--views", "q34", "--size", "300", "--out", str(self.dir / "out"), "--json"], self.project.root)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        from PIL import Image
+
+        with Image.open(json.loads(done.stdout)["pictures"][0]["path"]) as sheet:
+            pixels = sheet.convert("L").tobytes()
+        self.assertLess(sum(value >= 250 for value in pixels) / len(pixels), 0.02, "blown out: no form can be judged")
+
+    def test_a_plan_always_names_the_open_routes(self):
+        for request in ("zzz qqq", "make a video of my character turning around", "a red sword"):
+            answer = json.loads(run_cli(["plan", request], self.project.root).stdout)
+            self.assertEqual([recipes.get(name)["id"] for name in answer["open"]], ["comfy-workflow", "blender-script"])
+        answer = json.loads(run_cli(["plan", "make a short video clip from this picture"], self.project.root).stdout)
+        self.assertIn("comfy-workflow", [match["id"] for match in answer["matches"]])
+
     def test_the_view_names_are_the_renderers_own(self):
-        source = (ROOT / "src" / "assetforge" / "data" / "blender" / "look.py").read_text(encoding="utf-8")
-        angles = re.search(r"^ANGLES = \{(.*?)^\}|^ANGLES = \{(.*?)\}$", source, re.S | re.M)
-        names = re.findall(r"\"(\w+)\":\s*[(]", angles.group(1) or angles.group(2))
+        scripts = ROOT / "src" / "assetforge" / "data" / "blender"
+        names = []  # both tables: look's ANGLES extends the clay kit's VIEWS; bpy cannot be imported here
+        for file, table in (("claykit.py", "VIEWS"), ("look.py", "ANGLES")):
+            found = re.search(table + r" = \{(.*?)\}$", (scripts / file).read_text(encoding="utf-8"), re.S | re.M)
+            names += re.findall(r'"(\w+)":\s*\(', found.group(1))
         self.assertEqual({*names, "closeup", "wire"}, set(look.VIEW_NAMES))
         self.assertEqual([look.bad_view(v) for v in ("q34,-30:15,45.5:0", "q34, nope", "")], ["", "nope", ""])
 

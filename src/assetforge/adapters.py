@@ -898,6 +898,42 @@ def check_variant(root: Path, tool: str, wanted: str) -> str:
     return wanted
 
 
+def comfy_workflow(root: Path, url: str, workflow: str, out_dir: Path, *, prompt: str = "", inputs: list[Path] = (),
+                   sets: dict | None = None, seed: str = "", count: int = 1, name: str = "", timeout: float = 3600) -> dict:
+    """Run comfy-forge's `TOOLS/workflow.py run` (stdlib only): any template, workflow file or saved graph the
+    installed ComfyUI can run. Returns its closing JSON line with `files` as paths inside `out_dir`. Workflows on a
+    paid API are refused by comfy-forge, because `--paid` is never passed."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    command = [sys.executable, str(root / "TOOLS" / "workflow.py"), "run", workflow, "--url", url, "--no-start", "--json",
+               "--out", str(out_dir), "--count", str(int(count)), "--timeout", str(int(timeout))]
+    command += [f"--prompt={prompt}"] if prompt else []
+    command += ["--input", *(str(path) for path in inputs)] if inputs else []
+    command += [f"--set={key}={value if isinstance(value, str) else json.dumps(value)}" for key, value in (sets or {}).items()]
+    command += [f"--seed={seed}"] if seed else []
+    command += [f"--name={name}"] if name else []
+    result = run(command, timeout=timeout * max(1, int(count)) + 300, cwd=root)
+    if result.get("timed_out"):
+        raise AdapterError(f"comfy-forge workflow timed out after {timeout:g}s a run")
+    lines = [line for line in (result.get("stdout") or "").splitlines() if line.strip()]
+    data = None
+    for line in reversed(lines):
+        if line.lstrip().startswith("{"):
+            try:
+                data = json.loads(line)
+            except ValueError:
+                data = None
+            break
+    if result["returncode"] != 0 or not isinstance(data, dict) or not data.get("ok"):
+        reason = ((data or {}).get("error") or {}).get("message") if isinstance(data, dict) else ""
+        reason = reason or "; ".join(line.strip() for line in lines if line.startswith(("FAIL", "UNVERIFIED", "error")))
+        raise AdapterError(f"comfy-forge workflow exited {result['returncode']}: {reason or _tail(result)}")
+    files = [Path(str(item)) for item in data.get("files") or []]
+    if any(not item.is_file() or not item.resolve().is_relative_to(out_dir.resolve()) for item in files):
+        raise AdapterError("comfy-forge workflow reported a file that is not in the assigned folder")
+    data["files"] = files
+    return data
+
+
 def comfy_model3d(root: Path, url: str, image: Path, out_dir: Path, variant: str = "", name: str = "",
                   seed: int | None = None, timeout: float = 3600) -> dict:
     """Run comfy-forge's `TOOLS/model3d.py generate` (stdlib only, so

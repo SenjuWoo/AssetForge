@@ -106,8 +106,8 @@ subject; pose-heavy art wants `region=custom` with an explicit `center=`.
 Evidence is measured, not eyeballed by the tool: each band reports the
 subject's extent (pixels from the border colour) inside the band before and
 after, as `LATTICE-2D`. The picture itself is `LATTICE-VISUAL` `NOT_TESTED`
-until a person looks at the comparison preview and re-runs with approval —
-the same rule as every other visual recipe here.
+until someone looks at the comparison preview and records it with
+`assetforge review`, the same rule as every other visual recipe here.
 
 ## Limits, stated plainly
 
@@ -175,7 +175,7 @@ assetforge run mesh-jiggle --input character.blend --set bones=spine,chest
 - Output is a copy `.blend` (source untouched), motion-strip previews at
   frames across the range, and a report (drivers, secondaries, keys baked,
   largest applied angle). `JIGGLE-VISUAL` stays `NOT_TESTED` until the
-  strip is inspected and the run repeated with approval — a still strip
-  can prove keys exist, not that the motion feels right.
+  strip has been looked at and `assetforge review` records it. A still strip
+  proves that keys exist, not that the motion feels right.
 - A character with no animation bakes rest keys (the spring has nothing to
   chase); animate first, jiggle second.

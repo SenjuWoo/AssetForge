@@ -52,7 +52,7 @@ A lines file is a text file with one `name: text` line per sound. A JSON object 
 - **`dia`**. Use it for nonverbal sounds written in parentheses: `(laughs)`, `(gasps)`, `(sighs)`, `(screams)`, `(coughs)`. It takes a reference the same way, so a voice designed by Qwen3-TTS can carry over (the `reference.wav` in the voice asset's `work/voice/` folder). Dia's takes vary more than Qwen3-TTS's, so give it more takes.
 - **`kokoro`**. Use it for fast preset voices such as `af_heart`, `af_bella`, `bf_emma` and `am_adam`. The first letter of the voice name sets the accent (`a` American, `b` British). It runs on a CPU, so it fits quick placeholders and narration.
 
-Each line gets `takes` attempts (default 3; 1 for Kokoro). Whisper transcribes every take, and the take whose words match the text best wins. Length, dead air, clipping and pitch distance from the reference break ties. All takes stay in the asset as `audio-take` artifacts, so a person can pick a different one.
+Each line gets `takes` attempts (default 3; 1 for Kokoro). Whisper transcribes every take, and the take whose words match the text best wins. Length, dead air, clipping and pitch distance from the reference break ties. All takes stay in the asset as `audio-take` artifacts, so you can pick a different one.
 
 ## Sound effects
 
@@ -129,7 +129,7 @@ Exit codes: 0 ok, 3 input missing, 4 FFmpeg missing, 6 FFmpeg failed or the requ
 | AUDIO-TAKE | WARNING: the chosen take could not be finished, so the next-best take was used; names the take and why |
 | AUDIO-FINISH | FAIL: no take of this item could be finished (all silent after trimming, or refused by FFmpeg). The rest of the batch is still finished; redo this item |
 | AUDIO-TAIL | SFX (`tail=warn` or `trim`): WARNING when a second hit starts after the sound fell at least 35 dB under its peak and climbs back at least 15 dB, to within 30 dB of the peak; PASS for one event or after `tail=trim` cut it. Calibrated on 15 finished MOSS takes from one game: it found a stray hit in 5 of the 9 a person shortened by ear (the other 4 have no re-rise after the decay) and flagged none of the 6 kept whole nor any hand-cut file. Ripples inside one sound (a splat, a rumble) do not count |
-| AUDIO-LISTEN | Always NOT_TESTED: no person listened |
+| AUDIO-LISTEN | NOT_TESTED until someone listened and recorded it with `assetforge review`. `assetforge look` draws the waveform and spectrogram; the MCP `look` tool returns the sound itself with `audio=true` for a model that can hear |
 
 These checks show the file is well-formed, sits at sane levels, and says the words or roughly fits the prompt. They do not show that it sounds good or fits the game. Listen before you ship. A FAIL on AUDIO-ASR usually means the model babbled or swallowed a word: run more takes, or rephrase the line.
 

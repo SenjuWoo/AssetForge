@@ -12,7 +12,7 @@ assetforge probe <file> --json  (when you already have a file)
 assetforge plan "<plain-language goal>"
 ```
 
-`brief` answers, in under 8 KB: the tool `state` (`READY`, `DEGRADED`, `BLOCKED`), the project folder (or that there is none), which providers are ready and which are missing (ids; `doctor --json` names each fix), every recipe in one line (`id`, title, whether it can run here and what it needs), the command names, the export targets, the `engines` list (Unreal 5.9, Unity 6, Godot 4 with each live-MCP route), the exit codes, the workflow, and `next` — the first command to run. It replaces reading `doctor` + `capabilities` + `providers` + `recipes` at the start of every session; those commands still exist.
+`brief` answers, in under 8 KB: the tool `state` (`READY`, `DEGRADED`, `BLOCKED`), the project folder (or that there is none), which providers are ready and which are missing (ids; `doctor --json` names each fix), every recipe in one line (`id`, title; `needs` only when something it uses is missing here), the command names, the export targets, the `engines` list (Unreal 5.9, Unity 6, Godot 4 with each live-MCP route), the exit codes, the workflow, and `next` — the first command to run. It replaces reading `doctor` + `capabilities` + `providers` + `recipes` at the start of every session; those commands still exist.
 
 ## Output size and shape
 
@@ -23,6 +23,17 @@ assetforge plan "<plain-language goal>"
 Provider detection probes about a dozen tools and mostly waits on their `--version` answers. The discovery commands (`brief`, `capabilities`, `providers`) reuse the result for two minutes, keyed on the environment detection reads (PATH, tool roots, `*_ROOT` variables, the project file). `--refresh` re-detects; `doctor` and recipe runs always detect fresh, so a tool installed a minute ago is never hidden from the command that matters.
 
 `recipes --search "<words>"` filters recipes by every word appearing in the id, title, description, steps or params; `recipes --json` prints one row per recipe (id, title, input kind); `--compact` adds the parameter names; `--full` prints every contract. `recipes show <id>` is one full contract.
+
+## Look, judge, or write it yourself
+
+```text
+assetforge look <asset|job|file ...> --json        pictures of any result; the paths are in the answer
+assetforge review --json                           every asset with an open look or listen check
+assetforge review <asset> --verdict pass --by "<model or person>" --note "what was seen" --json
+assetforge run blender-script --input script=FILE.py [--input model=FILE] --json
+```
+
+A run that ends with `*-VISUAL` or `*-LISTEN` `NOT_TESTED` is waiting for judgement, and you may give it if you opened the pictures: `look` first, `review` second. Judge against the request, not against AssetForge's defaults. When no recipe fits, `blender-script` runs your own Blender Python with the same records, checks and export ([RECIPES.md](RECIPES.md#blender-script)).
 
 ## Detached jobs
 
@@ -38,6 +49,8 @@ assetforge cancel <job> --json                stop it and every tool it started
 ```
 
 The record (`<project>/.assetforge/jobs/<id>/job.json`, schema `schemas/job.schema.json`) carries `status` (`QUEUED` → `RUNNING` → `SUCCEEDED`/`FAILED`/`CANCELLED`), the worker `pid` and `host`, the `current` step (set before a step starts, so a poll can see where a long step is), each step's outcome, and `exit_code` — what the worker process returned. The worker's own `--json` answer lands in `result.json` beside the record, its stderr in `worker.log`. Foreground `run --json` keeps its historic shape and gains a `summary` key with the same compact view.
+
+A job that waits for the GPU says so: `waiting` in the record and the compact view names the job that holds the lock. `ASSETFORGE_GPU_LOCK=<file>` gives a second card its own lock.
 
 `status --wait` exits `0` while the job is still running (`"done": false` in the answer) and with the job's exit code once it finishes, so a script can poll in a loop without parsing. Liveness is judged only for jobs recorded on the current host: a pid means nothing from another machine. When the worker is gone and the record never finished, `status` closes it as `FAILED` and names why ("worker process N exited without finishing the job"), instead of leaving it `RUNNING` forever. `cancel` on a finished job reports its state; on a job whose worker this machine cannot reach it says so rather than pretending.
 
@@ -63,9 +76,12 @@ Tools (all prefixed `assetforge_` by hosts):
 | `plan` | Route a plain-language request to fitting recipes and commands. |
 | `probe` | Inspect a file/folder; names the recipes that fit. |
 | `recipe` | No args: every recipe in one line. `id`: one full contract. `search`: word filter. |
-| `run_recipe` | Start a recipe detached and wait up to `wait_s` (default 20, max 45). Returns the compact job view; poll `job` after. |
+| `run_recipe` | Start a recipe detached and wait up to `wait_s` (default 20; keep it under your host's own tool timeout). Returns the compact job view; poll `job` after. |
 | `job` | A job's compact view. `wait_s` polls, `tail` adds log lines. No id = latest job. |
 | `cancel` | Stop a running job and its tool tree. |
+| `look` | See a result: an asset, a job, a file or several, returned as images (model views, wireframe, animation strips, waveform and spectrogram, clip frames). `audio=true` returns the sound itself. |
+| `review` | Without a verdict: what still needs a look or a listen. With `verdict`, `by` and `note`: record it. |
+| `blender_script` | Run Blender Python you write as a tracked job (`code` or `path`, `args`, `model`). An error returns the traceback. Marked destructive, so a host can ask first; `ASSETFORGE_ALLOW_SCRIPTS=0` removes the ability. |
 | `validate` / `export` | Typed forms of the CLI commands. |
 | `doctor` / `capabilities` | Health by cause; the command list (full listing with `full=true`). |
 | `engines` | Installed game engines (Unreal 5.9, Unity 6, Godot 4) and their live-MCP routes; `print_config=true` returns the per-agent registration snippets. Read-only: registers nothing. |

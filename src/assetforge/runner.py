@@ -28,7 +28,8 @@ from .steps.blender import (_blender_clay_sheet, _blender_convert, _blender_flat
 from .steps.blender_skills import (_blender_skills_build, _blender_skills_export, _blender_skills_material, _blender_skills_qa,
                                    _blender_skills_run)
 from .steps.charbaby import check_character, generate_character
-from .steps.comfy import _comfyforge_model3d, _comfykit_check, _comfykit_edit, _comfykit_generate, _comfykit_import
+from .steps.comfy import (_comfyforge_model3d, _comfyforge_workflow, _comfykit_check, _comfykit_edit, _comfykit_generate,
+                          _comfykit_import, workflow_params)
 from .steps.glb import _glb_compare, _glb_inspect, _glb_optimize, _glb_validate
 from .steps.image import (_gimp_cutout, _gimp_text, _image_atlas, _image_convert, _image_cutout, _image_finish, _image_inspect,
                           _image_lattice, _image_pack_orm, _image_pbr, _image_pixelate, _image_slice, _image_thumbnail, _image_tileable)
@@ -166,6 +167,7 @@ HANDLERS = {
     "audio.finish": _audio_finish,
     "comfyforge.music": _comfyforge_music,
     "comfyforge.model3d": _comfyforge_model3d,
+    "comfyforge.workflow": _comfyforge_workflow,
     "charbaby.generate": generate_character,
     "charbaby.check": check_character,
     "motion.generate": _motion_generate,
@@ -270,6 +272,7 @@ STEP_PROVIDERS = {
     "comfykit.edit": ["comfy-forge"],
     "comfyforge.music": lambda params: ["comfy-forge"] + (["audio-sfx?"] if params.get("check", True) else []),
     "comfyforge.model3d": ["comfy-forge"],
+    "comfyforge.workflow": ["comfy-forge"],
     "charbaby.generate": ["charbaby", "blender"],
     "charbaby.check": [],
     "motion.generate": ["kimodo"],
@@ -318,6 +321,8 @@ def _check_params(recipe: dict, params: dict) -> None:
         raise RecipeError("character-generate timeout must be positive")
     if "blender.script" in recipe.get("steps", []):
         script_step.check_params(params)
+    if "comfyforge.workflow" in recipe.get("steps", []):
+        workflow_params(params)
     if "blender.gameready" in recipe.get("steps", []):
         try:
             gameready.resolve_budget(str(params.get("budget") or "game"), int(params.get("tris") or 0),

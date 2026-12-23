@@ -24,11 +24,14 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Baked secondary motion.** `mesh-jiggle` adds secondary bones under chest/hair/skirt drivers, paints their weights, and bakes a spring simulation to rotation keys driven by the existing animation — follow-through motion with no addon at runtime. Band centres can follow the skeleton itself (`anchor=bones` on `mesh-lattice`, VRM/Daz/Rigify names recognised), which is what makes the presets survive VRoid proportions; the VRM Add-on (`blender-vrm-addon` provider) is detected read-only.
 - **Motion from words, on your own rig.** `motion-generate` turns a prompt into a BVH clip (Kimodo-SOMA, local); `motion-retarget` puts any BVH on your rigged character and exports an animated GLB. The clip's rest pose is aligned to the character's first (Kimodo's SOMA rest, T-pose clips on A-pose rigs, clips facing another way), limbs are matched by skeleton structure where names mislead, and the motion is keyed back with its drift measured.
 - **Sculpts from code, checked for printing.** `sdf-sculpt` builds a model from a JSON tree of signed-distance shapes (smooth unions, crease cutters, hollow shells with an open rim), rejects a broken field before meshing, and writes a `.blend`, an STL, a GLB and clay previews. `print-qa` checks any mesh for printing with no triangle cap: watertight, sealed voids, inverted parts, islands, holes through a hollow wall. `blender-clay-sheet` renders clay views beside the reference; `blender-flatten` exports procedural materials as flat glTF values. Details in [docs/SCULPT.md](docs/SCULPT.md).
-- **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle in 1 to 16 facings, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
+- **Sprites from 3D.** `sprite-render` draws a GLB at your game's camera angle from as many sides as you ask for, every animation, one shared scale, with a sheet and per-frame anchors. `pixel-art`, `image-cutout` and `sprite-slice` finish the job.
 - **Materials from words or pictures.** `texture-generate` turns a prompt into a tileable PBR set through comfy-forge; `texture-tileable` and `texture-pbr` do the same to a picture you already have, with no model at all; `texture-procedural` exports a Material Maker node graph (43 examples included) as engine-ready maps and a material file for Godot, Unity, Unreal, Blender or glTF.
 - **Collision that is proven, not guessed.** `mesh-collision` adds convex hulls Godot imports as collision; `physics-check` drops the asset in headless Godot with Jolt Physics and checks it is stable, does not tunnel through the floor and comes to rest. `navmesh-check` bakes a Recast navmesh over a level and checks it is connected and every spawn point can reach the rest. `glb-web` packs a GLB for browsers (meshopt, KTX2/WebP) and proves it decodes.
 - **Terrains for any engine.** `terrain-generate` samples Godot's FastNoiseLite into mountains, hills, plains or islands with thermal erosion, and writes a 16-bit heightmap, splat weights, a normal map and a preview laid out for Unreal (Landscape sizes, weightmaps, scale), Unity (an editor importer script) or Godot (Terrain3D regions and a scene, reloaded in Godot as proof).
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded.
+- **See it, then judge it.** `look` turns any result into pictures: a model from several sides with its wireframe and a strip per animation, a sound as waveform and spectrogram, a clip as timed frames. `review` records the verdict, who gave it and the exact files it was about, and it lapses when they change. A person or an AI model can do both.
+- **Your own Blender code, same guarantees.** `blender-script` runs Blender Python that you or your agent wrote as a normal job, with records, checks, previews and engine export, for everything no recipe covers.
+- **No built-in ceiling.** Budgets, sizes, lengths and counts are defaults you can change. Model names and variants come from the tools you have installed, and `comfy-workflow` runs any ComfyUI workflow, so a new model works without an AssetForge update. Only format, engine and memory facts are refused, with the reason.
 - **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot or Unreal to prove it.
 - **JSON everywhere.** Every command takes `--json` (`mcp` and `gimp-mcp` are the exceptions: they are stdio servers). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}, "fix": ..., "next": ...}` envelope on stdout, stderr empty, with the message, the exit code, what to do and the exact command to run next; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
 - **One command proves it works.** `assetforge verify` runs every self-check (payload, recipe tables, a real end-to-end run in a temporary project, each provider's probe) and ends with a `failures` list; `--quick` is the few-second version for iterating.
@@ -78,7 +81,7 @@ The installer needs Python 3.11 or newer (`python` or the `py` launcher) and wri
 | Node.js (+ glTF-Transform, Khronos validator in `.tools`) | `glb-optimize`, official glTF conformance, the `glb-web` decode check |
 | [gltfpack](https://github.com/zeux/meshoptimizer) 1.3 (`assetforge tool-setup gltfpack`) | `glb-web` |
 | [Terrain3D](https://github.com/TokisanGames/Terrain3D) 1.1.0 (`assetforge tool-setup terrain3d`) | `terrain-generate --set target=godot` |
-| comfy-forge | `texture-generate`, `sprite-generate`, `comfy-generate`, `comfy-3d`, `audio-music` |
+| comfy-forge | `texture-generate`, `sprite-generate`, `comfy-generate`, `comfy-3d`, `comfy-workflow`, `audio-music` |
 | Godot 4 (4.4+ for Jolt) | `engine-check` (headless import and load), `physics-check` and `mesh-collision` (Jolt drop test), `navmesh-check` (Recast bake), `terrain-generate` (FastNoiseLite sampling) |
 | [Material Maker](https://github.com/RodZill4/material-maker) 1.8 (`assetforge material-maker-setup`) | `texture-procedural` |
 | Unreal Engine 5.9 | `engine-check --engine unreal` (headless Interchange import); built-in Unreal MCP route reported by `engines` |
@@ -100,6 +103,8 @@ assetforge run mesh-gameready --input mesh=model.glb
 assetforge run sprite-render --input model.glb --set directions=8 --set pitch=30
 assetforge run texture-generate --set "prompt=worn oak floor planks" --set name=oak-planks
 assetforge run audio-sfx --set "prompt=a steel sword swinging through the air" --set name=swing
+assetforge look ASSET                               # pictures of the result, whatever it is
+assetforge review ASSET --verdict pass --by me --note "clean silhouette, no seams"
 assetforge validate ASSET --json                    # or a loose .glb path, no project needed
 assetforge export ASSET --target godot --dry-run --json
 assetforge engine-check model-gameready.glb          # Godot 4 imports and loads it
@@ -119,7 +124,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 
 ## Recipes
 
-53 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+54 built-in recipes, all declarative JSON. The full table with every parameter is in [docs/RECIPES.md](docs/RECIPES.md); the evidence behind each one is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
 
 | Need | Recipe |
 |---|---|
@@ -137,6 +142,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | Edit a picture by prompt | `image-edit` (comfy-forge/SwarmUI img2img at native size; chain after `image-lattice` to repaint stretched shading) |
 | A 3D model from a picture | `comfy-3d` |
 | A rigged character base from a portrait (WIP, optional) | `character-generate` |
+| Anything else in Blender, in your own Python | `blender-script` ([docs/RECIPES.md](docs/RECIPES.md#blender-script)) |
 | Sprites of a 3D model | `sprite-render` |
 | A sprite from words | `sprite-generate`, then `pixel-art` for a pixel game |
 | A sprite from a picture | `image-cutout`, `pixel-art`, `sprite-slice`, `sprite-atlas` |
@@ -153,6 +159,7 @@ The same recipes on the same sword, from a separate run with larger frames, laid
 | Voice lines, effects, music | `audio-voice`, `audio-sfx`, `audio-music`, `audio-process` |
 | Blender skills pipeline and QA gate | `blender-pipeline`, `blender-qa`, `blender-optimize`, `blender-retopo-uv`, `blender-sample` |
 | comfy-forge renders | `comfy-generate`, `comfy-import` |
+| Any other ComfyUI workflow: video, speech, segmentation, a model released today | `comfy-workflow` |
 | img2threejs and teardown | `img2threejs-probe`, `img2threejs-codegen`, `teardown-build`, `teardown-film` |
 
 ![Terminal (0.9.1, when there were 31 recipes): assetforge recipes lists them from audio-music to texture-tileable; assetforge run texture-pbr on a 256 px PNG succeeds with one material: base colour, normal (OpenGL), height, roughness, occlusion, metallic and ORM](docs/presentation/screenshot-recipes.png)
@@ -179,6 +186,8 @@ assetforge run RECIPE [--input PATH | NAME=PATH] [--set KEY=VALUE] [--asset NAME
 assetforge status [JOB_ID | --last] [--wait SECONDS] [--summary] [--tail N] [--json]
 assetforge jobs [--active] [--limit N] [--json]
 assetforge cancel JOB_ID [--json]
+assetforge look [ASSET | JOB_ID | FILE ...] [--views LIST] [--animations LIST] [--size PX] [--out DIR] [--json]   pictures of any result
+assetforge review [ASSET | JOB_ID] [--verdict pass|fail --by WHO --note TEXT] [--check ID] [--json]             record what the look found
 assetforge inspect ASSET [--json]
 assetforge validate ASSET|FILE.glb [--expect-genus N] [--json]
 assetforge measure-profile PHOTO --scale M_PER_PX [--rows A:B] [--mode red|dark|light|alpha] [--out FILE] [--json]
@@ -210,9 +219,9 @@ project/
     job.json  run.log   per-step status, errors and tool versions
 ```
 
-- **Recipes are data.** A recipe can only name implemented step kinds; it cannot run a shell string or an arbitrary script. External tools are called with argument lists, explicit working directories and timeouts.
+- **Recipes are data.** A recipe can only name implemented step kinds; the file cannot carry a shell string or code. `blender-script` runs the script you pass it, and `ASSETFORGE_ALLOW_SCRIPTS=0` switches that off. External tools are called with argument lists, explicit working directories and timeouts.
 - **Paths stay inside the project.** Artifact paths are project-relative and rejected if absolute, missing or escaping the project (`..` and symlinks included).
-- **Evidence is tiered.** Every check is `PASS`, `WARNING`, `FAIL` or `NOT_TESTED`, and a `NOT_TESTED` check is never reported as passed. Generated pictures and sounds carry `GEN-VISUAL` / `AUDIO-LISTEN` `NOT_TESTED` until a person looks or listens.
+- **Evidence is tiered.** Every check is `PASS`, `WARNING`, `FAIL` or `NOT_TESTED`, and a `NOT_TESTED` check is never reported as passed. Generated pictures and sounds carry `GEN-VISUAL` / `AUDIO-LISTEN` `NOT_TESTED` until someone looks or listens and `review` records it.
 - **Nothing leaves the machine.** AssetForge never uploads to Roblox, Godot, Unreal, Unity or any account and stores no credentials. Audio models run locally; their weights download from Hugging Face on first use.
 
 Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Capability status, providers, the recommended Blender (blender-skills) and comfy-forge workflows, and the security boundaries: [docs/CAPABILITIES.md](docs/CAPABILITIES.md).

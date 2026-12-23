@@ -32,6 +32,7 @@ import claykit  # noqa: E402
 import sprites  # noqa: E402
 
 PREFIX = "AFLOOK "
+LIGHT = 0.22
 DRAWN = ("CURVE", "SURFACE", "META", "FONT", "CURVES", "GREASEPENCIL")
 
 
@@ -77,6 +78,16 @@ def _wire_material():
     tree.links.new(body.outputs["Emission"], mix.inputs[1])
     tree.links.new(line.outputs["Emission"], mix.inputs[2])
     tree.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def _clay_material():
+    """Mid grey for a mesh without a material (STL, PLY): the default white shows no form."""
+    mat = bpy.data.materials.new("AF_Clay")
+    mat.use_nodes = True
+    shader = next(node for node in mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
+    shader.inputs["Base Color"].default_value = (0.30, 0.29, 0.28, 1.0)
+    shader.inputs["Roughness"].default_value = 0.6
     return mat
 
 
@@ -230,10 +241,13 @@ def main() -> dict:
     frame = _frame_of(low, high)
     meshes = [ob for ob in drawn if ob.type == "MESH"]
     materials = len({slot.material.name for ob in meshes for slot in ob.material_slots if slot.material})
+    bare = [ob for ob in meshes if not any(slot.material for slot in ob.material_slots)]
+    if bare:
+        _with_material(bare, _clay_material())
     claykit.setup_stage(scene, drawn, clay=False, background=(0.32, 0.32, 0.34))
     for light in bpy.data.lights:
         if light.name.startswith("AF_"):
-            light.energy *= 0.45  # the clay rig is balanced for AgX; Standard would clip pale materials
+            light.energy *= LIGHT  # the clay rig is balanced for AgX; Standard would clip pale materials
     views = _views(scene, drawn, frame, asked, a)
     strips = _strips(scene, drawn, owners, clips, wanted, a)
     return {"ok": True, "engine": engine, "views": views, "animations": strips, "objects": len(drawn),

@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "comfy-workflow",
+  "title": "Run any ComfyUI workflow: video, speech, image, 3D, segmentation",
+  "description": "Runs whatever the installed ComfyUI can run: a template from its library (image, video, audio, speech, 3D, segmentation, upscale, inpaint), a workflow or API graph saved as .json, or the graph inside a PNG. No model is built in, so a new one works the day ComfyUI has it. Find a template and its inputs with comfy-forge: `comfy-forge workflow templates \"image to video\"`, then `comfy-forge workflow show NAME`. Every file it saves becomes an artifact by type, a GLB is checked, and the graph is kept beside each file so the run can be repeated. A missing model fails with its name; `comfy-forge workflow fetch NAME` downloads it. Workflows on a paid API are refused. Needs comfy-forge 0.20.0 or later. A GLB from here goes on to mesh-gameready, a sound to audio-process, a clip to `assetforge video`.",
+  "input": {
+    "name": "media",
+    "kind": "file",
+    "required": false
+  },
+  "inputs": {
+    "media2": {
+      "kind": "file",
+      "required": false
+    },
+    "media3": {
+      "kind": "file",
+      "required": false
+    },
+    "media4": {
+      "kind": "file",
+      "required": false
+    },
+    "graph": {
+      "kind": "file",
+      "required": false
+    }
+  },
+  "params": {
+    "workflow": {
+      "type": "string",
+      "default": "",
+      "description": "template name; or give the workflow file as --input graph=FILE"
+    },
+    "prompt": {
+      "type": "string",
+      "default": "",
+      "description": "the text that describes the result, when the workflow has one such box"
+    },
+    "set": {
+      "type": "string",
+      "default": "",
+      "description": "JSON object of any other inputs, by the names `workflow show` prints: {\"duration\": 5, \"KSampler.steps\": 30}"
+    },
+    "seed": {
+      "type": "string",
+      "default": "",
+      "description": "a number, random or keep; empty = random for a template, keep for a saved graph"
+    },
+    "count": {
+      "type": "integer",
+      "default": 1,
+      "description": "runs, each with its own seed"
+    },
+    "backend": {
+      "type": "string",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "running",
+        "start"
+      ]
+    },
+    "url": {
+      "type": "string",
+      "default": ""
+    },
+    "timeout": {
+      "type": "integer",
+      "default": 3600,
+      "description": "seconds for each run"
+    }
+  },
+  "steps": [
+    "comfykit.detect",
+    "comfyforge.workflow",
+    "asset.record"
+  ]
+}

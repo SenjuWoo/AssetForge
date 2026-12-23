@@ -78,6 +78,31 @@ print(json.dumps({"variant": args.variant, "name": args.name, "files": [model], 
 '''
 
 
+# Stands in for comfy-forge's TOOLS/workflow.py run: writes one file per suffix in STUB_FILES, each with its sidecar.
+STUB_WORKFLOW = r'''
+import argparse, json, os, shutil, sys
+parser = argparse.ArgumentParser()
+run = parser.add_subparsers(dest="verb").add_parser("run")
+run.add_argument("workflow"); run.add_argument("--set", action="append", default=[]); run.add_argument("--input", nargs="+", default=[])
+run.add_argument("--no-start", action="store_true"); run.add_argument("--json", action="store_true")
+for name in ("prompt", "url", "out", "count", "timeout", "seed", "name"):
+    run.add_argument("--" + name)
+args = parser.parse_args()
+if args.workflow == "nope":
+    print("FAIL no template nope; closest: image_z")
+    sys.exit(1)
+files = []
+for suffix in filter(None, os.environ["STUB_FILES"].split(",")):
+    path = os.path.join(os.environ.get("STUB_ELSEWHERE") or args.out, args.name + suffix)
+    shutil.copyfile(os.environ["STUB_" + suffix[1:].upper()], path)
+    open(path + ".json", "w").write("{}")
+    files.append(path)
+print("ok   queued")
+print(json.dumps({"ok": True, "workflow": args.workflow, "files": files, "texts": ["a red axe"] if args.prompt == "say" else [],
+                  "seeds": [7], "prompt_ids": ["x"], "warnings": [json.dumps(vars(args))]}))
+'''
+
+
 def forge(folder: Path, params: str = NEW_PARAMS, model3d: bool = True) -> Path:
     root = folder / "comfy-forge"
     (root / "TOOLS").mkdir(parents=True, exist_ok=True)
@@ -271,6 +296,78 @@ class Comfy3dRecipeTests(unittest.TestCase):
         with self.assertRaises(adapters.AdapterError):
             self.run_recipe(forge(self.dir))
         self.assertIn("pixal3d_int8_convrot", Job.latest(self.project).data["error"])
+
+
+class WorkflowRecipeTests(unittest.TestCase):
+    """comfy-workflow: whatever the installed ComfyUI can run, recorded by file type."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.project = Project.init(self.dir / "project", "Workflow Test")
+        self.root = forge(self.dir)
+        (self.root / "TOOLS" / "workflow.py").write_text(STUB_WORKFLOW, encoding="utf-8")
+        self.picture = make_png(self.dir / "axe.png")
+        sound = self.dir / "hit.wav"
+        sound.write_bytes(b"RIFF")
+        self.env = {"STUB_GLB": str(make_glb(self.dir / "m.glb")), "STUB_PNG": str(self.picture), "STUB_WAV": str(sound),
+                    "STUB_FILES": ".png", "STUB_ELSEWHERE": ""}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_recipe(self, inputs=None, files=".png", **overrides):
+        recipe = recipes.get("comfy-workflow", self.project)
+        fake = {"id": "comfy-forge", "available": True, "version": "0.20.0", "path": str(self.root), "details": {"presets": 1}}
+        real_get = providers.get
+        with mock.patch.dict(os.environ, {**self.env, "STUB_FILES": files}), \
+             mock.patch("assetforge.runner.providers.get", side_effect=lambda pid, project=None: fake if pid == "comfy-forge" else real_get(pid, project)), \
+             mock.patch("assetforge.runner.comfybackend.backend", return_value=contextlib.nullcontext(("http://127.0.0.1:8188", "test ComfyUI"))):
+            return runner.execute(self.project, recipe, inputs or {}, recipes.resolve_params(recipe, overrides))
+
+    def record(self, result):
+        _job, asset, _ctx = result
+        checks = {check["id"]: check["status"] for check in asset.manifest["validation"]}
+        return asset, checks, {Path(item["path"]).suffix: item["role"] for item in asset.manifest["artifacts"]}
+
+    def test_every_option_reaches_comfy_forge_and_the_picture_is_the_result(self):
+        result = self.run_recipe({"media": self.picture}, workflow="image_z", prompt="--a red axe", seed="7", count="2",
+                                 set='{"duration": 5, "57.text": "a=b", "on": true}')
+        asset, checks, roles = self.record(result)
+        sent = json.loads(json.loads((asset.path("outputs") / "workflow.json").read_text(encoding="utf-8"))["warnings"][0])
+        self.assertEqual((sent["workflow"], sent["prompt"], sent["seed"], sent["count"], sent["no_start"]), ("image_z", "--a red axe", "7", "2", True))
+        self.assertEqual(sent["set"], ["duration=5", "57.text=a=b", "on=true"])
+        self.assertTrue(Path(sent["input"][0]).is_relative_to(self.project.root), "the project's own copy is sent")
+        self.assertEqual((roles[".png"], checks["GEN-VISUAL"]), ("image", "NOT_TESTED"))
+        self.assertTrue(asset.manifest["primary"]["image"].endswith(".png"))
+
+    def test_a_model_is_checked_and_a_sound_waits_for_a_listen(self):
+        asset, checks, roles = self.record(self.run_recipe(files=".glb,.png", workflow="to3d"))
+        self.assertEqual((roles[".glb"], roles[".png"], "GLB-001" in checks), ("mesh", "preview", True))
+        self.assertTrue(asset.manifest["primary"]["mesh"].endswith(".glb"))
+        _asset, checks, roles = self.record(self.run_recipe(files=".wav", workflow="speech"))
+        self.assertEqual((roles[".wav"], checks["AUDIO-LISTEN"], "GEN-VISUAL" in checks), ("audio", "NOT_TESTED", False))
+
+    def test_a_workflow_that_only_writes_text_keeps_the_text(self):
+        asset, _checks, roles = self.record(self.run_recipe(files="", workflow="caption", prompt="say"))
+        self.assertEqual(roles[".txt"], "data")
+        self.assertIn("a red axe", (asset.path("outputs", "workflow") / "texts.txt").read_text(encoding="utf-8"))
+
+    def test_mistakes_are_named(self):
+        for bad in ("[1]", "{oops", '{"a": {"b": 1}}', '{"a=b": 1}'):
+            with self.assertRaisesRegex(recipes.RecipeError, "set must be"):
+                self.run_recipe(workflow="x", set=bad)
+        with self.assertRaisesRegex(recipes.RecipeError, "count"):
+            self.run_recipe(workflow="x", count="0")
+        for said, params in (("name a workflow", {}), ("closest: image_z", {"workflow": "nope"})):
+            with self.assertRaisesRegex(Exception, said):
+                self.run_recipe(**params)
+        self.env["STUB_ELSEWHERE"] = str(self.dir)
+        with self.assertRaisesRegex(Exception, "not in the assigned folder"):
+            self.run_recipe(workflow="x")
+        (self.root / "TOOLS" / "workflow.py").unlink()
+        with self.assertRaisesRegex(ProviderMissing, "0.20.0"):
+            self.run_recipe(workflow="x")
 
 
 class ImageEditRecipeTests(unittest.TestCase):

@@ -45,8 +45,8 @@ def _genus_param(params: dict) -> int | None:
     return value
 
 
-def _glb_validate(ctx: Context) -> dict:
-    source = ctx.mesh()
+def record_checks(ctx: Context, source: Path) -> dict:
+    """Every structural check of one GLB (and the official validator's, when installed), on the asset's record."""
     report = validate_glb(source, _genus_param(ctx.params))
     if official.available(ctx.project):
         report["checks"] = [
@@ -61,6 +61,11 @@ def _glb_validate(ctx: Context) -> dict:
     ctx.report(f"{source.stem}-validation.json", report)
     for check in report["checks"]:
         ctx.validation.append({"artifact": source.name, **check})
+    return report
+
+
+def _glb_validate(ctx: Context) -> dict:
+    report = record_checks(ctx, ctx.mesh())
     detail = ", ".join(f"{key}={value}" for key, value in report["summary"].items())
     failing = [check for check in report["checks"] if check["status"] == "FAIL"]
     if failing:

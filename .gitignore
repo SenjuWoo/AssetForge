@@ -1,6 +1,7 @@
 .venv/
 .venv.new/
 .venv.prev/
+.venv.old*/
 .tools/
 __pycache__/
 *.py[cod]

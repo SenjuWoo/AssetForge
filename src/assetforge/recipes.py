@@ -69,6 +69,7 @@ STEP_NAMES = {
     "audio.finish",
     "comfyforge.music",
     "comfyforge.model3d",
+    "comfyforge.workflow",
     "charbaby.generate",
     "charbaby.check",
     "motion.generate",

@@ -11,7 +11,9 @@ AssetForge is a small orchestration core with optional adapters. The core must s
 | Recipes | `src/assetforge/recipes.py` | Loads declarative JSON recipes and resolves typed parameters. Recipes may only name implemented steps. |
 | Runner | `src/assetforge/runner.py` + `src/assetforge/steps/` | Executes steps against project-owned inputs, records evidence, finalizes every job. Step handlers live in `steps/` (one module per domain); `runner.py` keeps the tables and `execute()`. |
 | Jobs | `src/assetforge/jobs.py` | Detached runs: spawn a worker process per job, poll/cancel it, reconcile records whose worker died. Reads and writes the same job records as the runner. |
-| Agent surface | `src/assetforge/mcp.py`, `forge_mcp.py` | The stdio MCP server (both protocol eras) over the CLI, plus the `brief` cold-start document in `cli.py`. |
+| Agent surface | `src/assetforge/mcp.py`, `forge_mcp.py` | The stdio MCP server (both protocol eras) over the CLI, plus the `brief` cold-start document in `cli.py`. Pictures and sound come back as MCP content. |
+| Judgement | `src/assetforge/look.py`, `src/assetforge/review.py` | `look` draws any result as pictures (Blender worker `data/blender/look.py`, FFmpeg, Pillow). `review` lays a recorded verdict over the open look and listen checks. |
+| Own scripts | `src/assetforge/steps/script.py`, `data/blender/run_script.py` | The `blender-script` recipe: the caller's Python inside a job. |
 | Container | `src/assetforge/glb.py` | GLB parsing, statistics, structural checks. No third-party dependency. |
 | Images | `src/assetforge/images.py` | Pillow operations with a clear error when Pillow is absent. |
 | Providers | `src/assetforge/providers.py` | Read-only detection of external tools and owner folders. |
@@ -80,7 +82,7 @@ Subprocess timeouts, non-zero exits and missing output files are adapter errors.
 | `PASS` | The check ran and found no defect. |
 | `WARNING` | The check ran and found a quality risk. |
 | `FAIL` | The check ran and found a blocking defect. |
-| `NOT_TESTED` | The check did not run, often because an optional provider is missing or engine import was not performed. |
+| `NOT_TESTED` | The check did not run: an optional provider is missing, engine import was not performed, or nobody has looked or listened yet. |
 
 Structural validation, Khronos conformance and visual/engine approval are separate. A passing file check is never reported as engine compatibility.
 
@@ -90,13 +92,13 @@ The exporter:
 
 1. validates every mesh and image artifact;
 2. resolves the manifest's primary mesh, with a deterministic label fallback for older manifests;
-3. applies profile budgets (project policy, not engine law);
+3. applies the target profile's budgets (a published engine limit where the profile says so, otherwise project policy);
 4. copies the primary GLB or, for texture-only assets, the image deliverables;
 5. writes `export.json` and `IMPORT.md`;
 6. records the export in the asset manifest;
 7. reports `ENGINE-IMPORT: NOT_TESTED`.
 
-Profiles are JSON files in `src/assetforge/data/profiles/`. Adding an exporter requires a profile, not a new core branch for every engine.
+Built-in profiles are JSON files in `src/assetforge/data/profiles/`. A project adds or overrides targets with its own `profiles/<name>.json`; `"extends": "godot"` starts from a built-in one and names only what differs. A new target needs a profile, not a new branch in the core.
 
 ## Extension points
 
@@ -104,4 +106,5 @@ Profiles are JSON files in `src/assetforge/data/profiles/`. Adding an exporter r
 - **New provider:** detection in `providers.py`, an adapter with argument-list execution and output verification, and capability reporting.
 - **New exporter:** profile JSON plus, only when needed, target-specific validation.
 - **New artifact type:** media-type mapping in `store.py` and a validator.
-- **MCP:** planned as a thin layer over the same CLI/service functions, never a second implementation.
+- **New MCP tool:** an entry in `mcp.TOOLS` that calls the CLI; never a second implementation.
+- **A limit:** only for a format, engine or arithmetic reason, with the reason beside it; anything else is a default the caller can change (`DECISIONS.md`).

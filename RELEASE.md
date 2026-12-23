@@ -9,11 +9,14 @@ published gets a new patch version: never move a published tag or replace a publ
    final tree:
 
    ```text
-   python -m unittest discover -s tests
+   python scripts/gate.py
    assetforge verify --json
    powershell -NoProfile -ExecutionPolicy Bypass -File Install.ps1 -DryRun
    python scripts/build_release.py HEAD --out release
    ```
+
+   `gate.py` is the whole suite, one process per test class, several at once; `python -m unittest
+   discover -s tests` gives the same result one test at a time.
 
    Record the result in `QUALITY.md` (header: version and the assessed commit) and `STATE.md`
    (last known-good).

@@ -8,9 +8,9 @@
       "source": "https://github.com/EL4CTEO/blender-skills",
       "path": "blender-skills",
       "path_env": "BLENDER_SKILLS_ROOT",
-      "tested": "v2.1.1",
+      "tested": "v2.1.2",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Read-only checkout of the agent workflows; the tested revision is 164b01d."
+      "note": "Read-only checkout of the agent workflows; the tested revision is 04fbfe6."
     },
     {
       "id": "pillow",
@@ -110,9 +110,9 @@
       "id": "img2threejs",
       "kind": "github-commit",
       "source": "img2threejs/img2threejs",
-      "tested": "959fb8ee7efb1d6a3fa29c670866517c60c0814f",
+      "tested": "d4a67955a83f4b8c9a2a4da02fe9443f13c560e4",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Tested revision of v2.5.0; detected in a tool root or under ~/.img2threejs/releases."
+      "note": "Tested revision of main at v2.5.0; detected in a tool root or under ~/.img2threejs/releases."
     },
     {
       "id": "teardown",
@@ -310,9 +310,9 @@
       "id": "comfy-forge",
       "kind": "manual",
       "source": "comfy-forge",
-      "tested": "0.18.4",
+      "tested": "0.20.0",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Sibling tool root; version shown in its VERSION file (detected at 0.18.4; the image, music and image-to-3D adapters were last run end to end on 0.8.0)."
+      "note": "Sibling tool root; version shown in its VERSION file (comfy-workflow ran live on 0.20.0; the image, music and image-to-3D adapters were last run end to end on 0.8.0)."
     }
   ]
 }
