@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.31.0 — 2026-12-23
+
+Nothing an older version guessed about models holds a newer one back: inherited limits and fixed model lists are gone, agents can see and judge what they made, and two routes have no fixed scope.
+
+### Added
+
+- `assetforge look` makes pictures of any result, so whoever made it can judge it: a model from every side with a wireframe and a strip of each animation, frames of a clip, the waveform and spectrum of a sound, an image as it is. It takes an asset, a job or a file, and views such as `closeup` or `30:20` (azimuth:elevation).
+- `assetforge review` records a judgement (`pass` or `fail`, by whom, what was seen) for the checks that wait for eyes or ears. It is tied to the file's bytes: change the file and the check is open again. Any person or model that opened the pictures may give it.
+- `blender-script` recipe: your own Blender Python as a tracked job with the same record, checks, look and export as every other asset. A script that fails returns its traceback.
+- `comfy-workflow` recipe: any workflow the installed ComfyUI can run (image, video, speech, 3D, segmentation), as a recorded asset. Needs comfy-forge 0.20.0 or later. Workflows on a paid API are refused.
+- The MCP server has `look`, `review` and `blender_script` tools, and `look` returns the pictures themselves.
+- A project can add its own export targets as `profiles/<name>.json`, from scratch or on top of a built-in one with `extends`.
+- `plan` names the two open-ended recipes in every answer, whatever the request.
+- `status` says what a waiting job is queued behind (`waiting`), and `ASSETFORGE_GPU_LOCK` names a separate queue, for a second graphics card.
+
+### Changed
+
+- **`blender-script` runs code.** Recipe files still cannot carry any; only a script you name yourself runs, with your rights. `ASSETFORGE_ALLOW_SCRIPTS=0` switches it off. The MCP tool is marked destructive, so a host can ask first.
+- `comfy-3d`, `audio-music` and `motion-generate` take whatever model the installed tool has instead of a fixed list, and use that tool's own default when you name none.
+- Limits without a technical reason are gone: sampling steps, cfg, picture count, spoken lines per run and their length, sprite facings, frames and renders, noise octaves, voxel size. Sheets and textures go up to 16384 pixels a side.
+- Guards against running out of memory remain as defaults you can raise: `ASSETFORGE_IMAGE_MEMORY_GB` (6), `ASSETFORGE_SDF_MAX_CELLS` (1.2 billion) and `ASSETFORGE_TEARDOWN_MAX_MB` (512).
+- The agent guide, provider notes, recipe guide and design records are rewritten and shorter: current facts and their reasons, without inherited scores or "do not try" lists.
+- Tested with blender-skills 2.1.2, img2threejs `d4a6795` and comfy-forge 0.20.0.
+
+### Fixed
+
+- `Install.ps1` no longer fails when a running AssetForge server holds the old environment open.
+
 ## 0.30.1 — 2026-12-22
 
 ### Fixed

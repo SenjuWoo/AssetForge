@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "assetforge"
-version = "0.30.1"
+version = "0.31.0"
 description = "Standalone asset production, validation and export toolkit for AI-assisted game work"
 readme = "README.md"
 requires-python = ">=3.11"
