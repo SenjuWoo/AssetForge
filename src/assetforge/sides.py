@@ -35,7 +35,8 @@ _measured: dict[tuple, tuple[dict, Path | None]] = {}
 
 def starter(path) -> list[str]:
     """How to start this eyeproof: a program as it is, its Python file with the Python on PATH."""
-    if Path(path).suffix.lower() == ".py":
+    path = Path(path).absolute()  # it runs in a folder of its own
+    if path.suffix.lower() == ".py":
         return [shutil.which("python") or shutil.which("python3") or sys.executable, str(path)]
     return [str(path)]
 
@@ -166,9 +167,10 @@ def of_asset(project, asset, path: Path, name: str, keep: bool = True, reference
 
 
 def _measure(tool: dict, path: Path, reference, front, sheet, now: dict) -> dict:
-    command = [*((tool.get("details") or {}).get("command") or starter(tool["path"])), "model", str(path)]
+    # The run gets a folder of its own, so every path is a whole one: a caller may have named them from where it stands.
+    command = [*((tool.get("details") or {}).get("command") or starter(tool["path"])), "model", str(path.absolute())]
     if reference:
-        command += ["--reference", str(reference)]
+        command += ["--reference", str(Path(reference).absolute())]
     if front is not None:
         command += [f"--front={front:g}"]
     with tempfile.TemporaryDirectory(prefix="assetforge-sides-") as folder:

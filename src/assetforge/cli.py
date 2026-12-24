@@ -1743,7 +1743,7 @@ def cmd_validate(args) -> int:
     from .store import Project, StoreError
 
     loose = Path(args.asset)
-    reference = Path(args.reference).expanduser() if args.reference else None
+    reference = Path(args.reference).expanduser().resolve() if args.reference else None
     if reference is not None and not reference.is_file():
         return _fail(f"no such reference picture: {args.reference}", EXIT_NOT_FOUND)
     if loose.is_file() and loose.suffix:

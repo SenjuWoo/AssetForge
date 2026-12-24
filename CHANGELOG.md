@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.1 — 2026-12-23
+
+### Fixed
+
+- `validate model.glb` with a path relative to the current folder measures the sides of that model. In 0.33.0 eyeproof was started in a folder of its own with the path as typed, did not find the file, and `MESH-SIDES` stayed `NOT_TESTED`. The same holds for `--reference` and for a relative `EYEPROOF_EXE`. Jobs and `validate ASSET` were affected only through those two.
+
 ## 0.33.0 — 2026-12-23
 
 A finished model is judged from every side, not only from the one its picture shows.

@@ -42,6 +42,9 @@ if "--help" in args:
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + "\\n")
 says = os.environ.get("FAKE_SAYS", "")
+for given in [args[1]] + [args[n + 1] for n, word in enumerate(args) if word == "--reference"]:
+    if not os.path.isfile(given):
+        print(json.dumps({"error": "no such file: " + given})); sys.exit(2)
 if says == "refuse":
     print(json.dumps({"error": "no triangles in it", "fix": "export a mesh"})); sys.exit(2)
 if says == "garbage":
@@ -123,6 +126,20 @@ class EyeproofTests(Sides):
         self.assertEqual(bad["shows"], {"view": "front-right", "overlap": 0.83})
         self.assertIn("--front=-90", self.calls()[-1])
         self.assertFalse([name for name in sides.VIEWS.values() if look.bad_view(name)], "a view `look` cannot draw")
+
+    def test_paths_are_read_from_the_folder_the_caller_stands_in(self):
+        make_glb(self.dir / "a.glb")
+        make_png(self.dir / "picture.png")
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(self.dir)
+        with mock.patch.dict(os.environ, {"EYEPROOF_EXE": "eyeproof.py"}):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                cli.main(["validate", "a.glb", "--reference", "picture.png", "--json"])
+        os.chdir(before)
+        found = row(json.loads(out.getvalue()))
+        self.assertEqual(found["status"], "PASS", found["detail"])
 
     def test_a_run_that_fails_is_never_a_verdict(self):
         glb = make_glb(self.dir / "a.glb")
