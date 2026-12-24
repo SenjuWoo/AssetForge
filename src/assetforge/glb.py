@@ -1082,6 +1082,8 @@ def _rig_checks(doc: dict, binary: bytes) -> list[dict]:
                f"{len(animations)} animation(s), {stats['animation_channels']} channel(s)")
     if fails:
         return [_check("GLB-013", "FAIL", _summarize(fails))]
+    if skins and not animations:
+        summary += "; rigged, but the file has no clip, so nothing here shows it in a pose"
     if warns:
         return [_check("GLB-013", "WARNING", summary + "; " + _summarize(warns))]
     return [_check("GLB-013", "PASS", summary + "; data is consistent, deformation not rendered")]
@@ -1234,18 +1236,32 @@ def _unreadable(path: Path, detail: str) -> dict:
     }
 
 
-def validate_glb(path: Path, expect_genus: int | None = None) -> dict:
+# A model whose thinnest side is under this share of its longest is a card. `eyeproof model` draws the line at the same place.
+FLAT_SHARE = 0.02
+
+
+def flat_axis(stats: dict) -> tuple[str, float] | None:
+    """(axis, share of the longest side) when the model as placed in its scene has next to no depth."""
+    size = (stats.get("scene_bbox") or stats.get("bbox") or {}).get("size") or []
+    if len(size) < 3 or not max(size) > 0:
+        return None
+    share, axis = min((value / max(size), "XYZ"[index]) for index, value in enumerate(size[:3]))
+    return (axis, share) if share < FLAT_SHARE else None
+
+
+def validate_glb(path: Path, expect_genus: int | None = None, flat: bool = False) -> dict:
     """Structural report for one file. A file that cannot be read as glTF is
     a FAIL report, never an exception: the caller is validating untrusted input.
-    `expect_genus` gates GLB-019 (handles per closed surface); None reports only."""
+    `expect_genus` gates GLB-019 (handles per closed surface); None reports only.
+    `flat` says the model is meant to be a card, a decal or another thing without depth."""
     path = Path(path)
     try:
-        return _validate(path, expect_genus)
+        return _validate(path, expect_genus, flat)
     except MALFORMED as exc:
         return _unreadable(path, f"glTF JSON is malformed: {type(exc).__name__}: {exc}")
 
 
-def _validate(path: Path, expect_genus: int | None = None) -> dict:
+def _validate(path: Path, expect_genus: int | None = None, flat: bool = False) -> dict:
     checks: list[dict] = []
     try:
         parsed = _parse(path)
@@ -1310,12 +1326,18 @@ def _validate(path: Path, expect_genus: int | None = None) -> dict:
         size = box["size"]
         largest = max(size) if size else 0
         smallest = min((value for value in size if value > 0), default=0)
+        thin = None if flat else flat_axis(stats)
         if largest > 1000:
             checks.append(_check("GLB-010", "WARNING", f"largest dimension is {largest:g}; check the export unit"))
         elif smallest and smallest < 0.001:
             checks.append(_check("GLB-010", "WARNING", f"smallest dimension is {smallest:g}; check the export unit"))
+        elif thin:
+            depth = f"only {thin[1]:.1%} of its longest side as depth" if thin[1] else "no depth at all"
+            checks.append(_check("GLB-010", "WARNING", f"the model has {depth} on its {thin[0]} axis: a card, not a solid. "
+                                                       "Meant to be flat? `assetforge validate --flat` records that"))
         else:
-            checks.append(_check("GLB-010", "PASS", f"bounding box {size[0]:g} x {size[1]:g} x {size[2]:g}"))
+            checks.append(_check("GLB-010", "PASS", f"bounding box {size[0]:g} x {size[1]:g} x {size[2]:g}"
+                                                    + ("; declared flat" if flat else "")))
 
     unknown = [item for item in stats["extensions_required"] if item not in KNOWN_EXTENSIONS]
     checks.append(

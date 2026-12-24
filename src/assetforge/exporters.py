@@ -12,7 +12,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import audio, images, official, providers, review
+from . import audio, images, official, providers, review, sides
 from .glb import inspect_glb, validate_glb
 from .store import Asset, Project, StoreError
 from .util import PROFILE_ID, now_iso, read_json, sha256_file, write_json, write_text
@@ -230,7 +230,7 @@ def _ceiling(settings: dict) -> float:
 # Checks `validate` recomputes from the files. Every other recorded check
 # (BLENDER-QA*, TEARDOWN-*, AUDIO-ASR/CLAP/LENGTH/LOOP/LYRICS/LISTEN) can only
 # come from the run that made the asset, so it is carried over unchanged.
-RECOMPUTED_PREFIXES = ("GLB-", "IMG-", "ASSET-", "PAGE-", "VIDEO-", "DATA-")
+RECOMPUTED_PREFIXES = ("GLB-", "IMG-", "ASSET-", "PAGE-", "VIDEO-", "DATA-", sides.CHECK)
 RECOMPUTED_AUDIO = {f"AUDIO-00{n}" for n in range(1, 7)}
 
 
@@ -288,6 +288,7 @@ def _fingerprint(asset: Asset) -> dict:
         "version": __version__,
         "status": asset.manifest.get("status"),
         "reviews": len(asset.manifest.get("reviews") or []),
+        "flat": bool(asset.manifest.get("flat")),
         "artifacts": sorted([str(item.get("path")), str(item.get("sha256"))] for item in asset.manifest.get("artifacts", [])),
     }
 
@@ -322,9 +323,24 @@ def _clip_check(asset: Asset, item: dict) -> dict:
             "detail": f"{len(clip['joints'])} joints, {len(clip['frames'])} frames, {bvh.seconds(clip):.2f} s"}
 
 
-def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_genus: int | None = None) -> dict:
+def _measured_meshes(asset: Asset, meshes: list[dict]) -> set[str]:
+    """The meshes whose sides are measured: the primary one, and every one the run that made the asset measured."""
+    declared = (asset.manifest.get("primary") or {}).get("mesh")
+    names = [item["path"] for item in meshes]
+    chosen = {declared} if declared in names else set(names[:1])
+    return chosen | {name for name in names if sides.recorded(asset.manifest.get("validation"), name)}
+
+
+def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_genus: int | None = None,
+                   reference: Path | None = None, front: float | None = None, flat: bool | None = None) -> dict:
     """Recompute every structural check of an asset. With persist=False
-    (export --dry-run) nothing is written: no validation.json, no manifest."""
+    (export --dry-run) nothing is written: no validation.json, no manifest.
+
+    `reference` and `front` are for MESH-SIDES: the picture the model was made after, and the degrees it is turned
+    away from +Z. `flat` declares the asset a card or a decal (or takes that back) and is remembered."""
+    if flat is not None:
+        asset.manifest["flat"] = bool(flat)
+    flat = bool(asset.manifest.get("flat"))
     checks: list[dict] = []
     status = asset.manifest.get("status")
     if status is not None and status != "COMPLETE":
@@ -356,17 +372,22 @@ def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_
             continue
         checks.append({"artifact": item.get("path"), "id": "ASSET-004", "status": "NOT_TESTED",
                        "detail": "the copied source mesh is not judged; the mesh the recipe made from it is"})
+    every_side = _measured_meshes(asset, meshes)
     for item in meshes:
         try:
             path = asset.resolve_artifact(item["path"])
         except Exception as exc:
             checks.append({"artifact": item.get("path"), "id": "ASSET-002", "status": "FAIL", "detail": str(exc)})
             continue
-        report = validate_glb(path, expect_genus)
+        report = validate_glb(path, expect_genus, flat)
         for check in report["checks"]:
             if check["id"] == "GLB-014":
                 check = official.check(project, path)
             checks.append({"artifact": item["path"], **check})
+        if item["path"] in every_side:
+            row = (sides.not_measured("the file fails its structural checks", path.name) if report["status"] == "FAIL" else
+                   sides.of_asset(project, asset, path, item["path"], persist, reference, front))
+            checks.append({"artifact": item["path"], **row})
 
     for item in image_items:
         try:
@@ -391,7 +412,8 @@ def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_
     for item in checks:
         summary[item["status"]] += 1
     overall = "FAIL" if summary["FAIL"] else ("WARNING" if summary["WARNING"] else "PASS")
-    report = {"schema": 1, "asset": asset.id, "created": now_iso(), "checks": checks, "summary": summary, "status": overall}
+    report = {"schema": 1, "asset": asset.id, "created": now_iso(), "checks": checks, "summary": summary, "status": overall,
+              "open_looks": review.open_ids(checks)}
     if persist:
         # set_validation first: the fingerprint must describe the manifest as saved.
         asset.set_validation(checks)
@@ -531,6 +553,7 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
         "status": overall,
         "engine_import": "NOT_TESTED",
         "validation": validation["summary"],
+        "open_looks": validation.get("open_looks") or [],
     }
     if dry_run:
         return plan
@@ -664,7 +687,8 @@ def _export_audio(project: Project, asset: Asset, profile: dict, validation: dic
         summary[item["status"]] += 1
     overall = "FAIL" if summary["FAIL"] else ("WARNING" if summary["WARNING"] else "PASS")
     plan = {"target": profile["id"], "asset": asset.id, "kind": "audio", "profile": profile, "source": [str(p) for p in sources],
-            "checks": checks, "summary": summary, "status": overall, "engine_import": "NOT_TESTED", "validation": validation["summary"]}
+            "checks": checks, "summary": summary, "status": overall, "engine_import": "NOT_TESTED", "validation": validation["summary"],
+            "open_looks": validation.get("open_looks") or []}
     if dry_run:
         return plan
     if overall == "FAIL":

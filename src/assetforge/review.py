@@ -12,6 +12,7 @@ failed blocks export, like any other failed check.
 
 from __future__ import annotations
 
+from . import look
 from .store import Asset, Project, StoreError
 from .util import now_iso, sha256_file
 
@@ -103,15 +104,43 @@ def apply(asset: Asset, checks: list[dict]) -> list[dict]:
     return result
 
 
+def open_ids(checks: list[dict]) -> list[str]:
+    """Ids of the look and listen checks still waiting in a finished report."""
+    return sorted({str(check["id"]) for check in checks if check.get("status") == "NOT_TESTED" and is_look(check)})
+
+
 def open_checks(asset: Asset) -> list[dict]:
     """The look and listen checks nobody has answered yet."""
     return [check for check in apply(asset, list(asset.manifest.get("validation") or []))
             if check.get("status") == "NOT_TESTED" and is_look(check)]
 
 
+def _look_gaps(asset: Asset, files: dict[str, str]) -> list[str]:
+    """What the record cannot show was looked at. Said beside the verdict, never a reason to refuse it: whoever
+    judged may have opened the files another way."""
+    noted = {str(item.get("file")): item for item in asset.manifest.get("looks") or [] if isinstance(item, dict)}
+    # Only what `look` would draw: not a source a later step replaced, not a page or a data file.
+    drawable = {record["path"] for record in look.subjects(asset)}
+    never, gaps = [], []
+    for path, digest in files.items():
+        name, kind = path.rsplit("/", 1)[-1], look.kind_of(path)
+        if kind is None or path not in drawable:
+            continue
+        seen = noted.get(path)
+        if seen is None:
+            never.append(name)
+        elif seen.get("sha256") != digest:
+            gaps.append(f"{name} changed since the look on {seen.get('at')}")
+        elif kind == "mesh" and look.unseen(seen.get("views") or []):
+            gaps.append(f"{name}: views not looked at: {', '.join(look.unseen(seen['views']))}")
+    if never:
+        gaps.insert(0, f"no look on record for {', '.join(never[:4])}{f' and {len(never) - 4} more' if len(never) > 4 else ''}")
+    return gaps
+
+
 def record(project: Project, asset: Asset, verdict: str, by: str, note: str, only: list[str] | None = None) -> dict:
     """Answer checks and re-validate. Without `only`, every open look and listen check; `only` names check ids,
-    and may name any NOT_TESTED check (an engine import someone did by hand). Returns {answered, report}."""
+    and may name any NOT_TESTED check (an engine import someone did by hand). Returns {answered, report, warnings}."""
     from . import exporters
 
     verdict = str(verdict or "").strip().lower()
@@ -138,9 +167,18 @@ def record(project: Project, asset: Asset, verdict: str, by: str, note: str, onl
                           if measured else f"asset {asset.id} has no look or listen check to answer")
     stamp = now_iso()
     history = asset.manifest.setdefault("reviews", [])
+    warnings: list[str] = []
     for check in chosen:
-        history.append({"id": check["id"], "artifact": check.get("artifact"), "verdict": verdict, "by": by, "note": note,
-                        "at": stamp, "files": _judged_files(asset, check)})
+        files = _judged_files(asset, check)
+        entry = {"id": check["id"], "artifact": check.get("artifact"), "verdict": verdict, "by": by, "note": note,
+                 "at": stamp, "files": files}
+        if str(check["id"]).endswith("-VISUAL"):
+            entry["looked"] = {item["file"]: item.get("views") or [] for item in asset.manifest.get("looks") or []
+                               if files.get(item.get("file")) == item.get("sha256")}
+            entry["warnings"] = _look_gaps(asset, files)
+            warnings += [gap for gap in entry["warnings"] if gap not in warnings]
+        history.append(entry)
     asset.save()
     report = exporters.validate_asset(project, asset)
-    return {"answered": [{"id": check["id"], "artifact": check.get("artifact")} for check in chosen], "report": report}
+    return {"answered": [{"id": check["id"], "artifact": check.get("artifact")} for check in chosen], "report": report,
+            "warnings": warnings}

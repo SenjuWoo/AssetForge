@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # The GPU tenant reading (gpuwatch) asks nvidia-smi about the real card, which
 # changes from run to run; tests of it set the variable themselves.
 os.environ.setdefault("ASSETFORGE_GPU_PREFLIGHT", "0")
+# MESH-SIDES would start a real eyeproof for every mesh a test makes; its own tests switch it on with a stand-in.
+os.environ.setdefault("ASSETFORGE_SIDES", "0")
 
 
 def _pad(data: bytes, filler: bytes) -> bytes:
@@ -20,8 +22,8 @@ def _pad(data: bytes, filler: bytes) -> bytes:
     return data
 
 
-def make_glb(path: Path, degenerate: bool = False, normals: bool = True, node_name: str = "Triangle") -> Path:
-    positions = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+def make_glb(path: Path, degenerate: bool = False, normals: bool = True, node_name: str = "Triangle", depth: float = 0.25) -> Path:
+    positions = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, depth)
     normal_data = struct.pack("<9f", 0, 0, 1, 0, 0, 1, 0, 0, 1)
     indices = struct.pack("<3I", 0, 0, 2) if degenerate else struct.pack("<3I", 0, 1, 2)
     binary = _pad(positions + normal_data + indices, b"\x00")
@@ -36,7 +38,7 @@ def make_glb(path: Path, degenerate: bool = False, normals: bool = True, node_na
         "meshes": [{"name": "Triangle", "primitives": [{"attributes": attributes, "indices": 2, "material": 0, "mode": 4}]}],
         "materials": [{"name": "Mat", "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.2, 0.2, 1], "metallicFactor": 0, "roughnessFactor": 0.7}}],
         "accessors": [
-            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, depth]},
             {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
             {"bufferView": 2, "componentType": 5125, "count": 3, "type": "SCALAR"},
         ],
@@ -66,11 +68,11 @@ def make_textured_glb(path: Path) -> Path:
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
     )
-    pos0 = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+    pos0 = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0.25)
     norm0 = struct.pack("<9f", 0, 0, 1, 0, 0, 1, 0, 0, 1)
     uv0 = struct.pack("<6f", 0, 0, 1, 0, 0, 1)
     idx0 = struct.pack("<3I", 0, 1, 2)
-    pos1 = struct.pack("<9f", 2, 0, 0, 3, 0, 0, 2, 1, 0)
+    pos1 = struct.pack("<9f", 2, 0, 0, 3, 0, 0, 2, 1, 0.25)
     norm1 = struct.pack("<9f", 0, 0, 1, 0, 0, 1, 0, 0, 1)
     uv1 = struct.pack("<6f", 0, 0, 1, 0, 0, 1)
     idx1 = struct.pack("<3I", 0, 1, 2)
@@ -99,11 +101,11 @@ def make_textured_glb(path: Path) -> Path:
         "images": [{"bufferView": 8, "mimeType": "image/png"}],
         "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
         "accessors": [
-            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0.25]},
             {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
             {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"},
             {"bufferView": 3, "componentType": 5125, "count": 3, "type": "SCALAR"},
-            {"bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC3", "min": [2, 0, 0], "max": [3, 1, 0]},
+            {"bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC3", "min": [2, 0, 0], "max": [3, 1, 0.25]},
             {"bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC3"},
             {"bufferView": 6, "componentType": 5126, "count": 3, "type": "VEC2"},
             {"bufferView": 7, "componentType": 5125, "count": 3, "type": "SCALAR"},

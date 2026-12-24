@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "blender-qa",
   "title": "Blender asset QA gate",
-  "description": "Run the upstream blender-asset-qa checks and write solid/wire review sheets for an existing .blend asset. profile=print also runs AssetForge's 3D-print checks at any triangle count: watertight edges, sealed internal voids (reported as voids, not as flipped normals), inward normals, loose parts and specks, handles (genus) and, for shells tagged inner_wall, holes through the wall.",
+  "description": "Run the upstream blender-asset-qa checks and write review sheets from seven sides for an existing .blend asset. profile=print also runs AssetForge's 3D-print checks at any triangle count: watertight edges, sealed internal voids (reported as voids, not as flipped normals), inward normals, loose parts and specks, handles (genus) and, for shells tagged inner_wall, holes through the wall.",
   "input": {
     "name": "blend",
     "kind": "file",

@@ -257,7 +257,7 @@ STEP_PROVIDERS = {
     "godot.navmesh": ["godot"],
     "glb.web": ["gltfpack"],
     "terrain.generate": lambda params: ["godot?"] + (["terrain3d", "godot"] if str(params.get("target") or "") == "godot" else []),
-    "glb.inspect": [], "glb.validate": ["gltf-validator?"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
+    "glb.inspect": [], "glb.validate": ["gltf-validator?", "eyeproof?"], "glb.optimize": ["gltf-transform"], "glb.compare": [],
     "blender.sample": ["blender"], "blender.gameready": ["blender"], "blender.convert": ["blender"],
     "blender.sprites": ["blender", "pillow"],
     "blender.lattice": ["blender", "pillow"],

@@ -346,9 +346,9 @@ def tool_look(a: dict) -> dict:
     target = a.get("target")
     targets = [str(item) for item in target] if isinstance(target, list) else [str(target)] if target else []
     argv = ["look", *targets, "--json"] + ([] if targets else ["--last"])
-    for key in ("views", "animations", "engine", "size", "frames"):
+    for key in ("views", "animations", "engine", "size", "frames", "reference", "reference_view"):
         if a.get(key):
-            argv += [f"--{key}", str(a[key])]
+            argv += [f"--{key.replace('_', '-')}", str(a[key])]
     result = _with_project(a, argv, timeout=3600)
     data = result.get("data")
     if not result.get("ok") or not isinstance(data, dict):
@@ -400,7 +400,13 @@ def tool_validate(a: dict) -> dict:
     argv = ["validate", asset, "--json"]
     if a.get("expect_genus") is not None:
         argv += ["--expect-genus", str(a["expect_genus"])]
-    return _with_project(a, argv, timeout=600)
+    if a.get("reference"):
+        argv += ["--reference", str(a["reference"])]
+    if a.get("front") is not None:
+        argv.append(f"--front={a['front']}")
+    if a.get("flat") is not None:
+        argv.append("--flat" if a["flat"] else "--no-flat")
+    return _with_project(a, argv, timeout=1800)
 
 
 def tool_export(a: dict) -> dict:
@@ -500,10 +506,12 @@ TOOLS = {
         "annotations": _annotations(True)}),
     "look": (tool_look, {
         "title": "Look at a result",
-        "description": "See a result: returns pictures as images. target is an asset id, a job id, a file path or a list of them (omitted: the newest job's asset). Models come as rendered views, a wireframe and a strip per animation; sounds as waveform and spectrogram (audio=true adds the sound itself for hosts that can hear); clips as timed frames. Look before you call a result good, then record it with assetforge_review.",
+        "description": "See a result: returns pictures as images. target is an asset id, a job id, a file path or a list of them (omitted: the newest job's asset). Models come as rendered views from every side, a wireframe and a strip per animation; sounds as waveform and spectrogram (audio=true adds the sound itself for hosts that can hear); clips as timed frames. Look before you call a result good, then record it with assetforge_review.",
         "inputSchema": {"type": "object", "properties": {
             "target": {"type": ["string", "array"], "items": {"type": "string"}, "description": "Asset id, job id, file path, or a list"},
-            "views": {"type": "string", "description": "Model views, e.g. q34,front,closeup,wire or 60:-15 (azimuth:elevation)"},
+            "views": {"type": "string", "description": "Model views (default round,wire: ten sides and the triangles), e.g. front,back-left,closeup or 60:-15 (azimuth:elevation)"},
+            "reference": {"type": "string", "description": "The picture a model was made after; laid beside the side it shows"},
+            "reference_view": {"type": "string", "description": "The side the reference shows (default front)"},
             "animations": {"type": "string", "description": "all (default), none, or clip names"},
             "frames": {"type": "integer", "description": "Moments per animation or clip"},
             "size": {"type": "integer", "description": "Longest side of a sheet in pixels (default 1568)"},
@@ -516,7 +524,7 @@ TOOLS = {
         "annotations": _annotations(False)}),
     "review": (tool_review, {
         "title": "Record a judgement",
-        "description": "Without a verdict: what still needs a look or a listen. With verdict, by and note: answer those checks after you looked. The answer keeps your name, your note and the hashes of the files you judged, and lapses when they change. fail blocks export. It cannot overrule a measured check.",
+        "description": "Without a verdict: what still needs a look or a listen. With verdict, by and note: answer those checks after you looked. The answer keeps your name, your note and the hashes of the files you judged, and lapses when they change. warnings names sides or files no look drew. fail blocks export. It cannot overrule a measured check.",
         "inputSchema": {"type": "object", "properties": {
             "target": {"type": "string", "description": "Asset id or job id"},
             "verdict": {"type": "string", "enum": ["pass", "fail"]},
@@ -551,9 +559,12 @@ TOOLS = {
         "annotations": _annotations(False, destructive=True)}),
     "validate": (tool_validate, {
         "title": "Validate an asset",
-        "description": "Run every check on a project asset (or a loose .glb by path): structural GLB checks, budgets, fidelity. Exit 5 in the result means checks failed.",
+        "description": "Run every check on a project asset (or a loose .glb by path): structural GLB checks, every side measured (MESH-SIDES, with eyeproof), budgets, fidelity. open_looks lists what nobody has judged yet. Exit 5 in the result means checks failed.",
         "inputSchema": {"type": "object", "properties": {
-            "asset": {"type": "string"}, "expect_genus": {"type": "integer"}, **PROJECT_PROP},
+            "asset": {"type": "string"}, "expect_genus": {"type": "integer"},
+            "reference": {"type": "string", "description": "The picture the model was made after"},
+            "front": {"type": "number", "description": "Degrees the model is turned away from +Z"},
+            "flat": {"type": "boolean", "description": "true: meant to have no depth (a card, a decal)"}, **PROJECT_PROP},
             "required": ["asset"]},
         "annotations": _annotations(True)}),
     "export": (tool_export, {

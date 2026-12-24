@@ -73,6 +73,7 @@ def run_class(name: str, patience: float = 1.0) -> dict:
                PYTHONIOENCODING="utf-8")
     # A test never queues behind a real job of the person at this PC, and never makes one queue. --heavy bounds the load.
     env["ASSETFORGE_GPU_LOCK"] = str(Path(tempfile.gettempdir()) / "assetforge-gate" / f"{name}.lock")
+    env.setdefault("ASSETFORGE_SIDES", "0")  # its own tests use a stand-in; no other test measures a mesh with the real eyeproof
     start = ["-m", "unittest"]
     if patience > 1:
         start = ["-c", PATIENT, str(patience)]

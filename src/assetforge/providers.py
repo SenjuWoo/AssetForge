@@ -1763,6 +1763,44 @@ def _detect_gltfpack(ctx: _Context) -> list[dict]:
     }]
 
 
+def _detect_eyeproof(ctx: _Context) -> list[dict]:
+    """`eyeproof model`, the detector behind MESH-SIDES. A version number is not enough: 1.0.0 answers
+    `--version` and has no `model` command, so the command itself is asked for."""
+    from . import sides  # imports this module
+
+    path = version = None
+    command, failure = [], ""
+    explicit = _env_path("EYEPROOF_EXE")
+    for candidate in [explicit] if explicit else _program_candidates((), ("eyeproof",), ()):
+        if not candidate.is_file():
+            failure = f"EYEPROOF_EXE points at {candidate}: no such file" if explicit else failure
+            continue
+        start = sides.starter(candidate)
+        said = run([*start, "--version"], timeout=25, isolate_python=True)
+        found = re.search(r"eyeproof (\d+\.\d+(?:\.\d+)?)", f"{said.get('stdout', '')}\n{said.get('stderr', '')}")
+        if not found:
+            failure = failure or f"{candidate} did not report an eyeproof version: {_said(said, said.get('stdout', ''))}"
+            continue
+        if run([*start, "model", "--help"], timeout=25, isolate_python=True).get("returncode") != 0:
+            failure = failure or f"eyeproof {found.group(1)} has no `model` command; 1.1.0 of the Ultimate AI Starter Bundle has it"
+            continue
+        path, version, command = candidate, found.group(1), start
+        break
+    return [{
+        "id": "eyeproof",
+        "title": "eyeproof (every side of a model, measured)",
+        "kind": "cli",
+        "available": path is not None,
+        "version": version,
+        "path": str(path) if path else None,
+        "reason": "" if path else (failure or "eyeproof is not on PATH: it comes with the Ultimate AI Starter Bundle "
+                                   "(visual-verification skill, 1.1.0 or later), or set EYEPROOF_EXE to it"),
+        "capabilities": ["mesh.sides"],
+        "use": "MESH-SIDES: finds a picture projected through a model, smeared or missing sides, holes and clipping parts",
+        "details": {"command": command},
+    }]
+
+
 def terrain3d_addon(folder: Path) -> tuple[Path | None, str | None, str]:
     """(addons/terrain_3d folder, version, failure) for a folder that is the addon itself, holds
     `addons/terrain_3d`, or is an install root. Reads plugin.cfg only; never loads the addon."""
@@ -1887,6 +1925,7 @@ DETECTORS = (
     (("imagemagick",), _detect_imagemagick),
     (("material-maker",), _detect_material_maker),
     (("gltfpack",), _detect_gltfpack),
+    (("eyeproof",), _detect_eyeproof),
     (("terrain3d",), _detect_terrain3d),
     (("teardown",), _detect_teardown),
     (_audio_ids, _detect_audio),

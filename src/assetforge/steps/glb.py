@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import official
+from .. import official, sides
 from ..glb import compare_glb, GlbError, inspect_glb, validate_glb
 from .base import _provider, Context, RunFailed
 
@@ -64,13 +64,43 @@ def record_checks(ctx: Context, source: Path) -> dict:
     return report
 
 
+def check_sides(ctx: Context, source: Path, status: str) -> dict:
+    """MESH-SIDES of a model this run delivers, with the sheet of its sides as a preview."""
+    done = sum(1 for item in ctx.validation if item.get("id") == sides.CHECK)
+    if status == "FAIL":
+        row = sides.not_measured("the file fails its structural checks", source.name)
+    elif done >= sides.MOST:
+        row = sides.not_measured(f"only the first {sides.MOST} models of a run are", source.name)
+    else:
+        row = sides.of_asset(ctx.project, ctx.asset, source, source.name)
+    ctx.validation.append({"artifact": source.name, **row})
+    return row
+
+
+def _ask_for_a_look(ctx: Context, source: Path) -> None:
+    """A step that rebuilt the mesh leaves the judgement open, unless a step of this recipe asks for one itself."""
+    changed = ctx.outputs.get("changed")
+    if not changed or "charbaby.check" in (ctx.recipe.get("steps") or []) \
+            or any(str(item.get("id") or "").endswith("-VISUAL") for item in ctx.validation):
+        return
+    ctx.validation.append({
+        "artifact": source.name, "id": "MESH-VISUAL", "status": "NOT_TESTED",
+        "detail": f"{changed}, and nobody has looked at the result: `assetforge look` draws every side, `assetforge review` "
+                  "records the judgement. Look for smeared or missing paint, holes, clipping parts and a side nobody modelled"})
+
+
 def _glb_validate(ctx: Context) -> dict:
-    report = record_checks(ctx, ctx.mesh())
+    source = ctx.mesh()
+    report = record_checks(ctx, source)
+    measured = check_sides(ctx, source, report["status"])
+    _ask_for_a_look(ctx, source)
     detail = ", ".join(f"{key}={value}" for key, value in report["summary"].items())
     failing = [check for check in report["checks"] if check["status"] == "FAIL"]
     if failing:
         detail += "; " + "; ".join(f"{check['id']}: {check['detail']}" for check in failing[:3])
-    return {"status": report["status"], "detail": detail}
+    if measured["status"] == "WARNING":
+        detail += "; " + sides.CHECK + " suspects " + ", ".join(dict.fromkeys(item["kind"] for item in measured["suspects"]))
+    return {"status": "WARNING" if report["status"] == "PASS" and measured["status"] == "WARNING" else report["status"], "detail": detail}
 
 
 def _glb_optimize(ctx: Context) -> dict:
@@ -113,6 +143,7 @@ def _glb_optimize(ctx: Context) -> dict:
     stats = inspect_glb(target)
     ctx.outputs["mesh"] = target
     ctx.outputs["optimized_stats"] = stats
+    ctx.outputs["changed"] = "glTF-Transform rewrote the mesh"
     ctx.artifact(target, "mesh", "optimized")
     ctx.asset.set_primary("mesh", target)
     return {"status": "PASS", "detail": f"{stats['triangles']} tris, {stats['bytes']} bytes"}

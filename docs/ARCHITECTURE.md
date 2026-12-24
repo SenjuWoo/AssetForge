@@ -12,7 +12,8 @@ AssetForge is a small orchestration core with optional adapters. The core must s
 | Runner | `src/assetforge/runner.py` + `src/assetforge/steps/` | Executes steps against project-owned inputs, records evidence, finalizes every job. Step handlers live in `steps/` (one module per domain); `runner.py` keeps the tables and `execute()`. |
 | Jobs | `src/assetforge/jobs.py` | Detached runs: spawn a worker process per job, poll/cancel it, reconcile records whose worker died. Reads and writes the same job records as the runner. |
 | Agent surface | `src/assetforge/mcp.py`, `forge_mcp.py` | The stdio MCP server (both protocol eras) over the CLI, plus the `brief` cold-start document in `cli.py`. Pictures and sound come back as MCP content. |
-| Judgement | `src/assetforge/look.py`, `src/assetforge/review.py` | `look` draws any result as pictures (Blender worker `data/blender/look.py`, FFmpeg, Pillow). `review` lays a recorded verdict over the open look and listen checks. |
+| Judgement | `src/assetforge/look.py`, `src/assetforge/review.py` | `look` draws any result as pictures (Blender worker `data/blender/look.py`, FFmpeg, Pillow) and notes which sides it drew. `review` lays a recorded verdict over the open look and listen checks. |
+| Every side | `src/assetforge/sides.py` | `MESH-SIDES`: calls eyeproof when it is installed and turns its suspects into warnings. AssetForge has no detector of its own. |
 | Own scripts | `src/assetforge/steps/script.py`, `data/blender/run_script.py` | The `blender-script` recipe: the caller's Python inside a job. |
 | Container | `src/assetforge/glb.py` | GLB parsing, statistics, structural checks. No third-party dependency. |
 | Images | `src/assetforge/images.py` | Pillow operations with a clear error when Pillow is absent. |

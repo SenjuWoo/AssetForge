@@ -21,7 +21,7 @@ from .. import adapters, audio
 from ..recipes import RecipeError
 from ..util import run, safe_name, write_text
 from .base import Context, RunFailed, _gpu_render_turn, _provider
-from .glb import record_checks
+from .glb import check_sides, record_checks
 
 ROLES = ("mesh", "texture", "image", "preview", "audio", "video", "data", "source", "report")
 BY_SUFFIX = {".glb": "mesh", ".blend": "source", ".wav": "audio", ".ogg": "audio", ".mp3": "audio", ".flac": "audio",
@@ -140,6 +140,7 @@ def record_files(ctx: Context, out: Path, files: list[str], given: dict, primary
         ctx.artifact(out / name, roles[name], name, save=False)
         if roles[name] == "mesh" and name.lower().endswith(".glb"):
             checks.append(record_checks(ctx, out / name)["status"])
+            check_sides(ctx, out / name, checks[-1])
     primary = primary or (max(meshes, key=lambda name: (out / name).stat().st_size) if meshes else "")
     for kind, wanted in (("mesh", ("mesh",)), ("image", ("texture", "image")), ("audio", ("audio",)), ("video", ("video",))):
         chosen = primary if primary and roles.get(primary) in wanted else next(

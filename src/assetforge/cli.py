@@ -432,8 +432,9 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "terrain-generate", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "terrain heightmap + splat for unreal, unity, godot (Terrain3D, reload-checked) or generic; presets, erosion, 16-bit PNG/RAW"},
         {"id": "graphite-integration", "status": "PLANNED"},
         {"id": "mcp-server", "status": "IMPLEMENTED", "provider": "python", "available": True, "note": "opt-in stdio MCP server: `assetforge mcp` or `python forge_mcp.py` (plan, brief, probe, run_recipe, blender_script, job, look, review, validate, export, run and more; `look` returns the picture itself); `assetforge gimp-mcp` serves GIMP"},
-        {"id": "look", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge look`: one picture a vision model can judge, of an asset or any file: mesh turntable, topology and animation strips (Blender), images, sound waveform and spectrogram, video contact sheet (FFmpeg)"},
-        {"id": "review", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge review`: a person or a model answers *-VISUAL and *-LISTEN checks; kept with the files' SHA-256 and open again when they change"},
+        {"id": "look", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge look`: one picture a vision model can judge, of an asset or any file: a mesh from ten sides, its triangles, animation strips and the reference beside its view (Blender), images, sound waveform and spectrogram, video contact sheet (FFmpeg)"},
+        {"id": "mesh-sides", "status": "IMPLEMENTED", "provider": "eyeproof", "available": now["eyeproof"]["available"], "note": "MESH-SIDES: eyeproof measures every side of a finished model and draws them on one sheet; what it suspects is a WARNING, without it the check is NOT_TESTED"},
+        {"id": "review", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge review`: a person or a model answers *-VISUAL and *-LISTEN checks; kept with the files' SHA-256 and open again when they change; says which sides nobody looked at"},
         {"id": "blender-script", "status": "IMPLEMENTED", "provider": "blender", "available": now["blender"]["available"], "note": "your own Blender Python as a tracked job with checks and export; ASSETFORGE_ALLOW_SCRIPTS=0 switches it off"},
         {"id": "project-profiles", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`<project>/profiles/<id>.json` adds or `extends` an export target"},
         {"id": "detached-jobs", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`run --detach` starts a job in its own process and returns its id; `status --wait` polls it (and exits with its code), `cancel` stops it and its tools, `jobs --active` lists what is running"},
@@ -1545,9 +1546,11 @@ def cmd_inspect(args) -> int:
     return 0
 
 
-def _validate_loose_file(path: Path, expect_genus: int | None = None) -> dict | int:
+def _validate_loose_file(path: Path, expect_genus: int | None = None, reference: Path | None = None,
+                         front: float | None = None, flat: bool = False) -> dict | int:
     """`validate FILE` for a model file that is not a project asset: the same
     structural report `probe` runs, so a loose file never needs `init` first."""
+    from . import sides
     from .glb import validate_glb
 
     suffix = path.suffix.lower()
@@ -1559,7 +1562,20 @@ def _validate_loose_file(path: Path, expect_genus: int | None = None) -> dict | 
     if suffix != ".glb":
         return _fail(f"{path.name} is not a project asset and validate checks loose .glb files only; "
                      "probe tells what it is", EXIT_USAGE, hint=f"assetforge probe {_quote_arg(str(path))} --json")
-    report = validate_glb(path, expect_genus)
+    report = validate_glb(path, expect_genus, flat)
+    if report["status"] == "FAIL":
+        row = sides.not_measured("the file fails its structural checks", path.name)
+    else:
+        project, _ = _soft_project()
+        sheet = _look_folder(project, path) / f"{path.stem}-sides.png"
+        row = sides.check(project, path, reference, front, flat, sheet)
+        if row.get("measured") and sheet.is_file():
+            row["sheet"] = str(sheet)
+    report["checks"].append(row)
+    report["summary"][row["status"]] += 1
+    if row["status"] == "WARNING":
+        report["status"] = "WARNING"
+    report["open_looks"] = []
     report["mode"] = "file"
     for item in report["checks"]:
         item.setdefault("artifact", path.name)
@@ -1603,13 +1619,18 @@ def cmd_look(args) -> int:
     from . import look, review
 
     project, _ = _soft_project()
+    reference = Path(args.reference).expanduser().resolve() if args.reference else None
     options = {"views": args.views, "animations": args.animations, "frames": args.frames, "engine": args.engine,
-               "timeout": args.timeout}
+               "timeout": args.timeout, "reference": reference, "reference_view": args.reference_view}
     if not 64 <= args.size <= 16384:
         return _fail(f"--size is 64 to 16384 pixels, the largest picture graphics hardware takes (got {args.size})", EXIT_USAGE)
     if look.bad_view(args.views):
         return _fail(f"unknown view {look.bad_view(args.views)!r}; choose from {', '.join(look.VIEW_NAMES)}, "
                      "or AZIMUTH:ELEVATION in degrees", EXIT_USAGE)
+    if reference is not None and not reference.is_file():
+        return _fail(f"no such reference picture: {args.reference}", EXIT_NOT_FOUND)
+    if args.reference_view and look.direction(args.reference_view) is None:
+        return _fail(f"--reference-view is one side, such as front, front-right or 40:10, got {args.reference_view!r}", EXIT_USAGE)
     if bool(args.target) == bool(args.last):
         return _fail("look needs an asset id, a job id, a file, or --last (one of them)", EXIT_USAGE)
     out = Path(args.out).expanduser().resolve() if args.out else None
@@ -1652,6 +1673,10 @@ def cmd_look(args) -> int:
         return 0
     for picture in [*pictures, *previews]:
         print(f"{picture['path']}\n    {picture['of']}: {picture['what']}")
+    for item in looked:
+        for key in ("suspected", "note"):
+            if item["facts"].get(key):
+                print(f"{Path(item['file']).name}: {item['facts'][key]}")
     for item in skipped:
         print(f"skipped {item['file']}: {item['why']}")
     if payload["to_review"]:
@@ -1697,11 +1722,13 @@ def cmd_review(args) -> int:
     failed = [f"{check['id']}: {check['detail']}" for check in report["checks"] if check["status"] == "FAIL"]
     if args.json:
         _emit({"schema": 1, "asset": asset.id, "answered": result["answered"], "status": report["status"],
-               "summary": report["summary"], "failed": failed[:10],
+               "summary": report["summary"], "failed": failed[:10], "warnings": result["warnings"][:10],
                "still_open": sorted({str(check["id"]) for check in review.open_checks(asset)})})
     else:
         print(f"{asset.id}: {args.verdict} recorded for {', '.join(item['id'] for item in result['answered'])}; "
               f"validation {report['status']}")
+        for gap in result["warnings"]:
+            print(f"noted with it: {gap}")
     return EXIT_VALIDATION if report["status"] == "FAIL" else 0
 
 
@@ -1716,8 +1743,11 @@ def cmd_validate(args) -> int:
     from .store import Project, StoreError
 
     loose = Path(args.asset)
+    reference = Path(args.reference).expanduser() if args.reference else None
+    if reference is not None and not reference.is_file():
+        return _fail(f"no such reference picture: {args.reference}", EXIT_NOT_FOUND)
     if loose.is_file() and loose.suffix:
-        report = _validate_loose_file(loose, args.expect_genus)
+        report = _validate_loose_file(loose, args.expect_genus, reference, args.front, bool(args.flat))
         if isinstance(report, int):
             return report
     else:
@@ -1727,7 +1757,8 @@ def cmd_validate(args) -> int:
                          EXIT_NOT_FOUND, hint="assetforge init . --json")
         try:
             asset = project.asset(args.asset)
-            report = exporters.validate_asset(project, asset, expect_genus=args.expect_genus)
+            report = exporters.validate_asset(project, asset, expect_genus=args.expect_genus, reference=reference,
+                                              front=args.front, flat=args.flat)
         except (StoreError, exporters.ExportError) as exc:
             return _fail(str(exc), EXIT_NOT_FOUND)
     if args.json:
@@ -1736,6 +1767,9 @@ def cmd_validate(args) -> int:
         for item in report["checks"]:
             print(f"{item['status']:<10} {item['id']:<12} {item.get('artifact') or ''}  {item['detail']}")
         print("summary: " + ", ".join(f"{key}={value}" for key, value in report["summary"].items()))
+        waiting = report["open_looks"]
+        print(report["status"] + (f", {len(waiting)} look{'s' if len(waiting) > 1 else ''} open: {', '.join(waiting)}; "
+                                  f"`assetforge look {args.asset}` shows it" if waiting else ""))
     return EXIT_VALIDATION if report["status"] == "FAIL" else 0
 
 
@@ -1764,6 +1798,8 @@ def cmd_export(args) -> int:
             print(f"  {item['status']:<10} {item['id']:<22} {item['detail']}")
         if result.get("out_dir"):
             print(f"  written to {result['out_dir']}")
+        if result.get("open_looks"):
+            print(f"  still open: {', '.join(result['open_looks'])}; nobody has judged how it looks or sounds")
     return EXIT_VALIDATION if result["status"] == "FAIL" else 0
 
 
@@ -2053,13 +2089,21 @@ def build_parser():
     validate.add_argument("asset")
     validate.add_argument("--expect-genus", type=int, default=None, metavar="N",
                           help="GLB-019 fails when a closed surface has another genus (0 solid prop, 1 ring or portal)")
+    validate.add_argument("--reference", metavar="PICTURE", help="the picture the model was made after, for MESH-SIDES (needs eyeproof)")
+    validate.add_argument("--front", type=float, default=None, metavar="DEG", help="degrees the model is turned away from +Z, for MESH-SIDES")
+    validate.add_argument("--flat", action=argparse.BooleanOptionalAction, default=None,
+                          help="the model is meant to have no depth (a card, a decal); remembered on an asset, --no-flat takes it back")
 
     look = command("look", "make pictures of an asset, a job's result or any image, model, sound or clip", cmd_look)
     look.add_argument("target", nargs="*", help="asset id, job id or file path (several: one after another)")
     look.add_argument("--last", action="store_true", help="the newest job's asset")
     look.add_argument("--out", help="folder for the pictures (default: the asset's previews/look; a loose file: the project or temp folder)")
     look.add_argument("--size", type=int, default=1568, help="longest side of a sheet in pixels (default 1568)")
-    look.add_argument("--views", default="", help="model views: q34,front,side,back,q34back,top,bottom,closeup,wire or AZIMUTH:ELEVATION in degrees")
+    look.add_argument("--views", default="", help="model views (default round,wire): round is front, front-right, right, back-right, back, "
+                      "back-left, left, front-left, top and bottom; also q34, side, q34back, closeup, wire or AZIMUTH:ELEVATION in degrees")
+    look.add_argument("--reference", metavar="PICTURE", help="the picture the model was made after, laid beside the side it shows "
+                      "(an image-to-3D asset knows its own)")
+    look.add_argument("--reference-view", default="", metavar="VIEW", help="the side the reference shows (default front)")
     look.add_argument("--animations", default="", help="all (default), none, or a comma list of clip names")
     look.add_argument("--frames", type=int, default=0, help="moments per animation (default 8) or per clip (default 12)")
     look.add_argument("--engine", choices=("auto", "eevee", "cycles"), default="auto", help="renderer for models")

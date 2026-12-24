@@ -115,6 +115,23 @@ def _qa_objects(recipe: dict, params: dict) -> list[str]:
     return str(params.get("object") or "").split()
 
 
+QA_VIEWS = ("front", "right", "back", "left", "top", "bottom", "three_quarter")
+
+
+def review_sheets(script: Path, data: dict) -> tuple[list[str], list[str]]:
+    """(arguments, modes) for upstream's review_shots.py: every side, and the materials when the file has any.
+    A version of the script without these views or this mode keeps its own defaults."""
+    try:
+        source = Path(script).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        source = ""
+    views = ["--views", *QA_VIEWS] if "--views" in source and all(f'"{view}"' in source for view in QA_VIEWS) else []
+    slots = [item.get("materials") for item in (data.get("objects") or {}).values() if isinstance(item, dict)]
+    # Only a count of zero on every object says there is nothing to show; a report without counts does not.
+    shown = '"material"' in source and any(count != 0 for count in slots)
+    return views, ["random", "wire", *(["material"] if shown else [])]
+
+
 def _blender_skills_qa(ctx: Context) -> dict:
     skills, blender, skills_dir = _blender_skills(ctx)
     blend = _blender_blend(ctx)
@@ -151,11 +168,12 @@ def _blender_skills_qa(ctx: Context) -> dict:
 
     reviews = []
     review_script = skills_dir / "blender-asset-qa" / "scripts" / "review_shots.py"
-    for mode in ("random", "wire"):
+    views, modes = review_sheets(review_script, data)
+    for mode in modes:
         target = ctx.asset.path("previews", f"blender-qa-{mode}.png")
         adapters.blender_skills_exec(
             skills, blender, review_script,
-            ["--out", str(target), "--mode", mode, "--res", "512", *selection],
+            ["--out", str(target), "--mode", mode, "--res", "512", *views, *selection],
             blend=blend, timeout=float(ctx.params.get("timeout") or 300), cwd=ctx.project.root,
         )
         if not target.is_file() or target.stat().st_size < 1000:
@@ -167,7 +185,8 @@ def _blender_skills_qa(ctx: Context) -> dict:
         "artifact": blend.name,
         "id": "BLENDER-QA-RENDER",
         "status": "PASS",
-        "detail": "random and wire review sheets generated; rendering is not visual approval",
+        "detail": f"{', '.join(modes)} review sheets generated, {f'{len(views) - 1} views each' if views else 'the default views'}; "
+                  "rendering is not visual approval",
     })
     ctx.validation.append({
         "artifact": blend.name,
@@ -215,7 +234,7 @@ def _blender_skills_qa(ctx: Context) -> dict:
         raise ValidationFailed("blender-asset-qa reported failure without error or warning details")
     return {
         "status": "PASS",
-        "detail": f"{triangles} tris; QA {len(warnings)} warning(s); 2 review sheets; visual {visual_review}",
+        "detail": f"{triangles} tris; QA {len(warnings)} warning(s); {len(reviews)} review sheets; visual {visual_review}",
     }
 
 

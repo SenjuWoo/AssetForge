@@ -29,7 +29,8 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Collision that is proven, not guessed.** `mesh-collision` adds convex hulls Godot imports as collision; `physics-check` drops the asset in headless Godot with Jolt Physics and checks it is stable, does not tunnel through the floor and comes to rest. `navmesh-check` bakes a Recast navmesh over a level and checks it is connected and every spawn point can reach the rest. `glb-web` packs a GLB for browsers (meshopt, KTX2/WebP) and proves it decodes.
 - **Terrains for any engine.** `terrain-generate` samples Godot's FastNoiseLite into mountains, hills, plains or islands with thermal erosion, and writes a 16-bit heightmap, splat weights, a normal map and a preview laid out for Unreal (Landscape sizes, weightmaps, scale), Unity (an editor importer script) or Godot (Terrain3D regions and a scene, reloaded in Godot as proof).
 - **Voice, sound effects and music, checked.** Local Apache-2.0 models design and clone voices, speak nonverbals and make effects; Whisper checks the words, CLAP checks the prompt, and the best take is trimmed, levelled and encoded. `audio-music-edit` changes a track you already have: a new stretch, a longer ending, a seamless loop, one instrument out or in.
-- **See it, then judge it.** `look` turns any result into pictures: a model from several sides with its wireframe and a strip per animation, a sound as waveform and spectrogram, a clip as timed frames. `review` records the verdict, who gave it and the exact files it was about, and it lapses when they change. A person or an AI model can do both.
+- **See it, then judge it.** `look` turns any result into pictures: a model from ten sides with its wireframe and a strip per animation, a sound as waveform and spectrogram, a clip as timed frames. `review` records the verdict, who gave it and the exact files it was about, says which sides nobody looked at, and lapses when they change. A person or an AI model can do both.
+- **Good from every side, not only the front.** A picture pasted over a simple shape matches its reference and falls apart when you walk around it. With [eyeproof](docs/PROVIDERS.md#eyeproof-eyeproof) installed, every finished model is measured from twelve sides for projected or smeared paint, flat or bare sides, holes and clipping parts, and the sheet is kept with the asset. A recipe that rebuilds a mesh leaves a look open instead of ending silently.
 - **Your own Blender code, same guarantees.** `blender-script` runs Blender Python that you or your agent wrote as a normal job, with records, checks, previews and engine export, for everything no recipe covers.
 - **No built-in ceiling.** Budgets, sizes, lengths and counts are defaults you can change. Model names and variants come from the tools you have installed, and `comfy-workflow` runs any ComfyUI workflow, so a new model works without an AssetForge update. Only format, engine and memory facts are refused, with the reason.
 - **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot or Unreal to prove it.
@@ -191,10 +192,10 @@ assetforge run RECIPE [--input PATH | NAME=PATH] [--set KEY=VALUE] [--asset NAME
 assetforge status [JOB_ID | --last] [--wait SECONDS] [--summary] [--tail N] [--json]
 assetforge jobs [--active] [--limit N] [--json]
 assetforge cancel JOB_ID [--json]
-assetforge look [ASSET | JOB_ID | FILE ...] [--views LIST] [--animations LIST] [--size PX] [--out DIR] [--json]   pictures of any result
+assetforge look [ASSET | JOB_ID | FILE ...] [--views LIST] [--reference PICTURE] [--animations LIST] [--size PX] [--out DIR] [--json]   pictures of any result
 assetforge review [ASSET | JOB_ID] [--verdict pass|fail --by WHO --note TEXT] [--check ID] [--json]             record what the look found
 assetforge inspect ASSET [--json]
-assetforge validate ASSET|FILE.glb [--expect-genus N] [--json]
+assetforge validate ASSET|FILE.glb [--reference PICTURE] [--front DEG] [--flat] [--expect-genus N] [--json]
 assetforge measure-profile PHOTO --scale M_PER_PX [--rows A:B] [--mode red|dark|light|alpha] [--out FILE] [--json]
 assetforge fidelity FILE.glb --profile FILE [--overlay PNG] [--json]
 assetforge export ASSET --target roblox|godot|unreal|unity|generic|minecraft [--namespace NS] [--dry-run] [--json]
@@ -226,7 +227,7 @@ project/
 
 - **Recipes are data.** A recipe can only name implemented step kinds; the file cannot carry a shell string or code. `blender-script` runs the script you pass it, and `ASSETFORGE_ALLOW_SCRIPTS=0` switches that off. External tools are called with argument lists, explicit working directories and timeouts.
 - **Paths stay inside the project.** Artifact paths are project-relative and rejected if absolute, missing or escaping the project (`..` and symlinks included).
-- **Evidence is tiered.** Every check is `PASS`, `WARNING`, `FAIL` or `NOT_TESTED`, and a `NOT_TESTED` check is never reported as passed. Generated pictures and sounds carry `GEN-VISUAL` / `AUDIO-LISTEN` `NOT_TESTED` until someone looks or listens and `review` records it.
+- **Evidence is tiered.** Every check is `PASS`, `WARNING`, `FAIL` or `NOT_TESTED`, and a `NOT_TESTED` check is never reported as passed. Generated pictures and sounds carry `GEN-VISUAL` / `AUDIO-LISTEN` `NOT_TESTED` until someone looks or listens and `review` records it; `validate` names what is still open (`open_looks`) beside its result.
 - **Nothing leaves the machine.** AssetForge never uploads to Roblox, Godot, Unreal, Unity or any account and stores no credentials. Audio models run locally; their weights download from Hugging Face on first use.
 
 Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Capability status, providers, the recommended Blender (blender-skills) and comfy-forge workflows, and the security boundaries: [docs/CAPABILITIES.md](docs/CAPABILITIES.md).

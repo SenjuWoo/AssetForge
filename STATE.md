@@ -2,13 +2,14 @@
 
 Current truth only: rewrite it, do not append. Release narrative: `CHANGELOG.md` and Git history. Open work: `PLAN.md`.
 
-- **Version:** 0.32.1. Released when tag `v0.32.1` exists; otherwise finish `RELEASE.md` from step 2.
+- **Version:** 0.33.0. Released when tag `v0.33.0` exists; otherwise finish `RELEASE.md` from step 2.
 - **Next:** PLAN.md, starting with G1 (`comfy-3d` live on an idle GPU).
-- **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.2, img2threejs `d4a6795`, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`. Unity 6000.7 is detected without a licence.
+- **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.2, img2threejs `d4a6795`, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.1.0. Unity 6000.7 is detected without a licence.
 
 ## What is not proven
 
 - `comfy-3d` and `character-generate` have never finished end to end here. The image and music adapters were last run live on comfy-forge 0.8.0; on 0.20.0 the variant lists were read and `comfy-workflow` ran a small graph without a model.
+- `look`'s ten sides and the reference beside its side, and the seven views and material sheet of the QA gate, ran with stand-ins only; the renderer takes any angle and did not change. `MESH-SIDES` ran on real models through `validate`, not inside a real `mesh-gameready` run.
 - Unity and Roblox Studio imports were never run. `engine-check` proves import and load in Godot and Unreal, not rendering. The Unreal MCP route has not met a running editor.
 - A SwarmUI that AssetForge starts itself for an image job is covered by mocked tests only.
 - A passing rig check means consistent data, not a good deformation: `look` at the animation strips. `GLB-018` finds a clip that holds every value, not one whose motion is too small to see.
@@ -44,13 +45,15 @@ These are reasons, not rules. If the reason no longer holds, or you have a diffe
 | A check on the raw take | passed while finishing had faded and turned down the file | measure the finished sound (`steps/audio._kept_check`) |
 | Looping or extending a track across its fade-out | the seam sits in near silence | leave the quiet ends out first (`without_fades`) |
 | MotionBricks at the seam | hands twitch: the model meets poses, not speeds | blend the upper body's speed (`match_speed`); on the legs it doubled the foot slide |
+| A version number as proof that a tool has a command | eyeproof 1.0.0 answers `--version` and has no `model` | ask for the command itself (`model --help`) |
+| Every picture input as a model's reference | a texture or a turnaround sheet reads as a bad likeness | only `comfy-3d`'s one picture, or the one the caller names (`sides.picture_of`) |
 | Tests on the shared GPU lock | hang behind somebody's real job | a private `ASSETFORGE_GPU_LOCK` per class (`gate.py`) |
 
 ## Map
 
 - CLI `src/assetforge/cli.py`; MCP server `mcp.py` (launcher `forge_mcp.py`); routing `agent.py`; detached jobs `jobs.py` over `store.Job`.
 - Recipes `src/assetforge/data/recipes/*.json` (56); step handlers `src/assetforge/steps/`, dispatched by `runner.py`. Four tables must agree: `recipes.STEP_NAMES`, `runner.HANDLERS`, `runner.STEP_PROVIDERS` and the enum in `schemas/recipe.schema.json`.
-- Judgement: `look.py` with `data/blender/look.py`; `review.py`. Own scripts: `steps/script.py` with `data/blender/run_script.py`.
+- Judgement: `look.py` with `data/blender/look.py`; `review.py`; every side measured through eyeproof: `sides.py`. Own scripts: `steps/script.py` with `data/blender/run_script.py`.
 - Runtimes and tools from a pinned commit: `checkouts.py`. The two workers run inside the upstream environment and never import `assetforge`. Written asset lists: `assetspec.py`.
 - External tools: `adapters.py` (argument lists, comfy-forge variants), `providers.py` (one detector each), `proc.py`/`util.py`, GPU lock in `audio.py`, tenants in `gpuwatch.py`.
 - Blender scripts `src/assetforge/data/blender/*.py`: read `ASSETFORGE_SRC`, last stdout line `PREFIX {json}`.

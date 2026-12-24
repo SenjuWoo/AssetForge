@@ -21,7 +21,7 @@ GODOT_MCP_WARNING = (f"npm's newest {GODOT_MCP_PACKAGE} runs any script a caller
                      "`assetforge tool-setup godot-mcp` builds the commit that refuses it, and this route then uses that build")
 # Unity-MCP's CLI and plugin share one version line; upstreams.json `unity-mcp-cli`
 # records the tested value.
-UNITY_MCP_VERSION = "2.1.1"
+UNITY_MCP_VERSION = "2.2.0"
 UNITY_MCP_CLI = f"unity-mcp-cli@{UNITY_MCP_VERSION}"
 UNITY_MCP_INSTALL = f"npx -y {UNITY_MCP_CLI} install-plugin <project> --plugin-version {UNITY_MCP_VERSION}"
 

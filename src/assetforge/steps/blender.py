@@ -50,6 +50,8 @@ def _blender_gameready(ctx: Context) -> dict:
         target.unlink(missing_ok=True)
         raise ValidationFailed(f"{exc} Source had {before}.") from exc
     ctx.outputs["mesh"] = target
+    ctx.outputs["changed"] = (f"the mesh was collapsed from {before} to {stats['triangles']} triangles"
+                              if stats["triangles"] < before else "Blender rebuilt the mesh")
     report = result.get("report") or {}
     report["triangle_cap"] = hard_cap
     report["triangles"] = stats["triangles"]
@@ -103,6 +105,7 @@ def _blender_convert(ctx: Context) -> dict:
     report = result.get("report") or {}
     ctx.outputs["mesh"] = target
     ctx.outputs["convert"] = report
+    ctx.outputs["changed"] = f"the model was converted from {original.suffix.lower()}"
     ctx.report(f"{original.stem}-convert.json", {"source_format": original.suffix.lower(), **report})
     return {
         "status": "PASS",
@@ -442,6 +445,7 @@ def _blender_flatten(ctx: Context) -> dict:
     report = result["report"]
     ctx.report(f"{_base(source)}-flatten.json", report)
     ctx.outputs["mesh"] = out_glb
+    ctx.outputs["changed"] = "the materials were baked into textures" if bake_size else "the materials were flattened to plain colours"
     ctx.artifact(out_glb, "mesh", "baked-texture GLB" if bake_size else "flat-material GLB")
     ctx.asset.set_primary("mesh", out_glb)
     loss = report.get("export_loss") or []

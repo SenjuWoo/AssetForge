@@ -2,28 +2,39 @@
 
 A model, a sound or a clip is not something a language model (or a person at a
 terminal) can look at. This makes the pictures: a mesh rendered with its own
-materials from several sides, its triangles, and a strip per animation; a sound
+materials from every side, its triangles, and a strip per animation; a sound
 as waveform and spectrogram; a clip as a sheet of timed frames; a BVH motion as
 stick figures over time and its path on the ground; a texture as itself. Nothing is judged here: `assetforge review` records the judgement.
+What was drawn is noted on the asset, so a judgement can say which sides nobody looked at.
 """
 
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import tempfile
 from pathlib import Path
 
 from . import adapters, providers
-from .util import safe_name
+from .util import now_iso, safe_name, sha256_file
 
 IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tga", ".tif", ".tiff", ".dds"}
 MODELS = {".glb", ".gltf", ".blend", ".stl", ".obj", ".ply", ".fbx"}
 SOUNDS = {".wav", ".ogg", ".mp3", ".flac", ".m4a", ".opus", ".aac"}
 CLIPS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 MOTION = {".bvh"}
-VIEWS = "q34,front,side,back,top,wire"
-VIEW_NAMES = ("front", "q34", "side", "back", "q34back", "top", "bottom", "closeup", "wire")
+VIEWS = "round,wire"  # a side that is not on the sheet is a side nobody looked at
+# Degrees from the front (90 is the viewer's right) and upward: the renderer's own table, in data/blender/look.py.
+ANGLES = {"front": (0.0, 4.0), "q34": (35.0, 22.0), "side": (90.0, 4.0), "back": (180.0, 4.0), "q34back": (145.0, 22.0),
+          "top": (0.0, 89.0), "bottom": (0.0, -89.0)}
+# Names for the sides the renderer takes as AZIMUTH:ELEVATION.
+SIDES = {"front-right": "45:4", "right": "90:4", "back-right": "135:4", "back-left": "225:4", "left": "270:4", "front-left": "315:4"}
+ROUND = ("front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left", "top", "bottom")
+VIEW_NAMES = ("round", *ROUND, "q34", "side", "q34back", "closeup", "wire")
+TILES = 6  # views on one sheet; more go on the next, so a tile never shrinks
+SEEN = 30.0  # a side counts as looked at when a view was drawn within this many degrees of it
+SHOWN = 60.0  # and the reference picture shows what lies within this many degrees of its own direction
 SIZE = 1568  # the longest side a sheet is drawn at by default; --size changes it
 # What a finished asset is judged by, in the order a reviewer wants it.
 DELIVERED = ("mesh", "texture", "image", "audio", "video", "motion-bvh", "final", "bundle", "page")
@@ -37,6 +48,45 @@ class LookError(RuntimeError):
 
 class LookUnavailable(LookError):
     """The tool that draws this kind of file is not installed."""
+
+
+def expand(views: str) -> list[tuple[str, str]]:
+    """(name for the reader, view for the renderer) of a --views list, each angle once."""
+    wanted: list[tuple[str, str]] = []
+    taken: list = []
+    for name in (item.strip() for item in str(views).split(",") if item.strip()):
+        for label in ROUND if name == "round" else (name,):
+            view = SIDES.get(label, label)
+            drawn = direction(view) or view
+            if drawn not in taken:
+                taken.append(drawn)
+                wanted.append((label, view))
+    return wanted
+
+
+def direction(view: str) -> tuple[float, float] | None:
+    """(azimuth, elevation) a named view or AZ:EL is seen from; None for wire and closeup, which are not a side."""
+    view = SIDES.get(view, view)
+    if view in ANGLES:
+        return ANGLES[view]
+    try:
+        azimuth, elevation = (float(part) for part in view.split(":"))
+    except ValueError:
+        return None
+    return azimuth % 360, max(-89.0, min(89.0, elevation))
+
+
+def apart(one: tuple[float, float], other: tuple[float, float]) -> float:
+    """Degrees between two directions."""
+    (a, b), (c, d) = ([math.radians(value) for value in pair] for pair in (one, other))
+    cosine = math.sin(b) * math.sin(d) + math.cos(b) * math.cos(d) * math.cos(a - c)
+    return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+
+
+def unseen(views) -> list[str]:
+    """The sides of ROUND that none of these views shows."""
+    looked = [found for found in map(direction, views) if found]
+    return [name for name in ROUND if all(apart(direction(name), found) > SEEN for found in looked)]
 
 
 def bad_view(views: str) -> str:
@@ -133,17 +183,33 @@ def image(path: Path, out: Path, size: int, of: str) -> list[dict]:
     return [_picture(target, note + (", transparency as a checkerboard)" if clear else ")"), of)]
 
 
+def _beside(reference: Path, shot: Path, label: str, target: Path, size: int, of: str) -> list[dict]:
+    """The picture the model was made after next to the one side it can speak for."""
+    try:
+        sheet = _grid([reference, shot], ["the reference", label], target, size, 2)
+    except Exception:  # noqa: BLE001 - a picture Pillow cannot read; the views are still worth showing
+        return []
+    return [_picture(sheet, f"the reference beside {label}: likeness from this side only", of)] if sheet is not None else []
+
+
 def mesh(project, path: Path, out: Path, size: int, of: str, views: str = VIEWS, animations: str = "all",
-         frames: int = 8, engine: str = "auto", timeout: float = 1800) -> tuple[list[dict], dict]:
+         frames: int = 8, engine: str = "auto", timeout: float = 1800, reference: Path | None = None,
+         reference_view: str = "") -> tuple[list[dict], dict]:
+    """Views, wireframe and animation strips. `reference` is the picture the model was made after; it is laid beside
+    `reference_view` (the front when nobody said), and the sides it cannot show are marked."""
     provider = providers.get("blender", project)
     if not provider.get("available"):
         raise LookUnavailable(f"a model needs Blender to be rendered: {provider.get('reason') or 'not installed'}")
     name = safe_name(path.stem)
     folder = out / f"{name}-views"
     folder.mkdir(parents=True, exist_ok=True)
-    for stale in [*folder.glob("view-*.png"), *folder.glob("anim-*.png")]:
-        stale.unlink()
-    args = [f"--out-dir={folder}", f"--views={views}", f"--animations={animations}", f"--frames={frames}",
+    for stale in [*folder.glob("view-*.png"), *folder.glob("anim-*.png"), *out.glob(f"{name}-views*.png"), out / f"{name}-reference.png"]:
+        stale.unlink(missing_ok=True)
+    wanted = expand(views)
+    pictured = expand(reference_view or "front")[0] if reference else None
+    if pictured and direction(pictured[1]) not in [direction(view) for _, view in wanted]:
+        wanted.append(pictured)
+    args = [f"--out-dir={folder}", f"--views={','.join(view for _, view in wanted)}", f"--animations={animations}", f"--frames={frames}",
             f"--size={max(64, size // 2)}"]
     note, report = "", {}
     for choice in ("eevee", "cycles") if engine == "auto" else (engine,):
@@ -161,11 +227,21 @@ def mesh(project, path: Path, out: Path, size: int, of: str, views: str = VIEWS,
             raise LookError(str(exc)) from exc
     pictures: list[dict] = []
     shots = [folder / item["file"] for item in report["views"]]
-    labels = [item["name"] for item in report["views"]]
-    if shots:
-        sheet = _grid(shots, labels, out / f"{name}-views.png", size, 3 if len(shots) > 2 else len(shots))
-        pictures += ([_picture(sheet, "views: " + ", ".join(labels), of)] if sheet is not None
-                     else [_picture(shot, f"view {label}", of) for shot, label in zip(shots, labels)])
+    names = [label for label, _ in wanted] if len(wanted) == len(shots) else [item["name"] for item in report["views"]]
+    labels = list(names)
+    if pictured and len(wanted) == len(shots):
+        side = direction(pictured[1])
+        at = next(index for index, (_, view) in enumerate(wanted) if direction(view) == side)
+        pictures += _beside(Path(reference), shots[at], names[at] + ("" if reference_view else " (assumed; --reference-view names another)"),
+                            out / f"{name}-reference.png", size, of)
+        labels = [label + (" - not in the reference" if direction(view) and apart(direction(view), side) > SHOWN else "")
+                  for label, view in wanted]
+    for start in range(0, len(shots), TILES):
+        files, titles = shots[start:start + TILES], labels[start:start + TILES]
+        target = out / (f"{name}-views.png" if not start else f"{name}-views-{start // TILES + 1}.png")
+        sheet = _grid(files, titles, target, size, 3)
+        pictures += ([_picture(sheet, "views: " + ", ".join(titles), of)] if sheet is not None
+                     else [_picture(shot, f"view {label}", of) for shot, label in zip(files, titles)])
     for index, strip in enumerate(report["animations"]):
         files = [folder / file_name for file_name in strip["files"]]
         what = f"animation {strip['name']!r}, {strip['seconds']:g} s, {len(files)} moments in reading order"
@@ -174,9 +250,25 @@ def mesh(project, path: Path, out: Path, size: int, of: str, views: str = VIEWS,
         pictures += [_picture(sheet, what, of)] if sheet is not None else [_picture(shot, what, of) for shot in files]
     facts = {key: report[key] for key in ("engine", "objects", "materials", "dimensions", "seconds")}
     facts["single_views"] = str(folder)
+    facts["views"] = names
+    if not report["animations"] and animations != "none" and _never_posed(path):
+        note = "; ".join(part for part in (note, "rigged, but the file has no clip: these pictures show it at rest only") if part)
     if note:
         facts["note"] = note
     return pictures, facts
+
+
+def _never_posed(path: Path) -> bool:
+    """A GLB with a skin and no animation: nobody has seen its rig bend."""
+    from .glb import GlbError, inspect_glb
+
+    if path.suffix.lower() != ".glb":
+        return False
+    try:
+        stats = inspect_glb(path)
+    except (GlbError, OSError):
+        return False
+    return bool(stats["skins"]) and not stats["animations"]
 
 
 def _ffmpeg(project) -> str:
@@ -280,9 +372,12 @@ def subjects(item) -> list[dict]:
 
 def asset(project, item, out: Path | None = None, size: int = SIZE, **options) -> dict:
     """Pictures of an asset: the picture it was made from, its deliverables, and the sheets its recipe rendered."""
+    from . import sides  # needs the store, which this module otherwise does without
+
     out = out or item.path("previews", "look")
     looked: list[dict] = []
     skipped: list[dict] = []
+    shown: list[str] = []  # stills drawn as pages of a sheet
     given = [record["path"] for record in item.manifest.get("inputs") or [] if record.get("kind") == "image" and record.get("path")]
     stems = [Path(name).stem.lower() for name in [record["path"] for record in subjects(item)]]
     given_stems = [Path(name).stem.lower() for name in given]
@@ -291,6 +386,16 @@ def asset(project, item, out: Path | None = None, size: int = SIZE, **options) -
         """Pictures are named after the file; files that share a name get a folder each, or one would hide the other."""
         shared = among.count(Path(name).stem.lower()) > 1
         return base / hashlib.sha256(name.encode("utf-8")).hexdigest()[:8] if shared else base
+
+    def of_mesh(name: str) -> dict:
+        """The options for this model, with the picture the record says it was made after and the side that shows."""
+        known = sides.recorded(item.manifest.get("validation"), name)
+        after = None if options.get("reference") else sides.picture_of(item, known)
+        found = {**options, **({"reference": after} if after else {})}
+        # A model that was turned for the measurement has its sides named from there, not from the file's own front.
+        if after and not options.get("reference_view") and not ((known or {}).get("measured") or {}).get("front"):
+            found["reference_view"] = ((known or {}).get("shows") or {}).get("view") or ""
+        return found
 
     def attempt(name, work) -> None:
         # One file that cannot be drawn is reported; the others are still worth a look.
@@ -310,7 +415,12 @@ def asset(project, item, out: Path | None = None, size: int = SIZE, **options) -
         if kind_of(name) == "image":
             stills.append(name)
         else:
-            attempt(name, lambda path, name=name: file(project, path, home(name, out, stems), size, of=name, **options))
+            chosen = of_mesh(name) if kind_of(name) == "mesh" else options
+            before = len(looked)
+            attempt(name, lambda path, name=name, chosen=chosen: file(project, path, home(name, out, stems), size, of=name, **chosen))
+            measured = sides.recorded(item.manifest.get("validation"), name)
+            if len(looked) > before and measured and measured.get("suspects"):
+                looked[-1]["facts"]["suspected"] = measured["detail"]
     if len(stills) <= FULL_SIZE_PICTURES:
         for name in stills:
             attempt(name, lambda path, name=name: file(project, path, home(name, out, stems), size, of=name))
@@ -325,6 +435,7 @@ def asset(project, item, out: Path | None = None, size: int = SIZE, **options) -
                 continue
             if sheet is not None:
                 what = f"pictures {start + 1}-{start + len(part)} of {len(stills)}"
+                shown += part
                 looked.append({"file": str(paths[0].parent), "kind": "image", "facts": {},
                                "pictures": [_picture(sheet, what, "the asset's pictures")]})
     made = []
@@ -336,4 +447,25 @@ def asset(project, item, out: Path | None = None, size: int = SIZE, **options) -
                 skipped.append({"file": record.get("path"), "why": str(exc)})
                 continue
             made.append(_picture(path, f"rendered by the recipe: {record.get('label') or path.stem}", record["path"]))
+    _note(project, item, looked, shown)
     return {"looked": looked, "previews": made, "skipped": skipped, "folder": str(out)}
+
+
+def _note(project, item, looked: list[dict], shown: list[str]) -> None:
+    """Which files were drawn, byte for byte, and from which sides. `review` compares its verdict with this."""
+    views = {name: ["picture"] for name in shown}
+    for row in looked:
+        if row["kind"] != "reference" and Path(row["file"]).is_file():
+            views[item.relative(Path(row["file"]))] = row["facts"].get("views") or [row["kind"]]
+    # The manifest as it is now, not as it was before minutes of rendering. An unfinished asset belongs to its job.
+    fresh = project.asset(item.id)
+    if not views or fresh.manifest.get("status") not in (None, "COMPLETE"):
+        return
+    noted = {record["file"]: record for record in fresh.manifest.get("looks") or [] if isinstance(record, dict) and record.get("file")}
+    for name, seen in views.items():
+        digest = sha256_file(fresh.resolve_artifact(name))
+        before = noted.get(name) or {}
+        noted[name] = {"file": name, "sha256": digest, "at": now_iso(),
+                       "views": list(dict.fromkeys([*(before.get("views") or [] if before.get("sha256") == digest else []), *seen]))}
+    fresh.manifest["looks"] = item.manifest["looks"] = list(noted.values())
+    fresh.save()

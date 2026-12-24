@@ -25,8 +25,8 @@ assetforge verify --quick --json  self-checks in under a second; ends with a `fa
 
 1. `assetforge init <folder>` once. All writes go under that project; a source file is never modified.
 2. `assetforge run <recipe> --input <path> [--input name=path] [--set key=value] --json`. `--dry-run` shows steps and missing providers. Slow work: `--detach`, then `status <id> --wait <s> --json`, `cancel <id>`, `jobs --active`.
-3. `assetforge look <asset|job|file> --json` makes pictures of any result. Open them, judge against the request, then `assetforge review <asset> --verdict pass|fail --by "<you>" --note "what was seen"`. Never pass what you did not open.
-4. `assetforge validate <asset|file.glb> --json`, then `assetforge export <asset> --target roblox|godot|unreal|unity|generic|minecraft --json` (a project adds targets as `profiles/<name>.json`).
+3. `assetforge look <asset|job|file> --json` makes pictures of any result. Models come from every side, because a matching front proves only the front. Open the pictures, judge against the request, then `assetforge review <asset> --verdict pass|fail --by "<you>" --note "what was seen"`. Never pass what you did not open; `warnings` names sides nobody drew.
+4. `assetforge validate <asset|file.glb> --json` (`MESH-SIDES` WARNING: open the side it names; `open_looks`: not judged yet), then `assetforge export <asset> --target roblox|godot|unreal|unity|generic|minecraft --json` (a project adds targets as `profiles/<name>.json`).
 5. On a failure: `assetforge status --last --summary`.
 
 ## Choosing the tool

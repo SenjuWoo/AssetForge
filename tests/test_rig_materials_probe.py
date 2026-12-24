@@ -122,6 +122,16 @@ class RigValidation(Folder):
         self.assertEqual(report["stats"]["rig"]["animation_names"], ["Bend"])
         self.assertEqual(report["stats"]["rig"]["animation_seconds"], 1.0)
 
+    def test_a_rig_without_a_clip_says_it_was_never_posed(self):
+        from assetforge import look
+
+        self.assertNotIn("no clip", check(self.build(), "GLB-013")["detail"])
+        self.assertFalse(look._never_posed(self.dir / "rig.glb"))
+        rig = check(self.build(lambda doc: doc.pop("animations")), "GLB-013")
+        self.assertEqual(rig["status"], "PASS", rig)
+        self.assertIn("the file has no clip", rig["detail"])
+        self.assertTrue(look._never_posed(self.dir / "rig.glb"))
+
     def test_unrigged_file_is_not_tested_rather_than_passed(self):
         report = validate_glb(make_glb(self.dir / "plain.glb"))
         self.assertEqual(check(report, "GLB-013")["status"], "NOT_TESTED")

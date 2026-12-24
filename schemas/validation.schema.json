@@ -27,6 +27,11 @@
       "additionalProperties": {"type": "integer", "minimum": 0}
     },
     "status": {"enum": ["PASS", "WARNING", "FAIL"]},
+    "open_looks": {
+      "type": "array",
+      "description": "look and listen checks nobody has answered; status does not count them",
+      "items": {"type": "string"}
+    },
     "created": {"type": "string"},
     "fingerprint": {
       "type": "object",

@@ -221,11 +221,14 @@ class LookTests(Tmp):
 
     def test_the_view_names_are_the_renderers_own(self):
         scripts = ROOT / "src" / "assetforge" / "data" / "blender"
-        names = []  # both tables: look's ANGLES extends the clay kit's VIEWS; bpy cannot be imported here
+        angles = {}  # both tables: look's ANGLES extends the clay kit's VIEWS; bpy cannot be imported here
         for file, table in (("claykit.py", "VIEWS"), ("look.py", "ANGLES")):
             found = re.search(table + r" = \{(.*?)\}$", (scripts / file).read_text(encoding="utf-8"), re.S | re.M)
-            names += re.findall(r'"(\w+)":\s*\(', found.group(1))
-        self.assertEqual({*names, "closeup", "wire"}, set(look.VIEW_NAMES))
+            angles.update({name: (float(a), float(e)) for name, a, e in
+                           re.findall(r'"(\w+)":\s*\((-?[\d.]+), (-?[\d.]+)\)', found.group(1))})
+        self.assertEqual(angles, look.ANGLES)
+        drawn = {view for name in look.VIEW_NAMES for _, view in look.expand(name)}
+        self.assertEqual({view for view in drawn if ":" not in view}, {*angles, "closeup", "wire"})
         self.assertEqual([look.bad_view(v) for v in ("q34,-30:15,45.5:0", "q34, nope", "")], ["", "nope", ""])
 
 

@@ -50,6 +50,21 @@
     },
     "exports": {"type": "array", "items": {"type": "object"}},
     "validation": {"type": "array", "items": {"type": "object"}},
+    "flat": {"type": "boolean", "description": "declared a card or a decal (validate --flat)"},
+    "looks": {
+      "type": "array",
+      "description": "what `look` drew, by the file's bytes; review compares a verdict with it",
+      "items": {
+        "type": "object",
+        "required": ["file", "sha256", "views", "at"],
+        "properties": {
+          "file": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "views": {"type": "array", "items": {"type": "string"}},
+          "at": {"type": "string"}
+        }
+      }
+    },
     "provenance": {"type": "object"},
     "license": {"type": "object"}
   }

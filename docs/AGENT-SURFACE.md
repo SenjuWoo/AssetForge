@@ -33,7 +33,7 @@ assetforge review <asset> --verdict pass --by "<model or person>" --note "what w
 assetforge run blender-script --input script=FILE.py [--input model=FILE] --json
 ```
 
-A run that ends with `*-VISUAL` or `*-LISTEN` `NOT_TESTED` is waiting for judgement, and you may give it if you opened the pictures: `look` first, `review` second. Judge against the request, not against AssetForge's defaults. When no recipe fits, `blender-script` runs your own Blender Python with the same records, checks and export ([RECIPES.md](RECIPES.md#blender-script)).
+A run that ends with `*-VISUAL` or `*-LISTEN` `NOT_TESTED` is waiting for judgement, and you may give it if you opened the pictures: `look` first, `review` second. Judge against the request, not against AssetForge's defaults. A model is shown from every side, since a picture that matches proves one side only; the answer to `review` names the sides nobody drew (`warnings`), and a `MESH-SIDES` WARNING names the side to open. When no recipe fits, `blender-script` runs your own Blender Python with the same records, checks and export ([RECIPES.md](RECIPES.md#blender-script)).
 
 ## Detached jobs
 
@@ -79,10 +79,10 @@ Tools (all prefixed `assetforge_` by hosts):
 | `run_recipe` | Start a recipe detached and wait up to `wait_s` (default 20; keep it under your host's own tool timeout). Returns the compact job view; poll `job` after. |
 | `job` | A job's compact view. `wait_s` polls, `tail` adds log lines. No id = latest job. |
 | `cancel` | Stop a running job and its tool tree. |
-| `look` | See a result: an asset, a job, a file or several, returned as images (model views, wireframe, animation strips, waveform and spectrogram, clip frames). `audio=true` returns the sound itself. |
+| `look` | See a result: an asset, a job, a file or several, returned as images (model views from every side, wireframe, animation strips, waveform and spectrogram, clip frames). `reference` lays a picture beside the side it shows. `audio=true` returns the sound itself. |
 | `review` | Without a verdict: what still needs a look or a listen. With `verdict`, `by` and `note`: record it. |
 | `blender_script` | Run Blender Python you write as a tracked job (`code` or `path`, `args`, `model`). An error returns the traceback. Marked destructive, so a host can ask first; `ASSETFORGE_ALLOW_SCRIPTS=0` removes the ability. |
-| `validate` / `export` | Typed forms of the CLI commands. |
+| `validate` / `export` | Typed forms of the CLI commands. `open_looks` in the result lists what nobody has judged. |
 | `doctor` / `capabilities` | Health by cause; the command list (full listing with `full=true`). |
 | `engines` | Installed game engines (Unreal 5.9, Unity 6, Godot 4) and their live-MCP routes; `print_config=true` returns the per-agent registration snippets. Read-only: registers nothing. |
 | `run` | Escape hatch: any CLI command by argv. Results carry `ok` and `exit_code`; exit 5 means the work finished but a check failed. |

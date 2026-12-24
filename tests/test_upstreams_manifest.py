@@ -15,7 +15,7 @@ from helpers import ROOT
 
 MANIFEST = ROOT / "upstreams.json"
 KINDS = {"git-clone", "github-release", "github-commit", "pypi", "npm", "manual"}
-FIELDS = {"id", "kind", "source", "path", "path_env", "tested", "adopt", "note", "range", "hold"}
+FIELDS = {"id", "kind", "source", "path", "path_env", "tested", "adopt", "note", "range", "hold", "hold_at"}
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
 # `name==1.2.3` at the start of a requirements line (comments and markers ignored).
 REQ_LINE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*==\s*([^\s;#,]+)")
@@ -105,6 +105,8 @@ class UpstreamsManifestTests(unittest.TestCase):
                     self.assertTrue(row.get("path") or row.get("path_env"), "git-clone needs path or path_env")
                 if "hold" in row:
                     self.assertGreater(len(row["hold"].strip()), 20, "a hold says why and what lifts it")
+                if "hold_at" in row:
+                    self.assertIn("hold", row, "hold_at is the upstream version a hold was decided against")
 
     def test_every_adopt_path_exists(self):
         for row in self.rows:

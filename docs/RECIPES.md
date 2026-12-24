@@ -151,7 +151,7 @@ Requires Blender. Missing provider exits `4`.
 
 ## `blender-pipeline`
 
-Build a procedural crate, apply an upstream `blender-pbr-materials` preset, run the mandatory `blender-asset-qa` gate, write random and wire review sheets, export GLB through `blender-export-pipelines`, optimize with glTF-Transform and validate.
+Build a procedural crate, apply an upstream `blender-pbr-materials` preset, run the mandatory `blender-asset-qa` gate, write random, wire and material review sheets from seven sides, export GLB through `blender-export-pipelines`, optimize with glTF-Transform and validate.
 
 | Parameter | Type | Default |
 | --- | --- | --- |
@@ -163,7 +163,7 @@ Build a procedural crate, apply an upstream `blender-pbr-materials` preset, run 
 
 ```bash
 assetforge run blender-pipeline
-assetforge run blender-pipeline --set visual_review=approved --set "approval_note=Inspected random and wire sheets"
+assetforge run blender-pipeline --set visual_review=approved --set "approval_note=Inspected every side on the three sheets"
 assetforge export ASSET --target godot
 ```
 
@@ -171,7 +171,7 @@ Requires Blender, `blender-skills` and glTF-Transform. A QA error fails the job.
 
 ## `blender-qa`
 
-Run `blender-asset-qa` and review shots against an existing `.blend`. Use this as a gate for assets produced by other Blender workflows.
+Run `blender-asset-qa` and review shots (random colours, wireframe and, when the file has materials, the materials; front, right, back, left, top, bottom and three-quarter) against an existing `.blend`. Use this as a gate for assets produced by other Blender workflows.
 
 | Parameter | Type | Default |
 | --- | --- | --- |
@@ -933,10 +933,18 @@ The recipe is rejected if any step is not in the implementation set.
 A recipe measures what can be measured. Whether the result looks or sounds right is left open as a `*-VISUAL` or `*-LISTEN` check with `NOT_TESTED`. Close it with two commands:
 
 ```bash
-assetforge look <asset|job|file> --json                  # pictures: model views, wireframe, animation strips, waveforms, clip frames
+assetforge look <asset|job|file> --json                  # pictures: model views from every side, wireframe, animation strips, waveforms, clip frames
 assetforge review <asset> --verdict pass --by "<who>" --note "what was seen" --json
 ```
 
-The judge may be a person or a model that opened the pictures; the record names which. It holds the SHA-256 of the files that were judged, so changing one opens the check again. `--verdict fail` blocks the export. A measured check cannot be overruled. `review` without a verdict lists what is still open.
+The judge may be a person or a model that opened the pictures; the record names which. It holds the SHA-256 of the files that were judged, so changing one opens the check again. `--verdict fail` blocks the export. A measured check cannot be overruled. `review` without a verdict lists what is still open, and `validate` and `export` name it as `open_looks` beside their result.
+
+**Every side of a model.** `--views` defaults to `round,wire`: front, front-right, right, back-right, back, back-left, left, front-left, top, bottom and the triangles, on two sheets so the tiles stay large. Name single views (`--views back-left,closeup`) or degrees (`--views 215:40`) to see one large. `--reference PICTURE` lays the picture a model was made after beside the side it shows (`--reference-view`, the front unless you say otherwise) and marks the sides it cannot speak for; a `comfy-3d` asset does this with its own input. `look` notes on the asset which file it drew and from where. `review` accepts any verdict and stores what that note does not cover as `warnings`: no look on record, a file changed since, `views not looked at: back, bottom`.
+
+**`MESH-VISUAL`** is the look left open by recipes that rebuild a mesh (`mesh-gameready`, `mesh-convert`, `blender-flatten`, `glb-optimize`) when no other look check of the run covers it.
+
+**`MESH-SIDES`** measures the same thing. [eyeproof](PROVIDERS.md#eyeproof-eyeproof) reads each finished model from twelve sides and names what looks wrong: a picture projected through the model, smeared or mirrored paint, a side without detail, holes, parts that cut into each other, a rig or clip that tears. A suspect is a `WARNING` with the view to open, never a `FAIL`; without eyeproof the check is `NOT_TESTED` and gives the command. The sheet is kept in the asset's previews. Something you meant, such as straps that sink into a hilt, stays a `WARNING` and does not stop an export; say why in the `--note` of your `review`. `validate --reference PICTURE` compares with a picture and `--front DEG` turns a model that does not face +Z.
+
+**Flat on purpose?** `GLB-010` warns when a model is thinner than 2 % of its longest side. `validate --flat` records a card or a decal as meant that way (`--no-flat` takes it back).
 
 The `visual_review=approved` and `approval_note` parameters of the older recipes still work and mean the same thing, but they are given before the picture exists; `review` comes after it.

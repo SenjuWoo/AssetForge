@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.33.0 — 2026-12-23
+
+A finished model is judged from every side, not only from the one its picture shows.
+
+### Added
+
+- `MESH-SIDES`: with eyeproof 1.1.0 or later installed, every finished model is measured from twelve sides. It names projected or smeared paint, mirrored, bare or flat sides, holes, clipping parts and rigs that tear, and says which view to open. The sheet of the sides is kept with the asset. A suspect is a `WARNING`; without eyeproof the check is `NOT_TESTED` and gives the command. `ASSETFORGE_SIDES=0` switches it off.
+- `MESH-VISUAL`: `mesh-gameready`, `mesh-convert`, `blender-flatten` and `glb-optimize` leave a look open for the mesh they made. Until now they ended without asking anyone to look at it.
+- `look --reference PICTURE` lays the picture a model was made after beside the side it shows and marks the sides it cannot speak for. A `comfy-3d` asset does this with its own input.
+- `look` notes on the asset which file it drew and from which sides. `review` answers with `warnings`: no look on record, a file changed since the look, or views nobody looked at. It never refuses a verdict.
+- `validate` and `export` list the checks that wait for eyes or ears as `open_looks`; the text form ends with, for example, `PASS, 1 look open`.
+- `validate --reference`, `--front` and `--flat`, and the same arguments for the MCP tools `validate` and `look`.
+
+### Changed
+
+- `look` shows a model from ten sides and as a wireframe (`--views round,wire`), on two sheets so the tiles stay as large as before. Until now the left side, the underside and three of the four corners were missing.
+- `GLB-010` warns when a model is thinner than 2 % of its longest side. Until now a card without any depth passed. `validate --flat` records that a card or a decal is meant to be one.
+- The review sheets of `blender-qa` and `blender-pipeline` show seven sides instead of four, and a third sheet shows the materials.
+- A rig without a clip says so in `GLB-013` and in `look`: nothing there shows it in a pose.
+- The Unity route installs Unity-MCP 2.2.0.
+
 ## 0.32.1 — 2026-12-23
 
 ### Fixed

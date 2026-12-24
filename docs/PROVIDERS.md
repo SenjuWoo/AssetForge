@@ -41,6 +41,15 @@ No recipe installs it. The optimizer runs with simplification, compression, flat
 - Detect: `GLTFPACK_EXE` (a set variable is a decision; a wrong path is reported, not replaced), else `gltfpack` on `PATH`, else `.tools/gltfpack-1.3/gltfpack.exe`. Probe: `gltfpack -v`.
 - Setup: `assetforge tool-setup gltfpack` downloads the pinned release zip (1.5 MB), checks its SHA-256 before unpacking and refuses an entry that would land outside the folder; `--archive <zip>` installs a copy you downloaded. `assetforge tool-setup --list` shows every pin and whether it is installed.
 
+## eyeproof (`eyeproof`)
+
+- Kind: command-line tool of the Ultimate AI Starter Bundle (its `visual-verification` skill), 1.1.0 or later.
+- Used for: `MESH-SIDES`, on every finished GLB: the runs that end in `glb.validate`, the GLBs of `blender-script` and `comfy-workflow`, and `validate`.
+- Detect: `EYEPROOF_EXE` (a set variable is a decision; the program or `eyeproof.py`, which then runs with the `python` on `PATH`), else `eyeproof` on `PATH`. Probe: `eyeproof --version`, then `eyeproof model --help`, because 1.0.0 has no `model` command.
+- Call: `eyeproof model FILE [--reference PICTURE] [--front DEG] --out SHEET.png`, a few seconds per model, no GPU. The JSON fields read are `suspects_total`, `suspects` and `references`; anything else is ignored.
+- Result: suspects are a `WARNING` with their kind, value and the view to open; none is a `PASS`; a missing tool, an error or a timeout is `NOT_TESTED` with the command to run by hand. It never fails or blocks a run. The result is kept with the mesh's SHA-256 and stands until the mesh or the tool changes.
+- Settings: `ASSETFORGE_SIDES=0` switches it off, `ASSETFORGE_SIDES_TIMEOUT` is the seconds one model may take (300).
+
 ## Terrain3D (`terrain3d`)
 
 - Kind: Godot 4 GDExtension addon (Terrain3D 1.1.0, MIT), used only inside AssetForge's throwaway Godot projects.
@@ -88,7 +97,7 @@ Routes cover core, scene, modeling, sculpting, UV, texturing, materials, baking,
 - Execution: all skill scripts go through upstream `blender-core/scripts/run_in_blender.py` with `BLENDER_EXE` set to the executable AssetForge verified. No Blender MCP server is required; the integration is headless.
 - Whitelist: `blender.skills.run` accepts only the operations documented for `blender-optimize` and `blender-retopo-uv` (`mesh-stats`, `make-lods`, `auto-retopo`, `uv-pack`, `texel-density`) and only their documented arguments. It has no arbitrary script path or shell access.
 - Recipes: `blender-pipeline`, `blender-qa`, `blender-optimize` and `blender-retopo-uv`.
-- QA gate: `blender-asset-qa/scripts/qa_check.py` runs on the generated `.blend` before delivery. Any reported error fails the job. Warnings must be fixed or explicitly accepted with `warning_note`; zero warnings is the verified path. `review_shots.py` writes random and wire contact sheets. A generated sheet is recorded as `BLENDER-QA-RENDER PASS`, while `BLENDER-QA-VISUAL` remains `NOT_TESTED` until someone looks and records it with `assetforge review`. QA numeric results and project-relative review paths are stored in the asset provenance.
+- QA gate: `blender-asset-qa/scripts/qa_check.py` runs on the generated `.blend` before delivery. Any reported error fails the job. Warnings must be fixed or explicitly accepted with `warning_note`; zero warnings is the verified path. `review_shots.py` writes random, wire and (when the file has materials) material contact sheets from seven sides. A generated sheet is recorded as `BLENDER-QA-RENDER PASS`, while `BLENDER-QA-VISUAL` remains `NOT_TESTED` until someone looks and records it with `assetforge review`. QA numeric results and project-relative review paths are stored in the asset provenance.
 
 ### Hermes Agent compatibility
 
@@ -295,8 +304,8 @@ npx playwright install chromium
 - Detect: `UNITY_EXE` (a decision: a wrong path is reported, not bypassed), `%ProgramFiles%\Unity\Hub\Editor\*\Editor\Unity.exe`, `%ProgramFiles%\Unity*\Editor\Unity.exe`, `%ProgramFiles%\Unity\Editor\Unity.exe`, and `*/Editor/Unity.exe` under a declared tool root; newest release first. The version is the release in the folder path (`6000.6.8f1`); a Unity.exe whose path carries no release is reported unavailable with the reason.
 - `details` carries `root` (the `Editor` folder) and `mcp`: `cli` (is `unity-mcp-cli` on PATH), `project_server` / `project_config` (when the AssetForge project folder is a Unity project that installed Unity-MCP: `Library/mcp-server/win-x64/gamedev-mcp-server.exe` and `UserSettings/AI-Game-Developer-Config.json`), and the install command.
 - Used by: `export --target unity` (GLB package with glTFast/UnityGLTF import steps in `IMPORT.md`). `engine-check` does **not** launch Unity: batchmode needs an activated Unity license (without one it exits 198), so no Unity import check is claimed.
-- Live control: Unity-MCP 2.1.1 (IvanMurzak/Unity-MCP), installed per project: `npx -y unity-mcp-cli@2.1.1 install-plugin <project> --plugin-version 2.1.1`, open the project in Unity once (the package downloads the server into `Library/mcp-server/win-x64/`), then Window > AI Game Dev: Connection Custom, Transport stdio. The server is registered with `command=<project>\Library\mcp-server\win-x64\gamedev-mcp-server.exe`, `args=[port=<unity_port>, plugin-timeout=<ms>, client-transport=stdio, authorization=none]`; the port comes from the project's `UserSettings/AI-Game-Developer-Config.json`. The bundle's `engine-unity` profile carries the same route. `assetforge engines --engine unity --print-config` prints the snippet for every agent host.
-- Proven without a Unity licence: `unity-mcp-cli@2.1.1 install-plugin` adds `com.ivanmurzak.unity.mcp` 2.1.1 and the OpenUPM registry to a scratch project's `Packages/manifest.json`. It needs Node.js 22.14 or later. The editor side (server download on first load, a live tool call) is not run.
+- Live control: Unity-MCP 2.2.0 (IvanMurzak/Unity-MCP), installed per project: `npx -y unity-mcp-cli@2.2.0 install-plugin <project> --plugin-version 2.2.0`, open the project in Unity once (the package downloads the server into `Library/mcp-server/win-x64/`), then Window > AI Game Dev: Connection Custom, Transport stdio. The server is registered with `command=<project>\Library\mcp-server\win-x64\gamedev-mcp-server.exe`, `args=[port=<unity_port>, plugin-timeout=<ms>, client-transport=stdio, authorization=none]`; the port comes from the project's `UserSettings/AI-Game-Developer-Config.json`. The bundle's `engine-unity` profile carries the same route. `assetforge engines --engine unity --print-config` prints the snippet for every agent host.
+- Proven without a Unity licence: `unity-mcp-cli@2.2.0 install-plugin` adds `com.ivanmurzak.unity.mcp` 2.2.0 and the OpenUPM registry to a scratch project's `Packages/manifest.json`. It needs Node.js 22.14 or later. The editor side (server download on first load, a live tool call) is not run.
 - Unity is proprietary software and remains independently installed.
 
 ## Engine MCP routes (`assetforge engines`)
@@ -364,7 +373,9 @@ Measured on GIMP 3.2.6 with gimp-mcp 0.12.0: the server lists 86 tools, `get_gim
   imported), or `BLENDER_VRM_ADDON_DIR` as a decision (the addon folder or
   a folder containing it).
 - Tested release: **4.10.6**, MIT / GPL-3.0-or-later. Install with `blender --command extension
-  install-file <zip> --repo user_default --enable`.
+  install-file <zip> --repo user_default --enable`. 4.10.7 was read, not run: it corrects how the
+  exporter compares booleans with numbers and speeds up the sidebar. Nothing in AssetForge calls
+  either, so any 4.10 release does.
 - Used by: nothing directly. Detection tells you whether headless Blender
   can import `.vrm` characters (VRoid Studio exports) through the addon;
   `mesh-lattice` with `anchor=bones` recognises VRM humanoid bone names

@@ -29,6 +29,10 @@ Unity, Godot and Unreal publish no triangle limit (checked 2026-12-22), so there
 
 For a named budget Blender is asked for 85% of the number so a little overshoot still lands under it; the written file is what gets checked, and one over the budget is deleted and fails the job. An explicit `tris` is asked for as it is. When a default did the collapsing, the step says so and names the way around it. `glb-optimize` does not decimate; this recipe does.
 
+## Look at it from every side
+
+The run ends with `MESH-VISUAL` open. `assetforge look <asset>` draws ten sides and the triangles, `assetforge review` records the verdict. A model generated from one picture has guessed sides, and a collapse can tear or smear what the picture never showed, so the front alone proves little. With [eyeproof](PROVIDERS.md#eyeproof-eyeproof) installed, `MESH-SIDES` measures those sides and names the ones to open.
+
 ## Shape keys and animation
 
 Shape keys and animation come through. The Decimate modifier refuses a mesh

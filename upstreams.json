@@ -67,6 +67,14 @@
       "note": "Pinned zip with SHA-256."
     },
     {
+      "id": "eyeproof",
+      "kind": "manual",
+      "source": "Ultimate AI Starter Bundle, visual-verification skill",
+      "tested": "1.1.0",
+      "adopt": "docs/PROVIDERS.md",
+      "note": "`eyeproof model` behind MESH-SIDES; called when it is on PATH, never installed from here."
+    },
+    {
       "id": "terrain3d",
       "kind": "github-release",
       "source": "TokisanGames/Terrain3D",
@@ -86,7 +94,7 @@
       "id": "unity-mcp-cli",
       "kind": "npm",
       "source": "unity-mcp-cli",
-      "tested": "2.1.1",
+      "tested": "2.2.0",
       "adopt": "src/assetforge/engines.py",
       "note": "UNITY_MCP_VERSION: the CLI and plug-in version in the install hint for a Unity project."
     },
@@ -256,7 +264,9 @@
       "source": "saturday06/VRM-Addon-for-Blender",
       "tested": "v4.10.6",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Blender extension zip; installed for .vrm import/export, detected read-only."
+      "note": "Blender extension zip; installed for .vrm import/export, detected read-only.",
+      "hold": "4.10.7 was read: an exporter comparison fix, a faster sidebar and dependency bumps, nothing AssetForge calls. The tested version moves with the next real .vrm import and export in Blender.",
+      "hold_at": "v4.10.7"
     },
     {
       "id": "blender-lab-mcp",
