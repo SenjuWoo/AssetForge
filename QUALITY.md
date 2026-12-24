@@ -5,7 +5,7 @@ record: a score expires with its version, and what was not run again is listed a
 not a target or a ceiling; raise or lower it when you have better evidence.
 
 Version: 0.33.0
-Commit: pending
+Commit: dfdd87c
 Date: 2026-12-23
 Assessor: owner session (Opus 5.6), from command runs and measurements; the full suite on hosted CI
 Verdict: usable-with-gaps
@@ -16,7 +16,7 @@ Bar: what an expert gets by driving the models, Blender and the engines by hand:
 | Works as asked (every requested feature, end to end) | 4 | run: `glb-optimize` on the example sword through to `validate`, `review` and an export dry run with the real eyeproof 1.1.0: three suspects named, the step and the report are a `WARNING`, `MESH-VISUAL` stays open until a verdict, the export is not blocked. run: six control models through `validate --reference`: the good one passes; the projected picture, the picture baked into a clean atlas, the flat card and the clipping parts are each named. Gap: `look`'s ten sides and the seven QA views ran with stand-ins, not on real Blender |
 | Not limiting newer models | 4 | cmd: `tests/test_judgement.py` holds the lifted limits. file: nothing new refuses work: a suspect is a warning, a missing eyeproof is `NOT_TESTED`, `review` accepts a verdict without a look and says so |
 | Output quality (look, feel, sound, craft against the bar) | 3 | No asset was generated for this version. What changed is how a bad one is caught: a side nobody drew, a smeared bake and a card now show up in the result. Measured on the controls only, so how often real generated models are flagged wrongly is unknown |
-| Robustness (errors, edge cases, bad input) | 4 | cmd: `tests/test_every_side.py` covers a missing, old, failing, silent and slow eyeproof, bad arguments, a changed file, a replaced source, collision hulls and declared cards. The full suite runs on hosted CI for this version, where Blender, GIMP, Godot and Unreal are absent and their tests skip |
+| Robustness (errors, edge cases, bad input) | 4 | cmd: `tests/test_every_side.py` covers a missing, old, failing, silent and slow eyeproof, bad arguments, a changed file, a replaced source, collision hulls and declared cards. CI on dfdd87c: 949 tests pass on Windows (127 skipped) and on Linux with Python 3.11 and 3.15 (147 skipped); the skipped ones need Blender, GIMP, Godot, Unreal or another tool a hosted runner lacks |
 | Code and data health (structure, no dead or copied leftovers) | 4 | cmd: `ruff check src tests scripts --select E9,F` clean. AssetForge has no detector of its own; it calls eyeproof. Gap: `providers.py` and `cli.py` are about 2,000 lines each |
 | Install, docs and packaging (a stranger can use it) | 4 | CI installs the zip on a clean Windows runner. run: `unity-mcp-cli` 2.2.0 added its package and registry to an empty project. Gap: `MESH-SIDES` needs eyeproof 1.1.0, which comes with another project |
 | Evidence (what was really run or seen, not assumed) | 3 | run: everything named above. The full local gate with the real engines was not run for this version; see below |
