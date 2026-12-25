@@ -120,8 +120,8 @@ def web_verdict(*, textures: str, simplify: float, source_bytes: int, out_bytes:
     lines = [f"{ext} ({LOADERS.get(ext, 'no known browser loader')})" for ext in required]
     checks.append({"id": "WEB-EXT", "status": "WARNING" if unknown else "PASS",
                    "detail": ("required: " + "; ".join(lines) if lines else "no required extensions")
-                             + ". Godot, Unity and Unreal importers do not read meshopt/KTX2: ship glb-optimize output "
-                               "to engines, this file to the web"})
+                             + ". This file is for the web: Godot and Unreal refuse meshopt geometry and Unity needs extra "
+                               "packages, so engines take the glb-optimize output"})
 
     images = [image for image in out_doc.get("images") or [] if isinstance(image, dict)]
     if not images:
@@ -176,7 +176,8 @@ fetched from the Babylon CDN by default; self-host them through `BABYLON.Meshopt
 
 ## Game engines
 
-Godot, Unity and Unreal do not import meshopt-compressed or KTX2 glTF. Ship the `glb-optimize` output to engines.
+Godot and Unreal refuse meshopt geometry, Unreal also KTX2 and WebP textures, and Unity needs extra packages and reads
+no WebP. Ship the `glb-optimize` output to engines.
 """
 
 

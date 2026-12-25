@@ -4,6 +4,28 @@
   "title": "Godot 4",
   "format": "glb",
   "budgets": {},
+  "normal_map": "opengl",
+  "collision": "godot",
+  "gltf": {
+    "checked": "Godot 4.8",
+    "reads": [
+      "EXT_texture_webp",
+      "KHR_animation_pointer",
+      "KHR_lights_punctual",
+      "KHR_materials_emissive_strength",
+      "KHR_materials_pbrSpecularGlossiness",
+      "KHR_materials_unlit",
+      "KHR_node_visibility",
+      "KHR_texture_basisu",
+      "KHR_texture_transform"
+    ],
+    "refuses": [
+      "EXT_meshopt_compression",
+      "KHR_meshopt_compression",
+      "KHR_draco_mesh_compression",
+      "KHR_mesh_quantization"
+    ]
+  },
   "notes": "Godot recommends glTF 2.0 and supports both .gltf and .glb, including PBR materials and animations.",
   "source": "https://docs.godotengine.org/en/stable/tutorials/assets_pipeline/importing_3d_scenes/available_formats.html",
   "audio": {

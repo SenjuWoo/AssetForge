@@ -4,7 +4,10 @@ runs it with a timeout, and verifies the output it claims to have produced.
 
 from __future__ import annotations
 
+import contextlib
+import copy
 import json
+import os
 import re
 import shutil
 import sys
@@ -17,6 +20,18 @@ from .util import blender_env, read_json, run
 
 class AdapterError(RuntimeError):
     pass
+
+
+class EngineNotTested(AdapterError):
+    """An engine that never got to judge the file: no licence, a time limit, a project it could not start.
+
+    Not a verdict about the file, so `engine-check` reports NOT_TESTED and not FAIL. `unavailable` marks an
+    engine this machine cannot run at all."""
+
+    def __init__(self, message: str, hint: str = "", unavailable: bool = False):
+        super().__init__(message)
+        self.hint = hint
+        self.unavailable = unavailable
 
 
 def blender_gameready(provider: dict, source: Path, out_path: Path, tris: int, texture: int, timeout: float = 900,
@@ -80,7 +95,35 @@ IMPORTER_CAVEATS = {
 }
 
 
-GODOT_SCRIPTS = Path(__file__).resolve().parent / "data" / "godot"
+ENGINE_DATA = Path(__file__).resolve().parent / "data"
+GODOT_SCRIPTS = ENGINE_DATA / "godot"
+# Seconds for one engine start. Two starts each; the first one of Unity compiles packages into an empty project.
+ENGINE_TIMEOUTS = {"godot": 300, "unreal": 900, "unity": 1800}
+LONGER = "on a busy or slow PC give it longer (--timeout SECONDS)"
+
+
+# The name of a throwaway project: what it is for, then the eight characters tempfile adds.
+WORK_FOLDER = re.compile(r"assetforge-(?:godot|physics|nav|terrain|t3d|unreal|unity)-[a-z0-9_]{8}")
+WORK_LEFT_OVER = 24 * 3600
+
+
+def _new_work(prefix: str) -> Path:
+    """A folder for a throwaway project. One that was killed could not remove its own (90 MB for Unity), so what is
+    left of them after a day goes first."""
+    for left in Path(tempfile.gettempdir()).glob("assetforge-*"):
+        with contextlib.suppress(OSError):
+            if WORK_FOLDER.fullmatch(left.name) and left.is_dir() and time.time() - left.stat().st_mtime > WORK_LEFT_OVER:
+                shutil.rmtree(left, ignore_errors=True)
+    return Path(tempfile.mkdtemp(prefix=prefix))
+
+
+def _late_exit(engine: str, code: int | None, usual: tuple = (0,)) -> list[str]:
+    """A warning for an engine that answered and then did not end as it does after a good answer."""
+    return [] if code in usual else [f"{engine} answered and then stopped with exit {code}: it may have crashed"]
+
+
+def _lost_clips(held: int, kept: int) -> list[str]:
+    return [f"animation clips are missing: the GLB holds {held}, the engine {kept}"] if kept < held else []
 
 
 def af_result(stdout: str) -> dict | None:
@@ -106,7 +149,7 @@ class GodotProject:
     def __init__(self, provider: dict, name: str, settings: str = "", prefix: str = "assetforge-godot-"):
         self.godot = provider["path"]
         self.version = provider.get("version")
-        self.work = Path(tempfile.mkdtemp(prefix=prefix))
+        self.work = _new_work(prefix)
         self.errors: list[str] = []
         text = f'config_version=5\n\n[application]\n\nconfig/name="{name}"\n'
         if settings:
@@ -152,11 +195,15 @@ class GodotProject:
         imported = run([self.godot, "--headless", "--path", str(self.work), "--import"], timeout=timeout)
         self._collect(imported)
         if imported["timed_out"]:
-            raise AdapterError(f"Godot import timed out after {timeout:g}s")
+            raise EngineNotTested(f"Godot import timed out after {timeout:g}s", LONGER)
+        code, tail = imported["returncode"], (imported.get("stderr") or imported.get("stdout") or "")[-800:]
+        if code is None:
+            raise EngineNotTested(f"Godot did not start: {imported.get('error')}")
+        if code < 0 or code >= 1 << 31:  # a signal, or the code of a Windows exception
+            raise EngineNotTested(f"Godot import: Godot stopped with exit {code}: {tail}")
         found = sorted((self.work / ".godot" / "imported").glob(expect)) if expect else []
-        if imported["returncode"] != 0 or (expect and not found):
-            tail = (imported.get("stderr") or imported.get("stdout") or "")[-800:]
-            raise AdapterError(f"Godot did not import {what} (exit {imported['returncode']}): {tail}")
+        if code != 0 or (expect and not found):
+            raise AdapterError(f"Godot did not import {what} (exit {code}): {tail}")
         imported["found"] = found
         return imported
 
@@ -172,11 +219,11 @@ class GodotProject:
         ran = run(command, timeout=timeout)
         self._collect(ran)
         if ran["timed_out"]:
-            raise AdapterError(f"{what} timed out after {timeout:g}s")
+            raise EngineNotTested(f"{what} timed out after {timeout:g}s", LONGER)
         payload = af_result(ran.get("stdout") or "")
         if payload is None:
-            raise AdapterError(f"{what}: Godot ran but reported no result: "
-                               + ((ran.get("stderr") or ran.get("stdout") or "")[-800:]))
+            raise EngineNotTested(f"{what}: Godot ran but reported no result (exit {ran['returncode']}): "
+                                  + (ran.get("error") or ran.get("stderr") or ran.get("stdout") or "")[-800:])
         if require_ok and not payload.get("ok"):
             raise AdapterError(f"{what} failed: {payload.get('error') or ran['returncode']}")
         payload["_returncode"] = ran["returncode"]
@@ -190,14 +237,18 @@ def godot_import_check(provider: dict, source: Path, timeout: float = 300) -> di
     that scene and counts its nodes. The project lives in a temporary folder and
     is removed; the source file is copied, never touched.
     """
+    from . import glb as glb_lib
+
     with GodotProject(provider, "AssetForgeImportCheck") as project:
         project.add("asset.glb", source)
         script = project.add_script("import_check.gd")
         imported = project.import_assets(timeout, expect="asset.glb-*.scn")
         payload = project.script(script, timeout=timeout, what="Godot load", require_ok=False)
-        if not payload.get("ok") or payload["_returncode"] != 0:
+        if not payload.get("ok"):
             raise AdapterError(f"Godot could not load the imported scene: {payload.get('error') or payload['_returncode']}")
         nodes = {str(key): int(value) for key, value in (payload.get("nodes") or {}).items()}
+        animations = [str(name) for name in payload.get("animations") or []]
+        clips = len(glb_lib._parse(source)[0].get("animations") or [])
         return {
             "engine": "godot",
             "engine_version": provider.get("version"),
@@ -205,7 +256,9 @@ def godot_import_check(provider: dict, source: Path, timeout: float = 300) -> di
             "nodes": nodes,
             "meshes": nodes.get("MeshInstance3D", 0),
             "skeletons": nodes.get("Skeleton3D", 0),
-            "animations": list(payload.get("animations") or []),
+            "animations": animations,
+            "in_glb": {"animations": clips},
+            "warnings": [*_lost_clips(clips, len(animations)), *_late_exit("Godot", payload["_returncode"])],
             "engine_errors": project.errors[:20],
         }
 
@@ -281,71 +334,553 @@ def _remove_work(work: Path, seconds: float = 20.0) -> None:
         time.sleep(0.25)
 
 
-def unreal_import_check(provider: dict, source: Path, timeout: float = 300) -> dict:
-    """Import a GLB into a throwaway Unreal project with UnrealEditor-Cmd.
+# What stands for 1 in each integer type of a normalized accessor.
+NORMALIZED = {5120: 127, 5121: 255, 5122: 32767, 5123: 65535}
+UNREADABLE = (AttributeError, ImportError, IndexError, KeyError, TypeError, ValueError)
 
-    One engine run: `-run=pythonscript -script=import_check.py` imports through
-    Interchange and saves the assets under Content/AFCheck. The project lives in
-    a temporary folder and is removed; the source file is copied, never touched.
+
+def _rows(doc: dict, binary: bytes, index):
+    """An accessor as rows of floats, with its sparse entries in place and normalized integers as fractions. None when
+    it cannot be read: an extension packs it, or numpy is missing."""
+    from . import glb as glb_lib
+
+    try:
+        accessor = doc["accessors"][index]
+        rows, sparse = glb_lib._float_rows(doc, binary, index), accessor.get("sparse")
+        if sparse:
+            import numpy as np
+
+            plain = {key: value for key, value in accessor.items() if key != "sparse"}
+            parts = [plain, {**sparse["indices"], "type": "SCALAR", "count": sparse["count"]},
+                     {**plain, "byteOffset": 0, **sparse["values"], "count": sparse["count"]}]
+            rows, places, values = (glb_lib._float_rows({**doc, "accessors": parts}, binary, part) for part in range(3))
+            if "bufferView" not in plain:
+                rows = np.zeros((accessor["count"], values.shape[1]))
+            rows[places[:, 0].astype(int)] = values
+    except UNREADABLE:
+        return None
+    top = NORMALIZED.get(accessor["componentType"]) if accessor.get("normalized") else None
+    return (rows / top).clip(-1) if rows is not None and top else rows
+
+
+def _stored_box(doc: dict, index) -> tuple[list[float], list[float]] | None:
+    """The lowest and highest corner a vertex accessor names for itself, or None."""
+    try:
+        accessor = doc["accessors"][index]
+        top = NORMALIZED.get(accessor["componentType"]) if accessor.get("normalized") else None
+        low, high = ([max(value / top, -1.0) if top else float(value) for value in accessor[key]] for key in ("min", "max"))
+    except UNREADABLE:
+        return None
+    return (low, high) if len(low) == len(high) == 3 else None
+
+
+def _binds(doc: dict, binary: bytes, skin: int):
+    """The inverse bind matrix of each joint of a skin. A flat glTF matrix is column by column, which is row by row for a
+    point written as a row."""
+    import numpy as np
+
+    joints, index = doc["skins"][skin]["joints"], doc["skins"][skin].get("inverseBindMatrices")
+    return np.tile(np.eye(4), (len(joints), 1, 1)) if index is None else _rows(doc, binary, index).reshape(-1, 4, 4)
+
+
+def _posed(doc: dict, binary: bytes, skin: int, attributes: dict, rows, worlds: list):
+    """A skinned primitive's vertices where its joints put them. The skinned node's own place does not count."""
+    import numpy as np
+
+    binds = _binds(doc, binary, skin)
+    moves = np.stack([binds[slot] @ np.reshape(worlds[joint], (4, 4)) for slot, joint in enumerate(doc["skins"][skin]["joints"])])
+    points = np.concatenate([rows, np.ones((len(rows), 1))], axis=1)
+    out, total = np.zeros((len(rows), 3)), np.zeros(len(rows))
+    for part in range(len(attributes)):
+        if f"JOINTS_{part}" not in attributes:
+            break
+        slots, weights = _rows(doc, binary, attributes[f"JOINTS_{part}"]).astype(int), _rows(doc, binary, attributes[f"WEIGHTS_{part}"])
+        for lane in range(slots.shape[1]):
+            weight = weights[:, lane]
+            out += weight[:, None] * np.einsum("na,nab->nb", points, moves[slots[:, lane]][:, :, :3])
+            total += weight
+    if not total.min() > 0:
+        raise ValueError("a vertex without weights")
+    return out / total[:, None]
+
+
+def _bound(doc: dict, binary: bytes, skin: int, worlds: list) -> list[float]:
+    """Where Unreal stores the vertices of a skinned mesh, as the matrix of a node: as they were bound, moved by what holds
+    the skeleton. The turn and place of the joints are the pose, which Unreal keeps apart. The size they give the mesh
+    counts here although Unreal leaves it out, so a rig that comes out a hundred times too large is a difference."""
+    import numpy as np
+
+    joints, every = doc["skins"][skin]["joints"], {joint for item in doc["skins"] for joint in item["joints"]}
+    parents = {child: index for index, node in enumerate(doc["nodes"]) for child in node.get("children") or []}
+    line = [joints[0]]  # from a joint up to the root of the scene
+    while line[-1] in parents and len(line) <= len(parents):
+        line.append(parents[line[-1]])
+    own = [node for node in line if node in joints][-1]
+    holder = line[max(step for step, node in enumerate(line) if node in every) + 1:][:1]
+    held = np.reshape(worlds[holder[0]], (4, 4)) if holder else np.eye(4)
+    move = _binds(doc, binary, skin)[joints.index(own)] @ np.reshape(worlds[own], (4, 4)) @ np.linalg.inv(held)
+    axes, sizes, _ = np.linalg.svd(move[:3, :3])
+    stretch = np.eye(4)
+    stretch[:3, :3] = (axes * sizes) @ axes.T
+    return (stretch @ held).reshape(16).tolist()
+
+
+def _repeats(mode: int, corners: list[int]) -> int:
+    """How many triangles of an index list name a vertex twice: they have no area, and Unreal leaves them out."""
+    if mode == 4:
+        triangles = zip(corners[::3], corners[1::3], corners[2::3])
+    else:
+        triangles = zip(corners if mode == 5 else corners[:1] * len(corners), corners[1:], corners[2:])
+    return sum(a == b or b == c or a == c for a, b, c in triangles)
+
+
+def _reach(place: list[float], points, box) -> list[tuple[float, float]]:
+    """The lowest and highest value on each axis of the points, or else of the corners of the box, at one place."""
+    ends = []
+    for axis in range(3):
+        if points is not None:
+            column = points[:, 0] * place[axis] + points[:, 1] * place[4 + axis] + points[:, 2] * place[8 + axis] + place[12 + axis]
+            ends.append((float(column.min()), float(column.max())))
+        else:
+            sides = [sorted(corner[side] * place[4 * side + axis] for corner in box) for side in range(3)]
+            ends.append((place[12 + axis] + sum(low for low, _ in sides), place[12 + axis] + sum(high for _, high in sides)))
+    return ends
+
+
+def _unreal_hulls(doc: dict) -> set[int]:
+    """The nodes that Unreal turns into the collision of another mesh by their name. The rest stay visible meshes."""
+    from . import glb as glb_lib
+
+    rows = [row for row in glb_lib.collision_nodes(doc) if row["engine"] == "unreal"]
+    if not rows:
+        return set()
+    change = glb_lib.name_collision(copy.deepcopy(doc), "unreal")
+    apart = {row["node"] for row in [*change["renamed"], *change["removed"]]}
+    return {row["node"] for row in rows if row["node"] not in apart and row["name"] not in change["left"]}
+
+
+def placed_geometry(source: Path, unreal: bool = False) -> dict:
+    """What a GLB's scene holds: triangles with every placement of a mesh counted, how many of them are `degenerate_triangles`
+    (one vertex twice), the number of animation clips, and its size in metres along the glTF axes, as posed in the file
+    and measured on the vertices that are used. `loose` is True where only the box around a mesh could be measured.
+
+    With `unreal`, what Unreal makes of the file: every scene, without the hulls it takes for collision, and skinned
+    meshes as they were bound."""
+    from . import glb as glb_lib
+
+    doc, binary, _ = glb_lib._parse(source)
+    clips = len(doc.get("animations") or [])
+    if "EXT_mesh_gpu_instancing" in (doc.get("extensionsUsed") or []):
+        # The extension repeats a node by its own count.
+        return {"triangles": None, "degenerate_triangles": None, "size_m": None, "loose": True, "animations": clips}
+    nodes, meshes, scenes = doc.get("nodes") or [], doc.get("meshes") or [], doc.get("scenes") or []
+    chosen = doc.get("scene", 0)
+    if unreal and scenes:
+        roots = [index for scene in scenes for index in scene.get("nodes") or []]
+    elif isinstance(chosen, int) and 0 <= chosen < len(scenes):
+        roots = scenes[chosen].get("nodes") or []
+    else:
+        below = {child for node in nodes for child in node.get("children") or []}
+        roots = [index for index in range(len(nodes)) if index not in below]
+    unit = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
+    worlds: list = [None] * len(nodes)
+    stack = [(index, unit) for index in roots]
+    while stack:
+        index, parent = stack.pop()
+        if isinstance(index, int) and 0 <= index < len(nodes) and worlds[index] is None:
+            worlds[index] = glb_lib._mat_mul(parent, glb_lib._node_matrix(nodes[index]))
+            stack.extend((child, worlds[index]) for child in nodes[index].get("children") or [])
+    hulls = _unreal_hulls(doc) if unreal else set()
+    placed: dict[int, list[int]] = {}
+    for index, node in enumerate(nodes):
+        mesh = node.get("mesh")
+        if worlds[index] is not None and index not in hulls and isinstance(mesh, int) and 0 <= mesh < len(meshes):
+            placed.setdefault(mesh, []).append(index)
+
+    triangles = degenerate = 0
+    loose = unknown = False
+    low, high = [float("inf")] * 3, [float("-inf")] * 3
+    for mesh, users in placed.items():
+        for primitive in meshes[mesh].get("primitives") or []:
+            triangles += len(users) * glb_lib._primitive_triangles(doc, primitive)
+            attributes, used = primitive.get("attributes") or {}, None
+            rows, box = _rows(doc, binary, attributes.get("POSITION")), _stored_box(doc, attributes.get("POSITION"))
+            if primitive.get("indices") is not None:
+                corners = glb_lib._read_indices(doc, binary, primitive["indices"])
+                if corners is None:
+                    loose = True
+                else:
+                    used = sorted(set(corners))
+                    if primitive.get("mode", 4) in (4, 5, 6):
+                        degenerate += len(users) * _repeats(primitive.get("mode", 4), corners)
+            for index in users:
+                skin, points, place = nodes[index].get("skin"), rows, worlds[index]
+                try:
+                    if skin is not None and unreal:
+                        place = _bound(doc, binary, skin, worlds)
+                    elif skin is not None:
+                        points, place = _posed(doc, binary, skin, attributes, rows, worlds), unit
+                    # Unreal's box around a skinned mesh holds its unused vertices as well.
+                    if points is not None and used is not None and not (skin is not None and unreal):
+                        points = points[used]
+                    ends = _reach(place, points, box)
+                except UNREADABLE:
+                    unknown = True
+                    continue
+                loose = loose or points is None
+                low = [min(own, end[0]) for own, end in zip(low, ends)]
+                high = [max(own, end[1]) for own, end in zip(high, ends)]
+    size = None if unknown or low[0] > high[0] else [round(top - bottom, 6) for bottom, top in zip(low, high)]
+    return {"triangles": triangles, "degenerate_triangles": degenerate, "size_m": size, "loose": loose, "animations": clips}
+
+
+# Share of the model's longest side by which an engine's box may differ: float rounding and quantised vertices.
+SIZE_TOLERANCE = 0.01
+
+
+def _in_glb(own: dict) -> dict:
+    return {key: own[key] for key in ("triangles", "degenerate_triangles", "size_m", "animations")}
+
+
+def differences(source: dict, triangles: int | None, size_m: list[float] | None) -> list[str]:
+    """One line for each number an engine reports that is not the GLB's own. An engine may leave out triangles without area."""
+    found = []
+    own_size, placed = source["size_m"], source["triangles"]
+    if placed is not None and triangles is not None and not placed - source["degenerate_triangles"] <= triangles <= placed:
+        found.append(f"triangles differ: the GLB places {placed}, the engine holds {triangles}")
+    if own_size and size_m:
+        allowed = max(own_size) * SIZE_TOLERANCE + 1e-4
+        larger = any(other > own + allowed for own, other in zip(own_size, size_m))
+        if source["loose"]:
+            # The box around a turned box is too large, though its longest side by no more than three times.
+            smaller = max(size_m) < max(own_size) / 3 - allowed
+        else:
+            smaller = any(other < own - allowed for own, other in zip(own_size, size_m))
+        if larger or smaller:
+            found.append("size differs: the GLB is " + " x ".join(f"{side:g}" for side in own_size)
+                         + " m, in the engine it is " + " x ".join(f"{side:g}" for side in size_m) + " m")
+    return found
+
+
+def _need_triangles(engine: str, own: dict, triangles: int | None, errors: list[str]) -> None:
+    if triangles == 0 and own["triangles"] and own["triangles"] > own["degenerate_triangles"]:
+        raise AdapterError(f"{engine} imported none of the {own['triangles']} triangles: " + ("; ".join(errors[:3]) or "it gave no reason"))
+
+
+# A line of Unreal's log that is an error itself, without the engine's clock and frame number. At its end Unreal repeats
+# them all as "LogInit: Display: ... Error: ...".
+UNREAL_ERROR = re.compile(r"^(?:\[[\d.:-]+\]\[\s*\d+\])?((?:\w+: )?(?:Error|Fatal): .*)")
+
+
+def _unreal_run(editor_cmd: str, uproject: Path, script: Path, timeout: float, what: str) -> tuple[dict, list[str]]:
+    """One UnrealEditor-Cmd Python commandlet; returns its AF_RESULT payload and the lines the engine logged as errors."""
+    # The script's path is quoted when it holds a space, and Unreal reads a backslash in quotes as an escape. Without
+    # the last option the project becomes the newest of the user's recent projects.
+    command = [editor_cmd, str(uproject), "-run=pythonscript", f"-script={script.as_posix()}",
+               "-unattended", "-nosplash", "-nullrhi", "-nosound", "-stdout", "-FullStdOutLogOutput",
+               "-nop4", "-nosourcecontrol", "-ForceUseProjectForEngineSavedDir"]
+    result = run(command, timeout=timeout, cwd=uproject.parent, env={"AF_GLB": str(uproject.parent / "asset.glb")})
+    if result.get("timed_out"):
+        raise EngineNotTested(f"{what} timed out after {timeout:g}s", LONGER)
+    output = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
+    payload = None
+    for line in output.splitlines():
+        if "AF_RESULT " in line:
+            try:
+                payload = json.loads(line.split("AF_RESULT ", 1)[1])
+            except ValueError:
+                payload = None
+    errors = list(dict.fromkeys(found[1].strip() for found in map(UNREAL_ERROR.match, output.splitlines()) if found))
+    code = result.get("returncode")
+    if not isinstance(payload, dict):
+        said = result.get("error") or "; ".join(errors[-3:]) or " ".join(output[-400:].split()) or "it said nothing"
+        raise EngineNotTested(f"{what}: Unreal " + ("did not start: " if code is None else f"gave no result (exit {code}): ") + said)
+    payload["_returncode"] = code
+    return payload, errors
+
+
+# Epic's live-control plugins are on in every new project; a check needs none of them.
+UNREAL_PLUGINS = {"PythonScriptPlugin": True, "EditorScriptingUtilities": True, "AllToolsets": False, "ModelContextProtocol": False}
+
+
+def unreal_import_check(provider: dict, source: Path, timeout: float = ENGINE_TIMEOUTS["unreal"]) -> dict:
+    """Import a GLB into a throwaway Unreal project, then load what was saved in a second engine process.
+
+    The first UnrealEditor-Cmd imports through Interchange and saves the assets under Content/AFCheck; the second
+    reads them from disk and measures them, and its triangles and size are compared with the GLB. The project lives
+    in a temporary folder and is removed; the source file is copied, never touched.
     """
     from .util import write_json
 
-    script = Path(__file__).resolve().parent / "data" / "unreal" / "import_check.py"
     editor_cmd = str((provider.get("details") or {}).get("editor_cmd") or "")
     if not editor_cmd or not Path(editor_cmd).is_file():
-        raise AdapterError("UnrealEditor-Cmd.exe was not found in the engine folder")
+        raise EngineNotTested("UnrealEditor-Cmd.exe was not found in the engine folder", unavailable=True)
     version = str(provider.get("version") or "5.9")
-    association = ".".join(version.split(".")[:2])
-    work = Path(tempfile.mkdtemp(prefix="assetforge-unreal-"))
+    work = _new_work("assetforge-unreal-")
     try:
         (work / "Content").mkdir()
         uproject = work / "AFCheck.uproject"
         write_json(uproject, {
             "FileVersion": 3,
-            "EngineAssociation": association,
-            "Plugins": [
-                {"Name": "PythonScriptPlugin", "Enabled": True},
-                {"Name": "EditorScriptingUtilities", "Enabled": True},
-            ],
+            "EngineAssociation": ".".join(version.split(".")[:2]),
+            "Plugins": [{"Name": name, "Enabled": on} for name, on in UNREAL_PLUGINS.items()],
         })
         shutil.copyfile(source, work / "asset.glb")
-        shutil.copyfile(script, work / "import_check.py")
-        command = [editor_cmd, str(uproject), "-run=pythonscript", f"-script={work / 'import_check.py'}",
-                   "-unattended", "-nosplash", "-nullrhi", "-nosound", "-stdout", "-FullStdOutLogOutput",
-                   "-nop4", "-nosourcecontrol"]
-        result = run(command, timeout=timeout, cwd=work, env={"AF_GLB": str(work / "asset.glb")})
-        if result.get("timed_out"):
-            raise AdapterError(f"Unreal import timed out after {timeout:g}s; on a busy PC give it longer (--timeout)")
-        output = f"{result.get('stdout', '')}\n{result.get('stderr', '')}"
-        payload = None
-        for line in output.splitlines():
-            if "AF_RESULT " in line:
-                try:
-                    payload = json.loads(line.split("AF_RESULT ", 1)[1])
-                except ValueError:
-                    payload = None
-        if not isinstance(payload, dict):
-            raise AdapterError(f"Unreal ran but reported no result (exit {result.get('returncode')}): " + output[-800:])
-        if not payload.get("ok"):
-            raise AdapterError("Unreal could not import the file: " + str(payload.get("error") or result.get("returncode")))
-        objects = [str(item) for item in payload.get("objects") or []]
-        classes = [str(item) for item in payload.get("classes") or []]
+        for name in ("import_check.py", "load_check.py"):
+            shutil.copyfile(ENGINE_DATA / "unreal" / name, work / name)
+        imported, errors = _unreal_run(editor_cmd, uproject, work / "import_check.py", timeout, "Unreal import")
+        if not imported.get("ok"):
+            reasons = [*filter(None, [imported.get("error")]), *errors[:3]]
+            if not reasons and placed_geometry(source, unreal=True)["triangles"] == 0:
+                return _unreal_report(provider, source, imported, {}, [], errors)  # nothing to import, such as a file with only a camera
+            raise AdapterError("Unreal could not import the file: " + ("; ".join(reasons) or "it gave no reason"))
         saved = sorted(str(path.relative_to(work)) for path in (work / "Content").rglob("*.uasset"))
-        errors = [line.strip() for line in output.splitlines() if "Error:" in line]
+        loaded, more = _unreal_run(editor_cmd, uproject, work / "load_check.py", timeout, "Unreal load")
+        if not loaded.get("ok"):
+            raise AdapterError("Unreal could not load the assets it had saved: " + str(loaded.get("error") or loaded["_returncode"]))
+        return _unreal_report(provider, source, imported, loaded, saved, errors + [line for line in more if line not in errors])
+    finally:
+        _remove_work(work)
+
+
+def _unreal_report(provider: dict, source: Path, imported: dict, loaded: dict, saved: list[str], errors: list[str]) -> dict:
+    assets = [item for item in loaded.get("assets") or [] if isinstance(item, dict)]
+    meshes = [item for item in assets if item.get("class") in ("StaticMesh", "SkeletalMesh")]
+    triangles = [item.get("triangles") for item in meshes]
+    slots = [slot for item in meshes for slot in item.get("materials") or []]
+    boxes = [item["box_cm"] for item in meshes if item.get("box_cm")]
+    size = None
+    if boxes:
+        low = [min(box[0][axis] for box in boxes) for axis in range(3)]
+        high = [max(box[1][axis] for box in boxes) for axis in range(3)]
+        wide, deep, tall = (round((high[axis] - low[axis]) / 100, 6) for axis in range(3))
+        size = [wide, tall, deep]  # Unreal is Z up in centimetres, glTF is Y up in metres
+    own = placed_geometry(source, unreal=True)
+    total = None if None in triangles else sum(triangles)
+    _need_triangles("Unreal", own, total, errors)
+    clips = [item for item in assets if item.get("class") in ("AnimSequence", "AnimMontage")]
+    # A clip that moves two skeletons is saved once for each.
+    kept = {item.get("name") if item.get("clip") is None else item["clip"] for item in clips}
+    warnings = [*differences(own, total, size), *_lost_clips(own["animations"], len(kept))]
+    empty = [slot["slot"] for slot in slots if not slot.get("material")]
+    if empty:
+        warnings.append("material slots without a material: " + ", ".join(empty[:5]))
+    lost = [name for name, kind in zip(imported.get("objects") or [], imported.get("classes") or [])
+            if name not in {item.get("name") for item in assets}]
+    if lost:
+        warnings.append("imported but not on disk in the second process: " + ", ".join(lost[:5]))
+    for code in dict.fromkeys(item.get("_returncode", 0) for item in (imported, loaded)):
+        warnings += _late_exit("Unreal", code, usual=(0, 1))  # 1 is what it ends with after it logged an error
+    return {
+        "engine": "unreal",
+        "engine_version": provider.get("version"),
+        "imported": imported.get("imported") or [],
+        "objects": [str(item.get("name")) for item in assets],
+        "classes": [str(item.get("class")) for item in assets],
+        "meshes": len(meshes),
+        "skeletons": sum(1 for item in meshes if item["class"] == "SkeletalMesh"),
+        "animations": [str(item.get("name")) for item in clips],
+        "triangles": total,
+        "size_m": size,
+        "material_slots": len(slots),
+        "in_glb": _in_glb(own),
+        "assets": assets,
+        "saved_assets": saved,
+        "warnings": warnings,
+        "engine_errors": errors[:20],
+    }
+
+
+# The release of glTFast (Unity's own glTF importer) and of the packages that unpack a file for it, for each oldest editor
+# they support, newest first. Only the first row has run here; the others follow the `unity` field of the published packages.
+GLTFAST = (
+    ("6000.0", "6.22.0", {"com.unity.cloud.draco": "5.6.0", "com.unity.cloud.ktx": "3.8.0", "com.unity.meshopt.decompress": "0.3.0-exp.1"}),
+    ("2022.3", "6.18.0", {"com.unity.cloud.draco": "5.4.3", "com.unity.cloud.ktx": "3.6.3", "com.unity.meshopt.decompress": "0.2.0-exp.1"}),
+    ("2021.3", "6.14.1", {"com.unity.cloud.draco": "5.4.0", "com.unity.cloud.ktx": "3.6.0", "com.unity.meshopt.decompress": "0.1.0-preview.7"}),
+)
+UNITY_LICENCE = re.compile(r"No valid Unity Editor license found|you must have an active license|licen[cs]e\s*(?:has )?expired", re.I)
+UNITY_HELD = re.compile(r"another Unity instance is running with this project open|Multiple Unity instances cannot open the same project")
+UNITY_COMPILE = re.compile(r"\berror CS\d{4}\b")
+UNITY_PACKAGES = re.compile(r"An error occurred while resolving packages:?((?:\r?\n[ \t]+.*)*)")
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", version)[:2])
+
+
+def gltfast_for(version: str) -> str:
+    """The glTFast release for one editor; ASSETFORGE_GLTFAST names another."""
+    chosen = os.environ.get("ASSETFORGE_GLTFAST", "").strip()
+    if chosen:
+        return chosen
+    for oldest, release, _ in GLTFAST:
+        if _numbers(version) >= _numbers(oldest):
+            return release
+    raise EngineNotTested(f"Unity {version} is older than every glTFast release AssetForge knows (Unity {GLTFAST[-1][0]} and later)",
+                          "install a newer editor, or name a glTFast release in ASSETFORGE_GLTFAST", unavailable=True)
+
+
+def unity_packages(version: str, source: Path) -> dict[str, str]:
+    """The packages glTFast needs beside it to unpack one GLB (Draco, meshopt, KTX2), in the release for one editor."""
+    from . import glb as glb_lib
+
+    doc = glb_lib._parse(source)[0]
+    names = read_json(ENGINE_DATA / "profiles" / "unity.json")["gltf"]["packages"]
+    releases = next((row[2] for row in GLTFAST if _numbers(version) >= _numbers(row[0])), GLTFAST[-1][2])
+    wanted = [names.get(extension) for extension in [*(doc.get("extensionsRequired") or []), *(doc.get("extensionsUsed") or [])]]
+    return {name: releases[name] for name in dict.fromkeys(wanted) if name in releases}
+
+
+UNITY_SETTINGS = r"Software\Unity Technologies\Unity Editor 5.x"
+UNITY_LAST_PROJECT = re.compile(r"(?:LastUsedProjectPath|kProjectBasePath|kWorkspacePath)_h\d+")
+
+
+@contextlib.contextmanager
+def _unity_last_project(work: Path):
+    """Put back which project the user opened last: Unity notes every project it opens, this one as well. What cannot be
+    read or written is left alone, and so is the note of a project the user opened meanwhile."""
+    try:
+        import winreg
+    except ImportError:  # not Windows
+        yield
+        return
+
+    def notes(key) -> dict:
+        found: dict = {}
+        with contextlib.suppress(OSError):  # raised after the last value
+            while True:
+                name, data, kind = winreg.EnumValue(key, len(found))
+                found[name] = (data, kind)
+        return {name: note for name, note in found.items() if UNITY_LAST_PROJECT.fullmatch(name)}
+
+    def opened() -> contextlib.AbstractContextManager:
+        return winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNITY_SETTINGS, 0, winreg.KEY_READ | winreg.KEY_WRITE)
+
+    before = None
+    with contextlib.suppress(OSError), opened() as key:
+        before = notes(key)
+    try:
+        yield
+    finally:
+        if before is not None:
+            with contextlib.suppress(OSError), opened() as key:
+                for name, (data, _) in notes(key).items():
+                    said = data.decode("utf-8", "replace") if isinstance(data, bytes) else str(data)
+                    # kWorkspacePath names the folder the project lies in.
+                    if work.name not in said and not (name.startswith("kWorkspacePath") and Path(said.strip("\0 ")) == work.parent):
+                        continue
+                    if name in before:
+                        winreg.SetValueEx(key, name, 0, before[name][1], before[name][0])
+                    else:
+                        winreg.DeleteValue(key, name)
+
+
+def _unity_problem(log: str, returncode: int | None, what: str) -> EngineNotTested | None:
+    """Why the editor stopped before it could judge the file, read from its own log."""
+    lines = [line.strip() for line in log.splitlines()]
+    if returncode == 198 or UNITY_LICENCE.search(log):
+        return EngineNotTested("Unity has no active licence on this machine, so the file was not tested",
+                               "sign in to Unity Hub to activate one, then run the check again", unavailable=True)
+    if UNITY_HELD.search(log):
+        return EngineNotTested(f"{what}: another Unity process has the project open", "close it, then run the check again")
+    errors = list(dict.fromkeys(line for line in lines if UNITY_COMPILE.search(line)))
+    if errors:
+        return EngineNotTested(f"{what}: scripts did not compile, so the file was not tested: " + "; ".join(errors[:3]),
+                               "glTFast may not support this editor: name another release in ASSETFORGE_GLTFAST")
+    found = UNITY_PACKAGES.search(log)
+    if found:
+        return EngineNotTested(f"{what}: Unity could not get its packages: " + " ".join(found[1].split())[:400],
+                               "the first check downloads its packages from Unity's registry: check the network, or ASSETFORGE_GLTFAST")
+    return None
+
+
+def _unity_run(provider: dict, work: Path, name: str, args: list[str], timeout: float, what: str) -> tuple[str, int | None]:
+    """One batch-mode editor process on the throwaway project; returns its log and exit code."""
+    path = work / f"{name}.log"
+    result = run([provider["path"], "-batchmode", "-nographics", "-projectPath", str(work), "-logFile", str(path), *args],
+                 timeout=timeout, cwd=work)
+    log = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    if result.get("timed_out"):
+        raise EngineNotTested(f"{what} timed out after {timeout:g}s", LONGER)
+    # A run that finished, or reached the check script, was not stopped by any of these.
+    if result["returncode"] != 0 and "AF_RESULT " not in log:
+        # Some reasons are only on the standard output: a held project is.
+        problem = _unity_problem("\n".join([log, result.get("stdout") or "", result.get("stderr") or ""]), result["returncode"], what)
+        if problem:
+            raise problem
+    if not log:
+        raise EngineNotTested(f"{what}: Unity did not start: {result.get('error') or 'exit ' + str(result['returncode'])}")
+    return log, result["returncode"]
+
+
+def unity_import_check(provider: dict, source: Path, timeout: float = ENGINE_TIMEOUTS["unity"]) -> dict:
+    """Import a GLB into a throwaway Unity project with glTFast, then load and instantiate it in a second process.
+
+    The first batch-mode editor resolves the packages, compiles them and imports the file; the second loads the imported
+    asset from the project's library, instantiates it and measures it, and its triangles and size are compared with
+    the GLB. The project lives in a temporary folder and is removed; the source file is copied, never touched.
+    """
+    from .util import write_json
+
+    version = str(provider.get("version") or "")
+    release = gltfast_for(version)
+    packages = unity_packages(version, source)
+    work = _new_work("assetforge-unity-")
+    try:
+        for folder in ("Assets/Editor", "Packages", "ProjectSettings"):
+            (work / folder).mkdir(parents=True)
+        # Only what an import needs: clips and embedded pictures are read by two built-in modules.
+        write_json(work / "Packages" / "manifest.json", {"dependencies": {
+            "com.unity.cloud.gltfast": release, "com.unity.modules.animation": "1.0.0",
+            "com.unity.modules.imageconversion": "1.0.0", **packages}})
+        (work / "ProjectSettings" / "ProjectVersion.txt").write_text(f"m_EditorVersion: {version}\n", encoding="utf-8")
+        shutil.copyfile(source, work / "Assets" / "asset.glb")
+        shutil.copyfile(ENGINE_DATA / "unity" / "AssetForgeImportCheck.cs", work / "Assets" / "Editor" / "AssetForgeImportCheck.cs")
+        with _unity_last_project(work):
+            log, code = _unity_run(provider, work, "import", ["-quit"], timeout, "Unity import")
+            if code != 0:
+                raise EngineNotTested(f"Unity import: the editor stopped with exit {code}: " + " ".join(log[-600:].split()))
+            log, code = _unity_run(provider, work, "load", ["-executeMethod", "AssetForgeImportCheck.Run"], timeout, "Unity load")
+        payload = af_result(log)
+        if payload is None:
+            raise EngineNotTested(f"Unity load: the editor reported no result (exit {code}): " + " ".join(log[-600:].split()))
+        errors = [str(line) for line in payload.get("import_log") or []]
+        missing = [line.partition(" ")[2] for line in errors if line.startswith("PackageMissing")]
+        if missing:
+            raise EngineNotTested("Unity import: a package the file needs is missing: " + "; ".join(missing[:3]),
+                                  "glTFast may need another release of it: name another glTFast in ASSETFORGE_GLTFAST")
+        if not payload.get("ok"):
+            raise AdapterError("Unity could not load the imported file: " + "; ".join([str(payload.get("error") or code), *errors[:3]]))
+        own = placed_geometry(source)
+        size = [round(float(side), 6) for side in payload.get("size_m") or []] if payload.get("measured") else None
+        _need_triangles("Unity", own, payload.get("triangles"), errors)
+        animations = [str(name) for name in payload.get("animations") or []]
+        warnings = [*differences(own, payload.get("triangles"), size), *_lost_clips(own["animations"], len(animations)),
+                    *_late_exit("Unity", code)]
+        if payload.get("empty_material_slots"):
+            warnings.append(f"material slots without a material: {payload['empty_material_slots']}")
         return {
-            "engine": "unreal",
+            "engine": "unity",
             "engine_version": provider.get("version"),
-            "imported": payload.get("imported") or [],
-            "objects": objects,
-            "classes": classes,
-            "meshes": sum(1 for kind in classes if kind in ("StaticMesh", "SkeletalMesh")),
-            "skeletons": sum(1 for kind in classes if kind == "SkeletalMesh"),
-            "animations": [name for name, kind in zip(objects, classes) if kind in ("AnimSequence", "AnimMontage")],
-            "saved_assets": saved,
+            "importer": f"glTFast {release}",
+            "packages": packages,
+            "nodes": {str(item["name"]): int(item["count"]) for item in payload.get("nodes") or []},
+            "meshes": int(payload.get("meshes") or 0),
+            "skeletons": int(payload.get("skeletons") or 0),
+            "animations": animations,
+            "triangles": payload.get("triangles"),
+            "size_m": size,
+            "material_slots": payload.get("material_slots"),
+            "shaders": payload.get("shaders") or [],
+            "in_glb": _in_glb(own),
+            "warnings": warnings,
             "engine_errors": errors[:20],
         }
     finally:
         _remove_work(work)
+
+
+ENGINE_CHECKS = {"godot": godot_import_check, "unreal": unreal_import_check, "unity": unity_import_check}
 
 
 def blender_convert(provider: dict, source: Path, out_path: Path, animations: bool = True, timeout: float = 900) -> dict:

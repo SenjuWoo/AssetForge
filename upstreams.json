@@ -286,9 +286,9 @@
     },
     {
       "id": "godot",
-      "kind": "manual",
-      "source": "https://godotengine.org/",
-      "tested": "4.8",
+      "kind": "github-release",
+      "source": "godotengine/godot",
+      "tested": "4.8-stable",
       "adopt": "docs/PROVIDERS.md",
       "note": "Version shown by godot --version; engine-check, terrain and physics tests."
     },
@@ -303,10 +303,28 @@
     {
       "id": "unity",
       "kind": "manual",
-      "source": "https://unity.com/",
-      "tested": "6",
+      "source": "https://unity.com/releases/editor/archive",
+      "tested": "6000.7.0f1",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Detected only; never launched, so no import test ran."
+      "note": "engine-check --engine unity ran on it (import with glTFast, load in a second process). Unity publishes tags of its C# reference on GitHub but no releases, so nothing here can be polled."
+    },
+    {
+      "id": "gltfast",
+      "kind": "github-release",
+      "source": "needle-mirror/com.unity.cloud.gltfast",
+      "tested": "6.22.0",
+      "adopt": "src/assetforge/adapters.py",
+      "note": "GLTFAST: the first row, for Unity 6. The source is an unofficial mirror that only shows what is new; engine-check itself resolves the package from Unity's registry. Unity's own repository has no releases, and npm's package of the same name is an empty placeholder.",
+      "hold": "7.0.0 is experimental so far; lifts when 7.0.0 is released and engine-check passes with it (ASSETFORGE_GLTFAST names a release to try).",
+      "hold_at": "7.0.0-exp.2"
+    },
+    {
+      "id": "unity-cli",
+      "kind": "manual",
+      "source": "https://docs.unity.com/en-us/unity-cli",
+      "tested": "1.4.0",
+      "adopt": "src/assetforge/engines.py",
+      "note": "UNITY_CLI_VERSION: version shown by unity --version. Published through winget (Unity.CLI) and Homebrew only; npm's unity-cli is another project."
     },
     {
       "id": "ffmpeg",

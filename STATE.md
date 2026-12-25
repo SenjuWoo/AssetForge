@@ -2,15 +2,16 @@
 
 Current truth only: rewrite it, do not append. Release narrative: `CHANGELOG.md` and Git history. Open work: `PLAN.md`.
 
-- **Version:** 0.33.1. Released when tag `v0.33.1` exists; otherwise finish `RELEASE.md` from step 2.
+- **Version:** 0.34.0. Released when tag `v0.34.0` exists; otherwise finish `RELEASE.md` from step 2.
 - **Next:** PLAN.md, starting with G1 (`comfy-3d` live on an idle GPU).
-- **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.2, img2threejs `d4a6795`, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.1.0. Unity 6000.7 is detected without a licence.
+- **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.2, img2threejs `d4a6795`, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.1.0. Unity 6000.7.0f1 and 6000.6.8f1 with glTFast 6.22.0.
 
 ## What is not proven
 
 - `comfy-3d` and `character-generate` have never finished end to end here. The image and music adapters were last run live on comfy-forge 0.8.0; on 0.20.0 the variant lists were read and `comfy-workflow` ran a small graph without a model.
-- `look`'s ten sides and the reference beside its side, and the seven views and material sheet of the QA gate, ran with stand-ins only; the renderer takes any angle and did not change. `MESH-SIDES` ran on real models through `validate`, not inside a real `mesh-gameready` run.
-- Unity and Roblox Studio imports were never run. `engine-check` proves import and load in Godot and Unreal, not rendering. The Unreal MCP route has not met a running editor.
+- `look`, the QA gate's sheets and `MESH-SIDES` inside `mesh-gameready` and `blender-flatten` ran on the real Blender with a baked crate and the example sword, not yet on a generated model. The QA gate's material sheet comes from blender-skills and shows viewport colours: a procedural material is grey there.
+- Roblox Studio imports were never run. `engine-check` proves import and load in Godot, Unity and Unreal, not rendering, playback or physics. The turned normal maps and Unity's mask were checked by pixel values and importer settings, not on a lit picture. glTFast for Unity 2022.3 and 2021.3 is chosen from the packages' own data, not run.
+- Unity's missing-licence answer was tested with stand-in output only.
 - A SwarmUI that AssetForge starts itself for an image job is covered by mocked tests only.
 - A passing rig check means consistent data, not a good deformation: `look` at the animation strips. `GLB-018` finds a clip that holds every value, not one whose motion is too small to see.
 - Subsurface and sheen have no glTF map (`EXPORT-LOSS`).

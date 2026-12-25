@@ -346,7 +346,9 @@ def _terrain_generate(ctx: Context) -> dict:
     for label, path in files.items():
         role = "preview" if label.startswith("preview") else "texture" if label.startswith(("splat", "normal", "Unreal")) \
             else "script" if label.startswith("Unity") else "terrain"
-        ctx.artifact(path, role, label, save=False)
+        record = ctx.asset.add_artifact(path, role, label, save=False)
+        if label == "normal map":
+            record["normal_convention"] = "opengl"
     ctx.artifact(notes, "report", "IMPORT.md", save=False)
     report = {"settings": {key: value for key, value in cfg.items() if key != "timeout"}, "name": name,
               "stats": info, "coverage": cover, "sha256_u16": digest,

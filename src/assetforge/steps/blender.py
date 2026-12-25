@@ -458,9 +458,12 @@ def _blender_flatten(ctx: Context) -> dict:
         baked = report.get("bake") or {}
         maps_dir = Path(baked.get("maps_dir") or "")
         for item in baked.get("objects") or []:
-            for path in (maps_dir / name for name in (item.get("maps") or {}).values()):
+            for kind, path in ((kind, maps_dir / name) for kind, name in (item.get("maps") or {}).items()):
                 if path.is_file():
-                    ctx.artifact(path, "texture", f"baked map {path.name}")
+                    record = ctx.asset.add_artifact(path, "texture", f"baked map {path.name}", save=False)
+                    if kind == "normal":  # Blender bakes green up
+                        record["normal_convention"] = "opengl"
+        ctx.asset.save()
         parts = [f"{item['object']} {item['hero_triangles']}->{item['triangles']} tris, "
                  f"{len(item.get('maps') or {})} maps ({', '.join(item.get('maps') or {})}) in {item['seconds']:g}s"
                  + (f", {len(item['shape_keys'])} shape key(s)" if item.get("shape_keys") else "")

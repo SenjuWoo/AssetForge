@@ -59,7 +59,7 @@ A job that waits for the GPU says so: `waiting` in the record and the compact vi
 ```text
 assetforge mcp                    serve on stdio
 assetforge mcp --print-config     host registration snippets (generic JSON, Codex, Claude Code, Antigravity, Hermes, Grok, Kimi)
-assetforge engines --print-config the same for each engine's live MCP (Unreal 5.9 built-in, UnrealClaude for 5.7, Unity-MCP, godot-mcp)
+assetforge engines --print-config the same for each engine's live MCP (Unreal 5.9 built-in, UnrealClaude for 5.7, Unity's own CLI, Unity-MCP, godot-mcp)
 python forge_mcp.py               the same server, for hosts that register a file (source checkout)
 python forge_mcp.py --check       self-check without a host
 ```

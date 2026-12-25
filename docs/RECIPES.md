@@ -97,7 +97,7 @@ assetforge run glb-web --input model.glb --set textures=webp --set texture_limit
 
 Checks: `WEB-PACK` (bytes before and after; a WARNING when the result is not smaller, as with a tiny file), `WEB-DECODE` (glTF-Transform reads the packed file back; at `simplify=1` it draws as many triangles as the source; node and material names kept), `WEB-EXT` (every required extension and the loader it needs), `WEB-TEXTURES` (every image is KTX2 or WebP as asked), `GLB-014` and `WEB-RENDER` `NOT_TESTED` (the glTF validators do not decode meshopt buffers; nothing renders the page). Writes `LOADER.md` with the three.js (`setMeshoptDecoder`, `KTX2Loader`) and Babylon.js setup. The 830 KB example sword packs to 143 KB with all 21,856 triangles.
 
-This is the browser deliverable. Godot, Unity and Unreal do not import meshopt or KTX2 glTF (Godot 4.8 refuses `EXT_meshopt_compression`), so engines take the `glb-optimize` output. Missing gltfpack exits `4` and names `tool-setup gltfpack`.
+This is the browser deliverable. Godot 4.8 and Unreal 5.9 refuse meshopt geometry, Unreal also KTX2 and WebP textures, and Unity's glTFast needs extra packages and reads no WebP, so engines take the `glb-optimize` output. `export` says so: it refuses the packed file, or names the package Unity needs ([what export changes](GAME-READY.md#what-export-changes-for-each-engine)). Missing gltfpack exits `4` and names `tool-setup gltfpack`.
 
 ## `mesh-convert`
 
@@ -813,7 +813,7 @@ Checks: `MM-EXPORT` (exit 0; a crash after the files are written is a WARNING), 
 
 ## `mesh-collision` and `physics-check`
 
-`mesh-collision` adds collision to a GLB in Blender: one convex hull per mesh (`mode=single`: one for the whole asset), at most `max_points` points (default 64, up to 255), named `<mesh>-convcolonly`, which Godot's importer turns into a static body with a convex shape. Unity and Unreal ignore the suffix and build their own collision on import. It then runs the same drop test as `physics-check`.
+`mesh-collision` adds collision to a GLB in Blender: one convex hull per mesh (`mode=single`: one for the whole asset), at most `max_points` points (default 64, up to 255), named `<mesh>-convcolonly`, which Godot's importer turns into a static body with a convex shape. Unreal reads `UCX_<mesh>` instead and Unity reads no name at all; `export` takes care of both ([what export changes](GAME-READY.md#what-export-changes-for-each-engine)). It then runs the same drop test as `physics-check`.
 
 `physics-check` imports the GLB into a throwaway Godot project running Jolt Physics, drops it from `drop` metres (default 1, tilted by `tilt` degrees, default 7) onto a floor and simulates `seconds` (default 10) at 60 Hz, headless. Collision comes from the asset's collision nodes, else one convex hull per mesh.
 

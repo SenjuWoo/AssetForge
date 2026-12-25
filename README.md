@@ -33,7 +33,7 @@ AssetForge is a command-line toolkit that turns source art into **validated, eng
 - **Good from every side, not only the front.** A picture pasted over a simple shape matches its reference and falls apart when you walk around it. With [eyeproof](docs/PROVIDERS.md#eyeproof-eyeproof) installed, every finished model is measured from twelve sides for projected or smeared paint, flat or bare sides, holes and clipping parts, and the sheet is kept with the asset. A recipe that rebuilds a mesh leaves a look open instead of ending silently.
 - **Your own Blender code, same guarantees.** `blender-script` runs Blender Python that you or your agent wrote as a normal job, with records, checks, previews and engine export, for everything no recipe covers.
 - **No built-in ceiling.** Budgets, sizes, lengths and counts are defaults you can change. Model names and variants come from the tools you have installed, and `comfy-workflow` runs any ComfyUI workflow, so a new model works without an AssetForge update. Only format, engine and memory facts are refused, with the reason.
-- **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot or Unreal to prove it.
+- **Honest evidence.** Structural validation, official glTF validation, export packaging and engine import are four separate claims. An export never says an engine loaded the file; `engine-check` actually launches Godot, Unreal or Unity to prove it.
 - **JSON everywhere.** Every command takes `--json` (`mcp` and `gimp-mcp` are the exceptions: they are stdio servers). Success is one JSON document on stdout with stderr empty. A command that cannot do its job prints one `{"error": {...}, "fix": ..., "next": ...}` envelope on stdout, stderr empty, with the message, the exit code, what to do and the exact command to run next; a command whose job is a report (`doctor`, `verify`, `validate`, `export`, `probe`, `engine-check`) prints that report with its FAIL status and exits `5`. Exit codes are stable (`0` ok, `2` usage, `3` missing, `4` provider unavailable, `5` validation or budget failure, `6` run failure).
 - **One command proves it works.** `assetforge verify` runs every self-check (payload, recipe tables, a real end-to-end run in a temporary project, each provider's probe) and ends with a `failures` list; `--quick` is the few-second version for iterating.
 
@@ -85,8 +85,8 @@ The installer needs Python 3.11 or newer (`python` or the `py` launcher) and wri
 | comfy-forge | `texture-generate`, `sprite-generate`, `comfy-generate`, `comfy-3d`, `comfy-workflow`, `audio-music` |
 | Godot 4 (4.4+ for Jolt) | `engine-check` (headless import and load), `physics-check` and `mesh-collision` (Jolt drop test), `navmesh-check` (Recast bake), `terrain-generate` (FastNoiseLite sampling) |
 | [Material Maker](https://github.com/RodZill4/material-maker) 1.8 (`assetforge material-maker-setup`) | `texture-procedural` |
-| Unreal Engine 5.9 | `engine-check --engine unreal` (headless Interchange import); built-in Unreal MCP route reported by `engines` |
-| Unity 6 | `export --target unity` package; Unity-MCP route reported by `engines` |
+| Unreal Engine 5.9 | `engine-check --engine unreal` (headless Interchange import, saved assets loaded and measured in a second process); built-in Unreal MCP route reported by `engines` |
+| Unity 6 | `engine-check --engine unity` (batch-mode import with glTFast, loaded and measured in a second process; needs an active licence); `export --target unity` package; Unity's own MCP route reported by `engines` |
 | GIMP 3 + [gimp-mcp](https://github.com/gimp-mcp/gimp-mcp) plug-in | `gimp-cutout` (fuzzy-select background removal) and `gimp-text` (text layers with drop shadow) |
 | FFmpeg | audio finishing and measurement, `teardown-film` video |
 | ImageMagick | DDS output with mipmaps |
@@ -112,6 +112,7 @@ assetforge validate ASSET --json                    # or a loose .glb path, no p
 assetforge export ASSET --target godot --dry-run --json
 assetforge engine-check model-gameready.glb          # Godot 4 imports and loads it
 assetforge engine-check model-gameready.glb --engine unreal   # Unreal 5.9 imports it headlessly
+assetforge engine-check model-gameready.glb --engine unity    # Unity 6 does the same with glTFast
 assetforge engines --print-config                   # each engine's live-MCP snippet for every agent host
 ```
 
@@ -200,7 +201,7 @@ assetforge measure-profile PHOTO --scale M_PER_PX [--rows A:B] [--mode red|dark|
 assetforge fidelity FILE.glb --profile FILE [--overlay PNG] [--json]
 assetforge export ASSET --target roblox|godot|unreal|unity|generic|minecraft [--namespace NS] [--dry-run] [--json]
 assetforge audio-setup [speech|sfx|kokoro ...] [--list] [--link] [--device auto|cuda|cpu] [--json]
-assetforge engine-check FILE.glb [--engine godot|unreal] [--timeout S] [--json]
+assetforge engine-check FILE.glb [--engine godot|unreal|unity] [--timeout S] [--json]
 assetforge engines [--engine unreal|unity|godot] [--print-config] [--refresh] [--json]
 assetforge mcp [--print-config]                 AssetForge's MCP server on stdio (print-config: host snippets)
 assetforge gimp-mcp [--root GIMP_MCP_CHECKOUT]        # MCP server on stdio, headless GIMP behind it
@@ -208,7 +209,7 @@ assetforge gimp-mcp [--root GIMP_MCP_CHECKOUT]        # MCP server on stdio, hea
 
 Listings (`doctor`, `capabilities`, `providers`, `recipes --json`, `blender-skills`) stay under 8 KB by default and print everything with `--full`; JSON is compact when piped. Long runs detach: `run --detach` returns the job id at once, `status <id> --wait N` polls it (exiting with the job's own code), `cancel` stops it and its tools. The agent surface (brief, detached jobs, the MCP tools) is documented in [docs/AGENT-SURFACE.md](docs/AGENT-SURFACE.md); the runbook is [AGENTS.md](AGENTS.md).
 
-`assetforge engines` reports the installed Unreal 5.9, Unity 6 and Godot 4 builds and their live-MCP routes — Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent), Unity-MCP per project and godot-mcp (`assetforge tool-setup godot-mcp` builds its fixed version). `--print-config` prints the registration snippet for Claude Code, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON. It is read-only: nothing is registered or started until that engine is in use.
+`assetforge engines` reports the installed Unreal 5.9, Unity 6 and Godot 4 builds and their live-MCP routes — Unreal 5.9's built-in Unreal MCP (`http://127.0.0.1:8000/mcp`; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent), Unity's own `unity mcp` (Unity-MCP as the alternative) and godot-mcp (`assetforge tool-setup godot-mcp` builds its fixed version). `--print-config` prints the registration snippet for Claude Code, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON. It is read-only: nothing is registered or started until that engine is in use.
 
 On Windows without an activated environment and without `-AddToPath`, call `assetforge.cmd` from the AssetForge folder. `--set` values are typed by the recipe: a boolean takes `true/false`, `yes/no`, `on/off` or `1/0`, and anything else (such as `ture`) is a usage error, not `false`.
 

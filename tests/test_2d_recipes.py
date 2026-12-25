@@ -105,7 +105,7 @@ class RecipeTests(unittest.TestCase):
         names = sorted(Path(item["path"]).name for item in result["files"])
         self.assertEqual(names, sorted(found["texture"] + found["data"]))
         material = json.loads((Path(result["out_dir"]) / "textures" / "moss-material.json").read_text(encoding="utf-8"))
-        self.assertEqual(material["normal_convention"], "directx")
+        self.assertEqual(material["normal_convention"], "opengl", "Godot reads green up, so the packaged copy is turned")
         self.assertFalse(material["tileable"])
         for name in material["maps"].values():
             self.assertTrue((Path(result["out_dir"]) / "textures" / name).is_file(), name)

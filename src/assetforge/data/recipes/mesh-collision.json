@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "mesh-collision",
   "title": "Add convex collision to a GLB and prove it in Godot's Jolt physics",
-  "description": "Blender adds one convex hull per mesh (mode=single: one for the whole asset) named <mesh>-convcolonly, the import hint Godot turns into a StaticBody3D with a ConvexPolygonShape3D; each hull is capped at max_points (default 64, at most 255). Visual meshes, materials and animations are kept. Then the same drop test as physics-check runs on the new collision in headless Godot with Jolt Physics. Unity and Unreal ignore the hint: they build their own collision on import.",
+  "description": "Blender adds one convex hull per mesh (mode=single: one for the whole asset) named <mesh>-convcolonly, the import hint Godot turns into a StaticBody3D with a ConvexPolygonShape3D; each hull is capped at max_points (default 64, at most 255). Visual meshes, materials and animations are kept. Then the same drop test as physics-check runs on the new collision in headless Godot with Jolt Physics. export renames the hulls to UCX_<mesh> for Unreal and adds a script for Unity, which would both show them as visible meshes otherwise.",
   "input": {
     "name": "mesh",
     "kind": "mesh",

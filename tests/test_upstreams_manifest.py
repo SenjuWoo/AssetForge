@@ -138,10 +138,12 @@ class UpstreamsManifestTests(unittest.TestCase):
         self.assertGreaterEqual(checked, 8)
 
     def test_commit_and_engine_pins_match(self):
-        from assetforge import engines
+        from assetforge import adapters, engines
 
         rows = {row["id"]: row for row in self.rows}
         self.assertEqual(rows["unity-mcp-cli"]["tested"], engines.UNITY_MCP_VERSION)
+        self.assertEqual(rows["gltfast"]["tested"], adapters.GLTFAST[0][1])
+        self.assertEqual(rows["unity-cli"]["tested"], engines.UNITY_CLI_VERSION)
         for row in self.rows:
             if row["kind"] == "github-commit" and row["adopt"].endswith(".py"):
                 with self.subTest(id=row["id"]):

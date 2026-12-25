@@ -33,7 +33,8 @@ AssetForge vendors no upstream source, binary or model weight.
 | Whisper large-v3-turbo, CLAP | MIT, Apache-2.0 | Word and prompt checks of takes |
 | [CharBaby](https://github.com/directed-games/charbaby) | MIT | `character-generate`, optional and not proven end to end |
 | [mcp-for-blender](https://github.com/ahujasid/mcp-for-blender), [Blender Lab MCP](https://www.blender.org/lab/mcp-server/), [dcc-mcp-blender](https://github.com/dcc-mcp/dcc-mcp-blender), [VRM Add-on](https://github.com/saturday06/VRM-Addon-for-Blender) | GPL-3.0 / MIT | Detected and reported for agents that drive a live Blender; no recipe calls them |
-| [Unity-MCP](https://github.com/IvanMurzak/Unity-MCP), Unreal MCP (built into UE 5.9) | Apache-2.0 and others | Routes printed by `assetforge engines` |
+| [glTFast](https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@latest) | Apache-2.0 | `engine-check --engine unity`: Unity's own glTF importer, resolved by the editor into the throwaway project |
+| Unity CLI, [Unity-MCP](https://github.com/IvanMurzak/Unity-MCP), Unreal MCP (built into UE 5.9) | Unity terms, Apache-2.0 and others | Routes printed by `assetforge engines` |
 | [UnrealClaude](https://github.com/Natfii/UnrealClaude) 1.5.1 | MIT | Printed as the route for Unreal 5.7 projects. Its chat panel is for Claude Code only, its MCP bridge serves any host. Read, not run: it needs a 5.7 engine and a plugin build |
 | [claude-code-game-studios](https://github.com/donchitos/claude-code-game-studios) 1.3.0 | MIT | `probe` reads the asset specs its `/asset-spec` writes and routes each asset to a recipe, for any agent. The rest (49 agents, 75 skills, hooks) is a Claude Code project template for running a studio, outside this tool's job: use it beside AssetForge, not inside |
 

@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 from . import __version__
@@ -89,11 +90,11 @@ def _default_next(code: int) -> str:
 
 
 def _fail(message: str, code: int, hint: str | None = None, job: dict | None = None,
-          next_command: str | None = None) -> int:
+          next_command: str | None = None, facts: dict | None = None) -> int:
     """Report an error and return its exit code. Without --json: one plain
     `error:` line on stderr. With --json: one envelope on stdout and nothing on
     stderr, carrying `error` (message, code, kind, hint), `fix` (what to do) and
-    `next` (the exact command to run next)."""
+    `next` (the exact command to run next); `facts` are added beside them."""
     if not _JSON:
         print(f"error: {message}", file=sys.stderr)
         return code
@@ -108,6 +109,7 @@ def _fail(message: str, code: int, hint: str | None = None, job: dict | None = N
                      "next": follow}
     if job is not None:
         payload["job"] = job
+    payload.update(facts or {})
     _emit(payload)
     return code
 
@@ -388,11 +390,11 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "export-roblox", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED"},
         {"id": "export-godot", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "run `assetforge engine-check <file.glb>` for a real Godot import"},
         {"id": "export-unreal", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "run `assetforge engine-check <file.glb> --engine unreal` for a real Unreal import"},
-        {"id": "export-unity", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "Unity imports GLB through glTFast (com.unity.cloud.gltfast) or UnityGLTF; the export's IMPORT.md names the steps"},
+        {"id": "export-unity", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "Unity imports GLB through glTFast (com.unity.cloud.gltfast) or UnityGLTF; run `assetforge engine-check <file.glb> --engine unity` for a real import"},
         {"id": "godot-import-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "headless import and load; rendering is not tested"},
-        {"id": "unreal-import-check", "status": "IMPLEMENTED", "provider": "unreal", "available": now["unreal"]["available"], "note": "UnrealEditor-Cmd -run=pythonscript imports the GLB through Interchange and saves the assets; rendering is not tested"},
-        {"id": "unity-engine", "status": "IMPLEMENTED", "provider": "unity", "available": now["unity"]["available"], "note": "detection and export target; Unity-MCP is per project (the bundle's engine-unity profile); batchmode needs an activated Unity license"},
-        {"id": "engine-mcp-routes", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge engines`: read-only routes for Unreal MCP (built into UE 5.9, http://127.0.0.1:8000/mcp, Unreal Assistant runs ACP agents), Unity-MCP and godot-mcp, with per-agent registration snippets; nothing is registered"},
+        {"id": "unreal-import-check", "status": "IMPLEMENTED", "provider": "unreal", "available": now["unreal"]["available"], "note": "UnrealEditor-Cmd imports the GLB through Interchange, a second process loads and measures the saved assets; rendering is not tested"},
+        {"id": "unity-import-check", "status": "IMPLEMENTED", "provider": "unity", "available": now["unity"]["available"], "note": "batch-mode import with glTFast, a second process loads and measures the asset; needs an active Unity licence; rendering is not tested"},
+        {"id": "engine-mcp-routes", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge engines`: read-only routes for Unreal MCP (built into UE 5.9, http://127.0.0.1:8000/mcp, Unreal Assistant runs ACP agents), Unity's own `unity mcp` (Unity-MCP as the alternative) and godot-mcp, with per-agent registration snippets; nothing is registered"},
         {"id": "teardown-build", "status": "IMPLEMENTED", "provider": "teardown", "available": now["teardown"]["available"], "note": "a sim folder becomes one offline HTML page; it is not a game-engine asset"},
         {"id": "teardown-film", "status": "IMPLEMENTED", "provider": "teardown", "available": now["teardown"]["available"] and now["ffmpeg"]["available"], "note": "frame-accurate mp4 or a review sheet rendered in headless Chromium; visual quality is not judged"},
         {"id": "ffmpeg", "status": "IMPLEMENTED", "provider": "ffmpeg", "available": now["ffmpeg"]["available"], "note": "audio finishing and measurement; teardown-film encodes through it"},
@@ -479,7 +481,7 @@ _INPUT_FROM = {
 
 def cmd_plan(args) -> int:
     """Route a plain-language request to the recipes and commands that fit. Always one JSON object."""
-    from . import agent, providers
+    from . import adapters, agent, providers
     from . import recipes as recipe_lib
 
     project, _ = _soft_project()
@@ -501,7 +503,7 @@ def cmd_plan(args) -> int:
     if engine:
         # The part a request about an engine leaves unsaid: package for it, then prove the import.
         result["finish"] = [f"assetforge export <asset> --target {engine} --dry-run --json"] + (
-            [f"assetforge engine-check <file.glb> --engine {engine} --json"] if engine in ("godot", "unreal") else [])
+            [f"assetforge engine-check <file.glb> --engine {engine} --json"] if engine in adapters.ENGINE_CHECKS else [])
     result["start"] = "assetforge probe <file-or-folder> names the recipes for an existing file"
     _emit(result)
     return 0
@@ -1067,41 +1069,60 @@ def cmd_engine_check(args) -> int:
     if source.suffix.lower() != ".glb":
         return _fail("engine-check reads a .glb; convert other formats first with the mesh-convert recipe", EXIT_USAGE,
                      hint=f"assetforge run mesh-convert --input {source.name} --json")
+    started = time.monotonic()
     project, _ = _soft_project()
-    # --engine names the engine: Godot 4 and Unreal 5 are the ones AssetForge launches.
     provider = providers.get(args.engine, project)
     if not provider["available"]:
         return _fail(provider["reason"], EXIT_PROVIDER)
-    label, verb, evidence = {
-        "godot": ("Godot", "imported and loaded", "godot --headless --import, then load and instantiate the imported scene"),
-        "unreal": ("Unreal", "imported", "UnrealEditor-Cmd -run=pythonscript imports the GLB through Interchange and saves the assets"),
+    label, evidence, untested = {
+        "godot": ("Godot", "godot --headless --import, then load and instantiate the imported scene", []),
+        "unreal": ("Unreal", "UnrealEditor-Cmd imports the GLB through Interchange and saves the assets; a second process loads them "
+                             "from disk and compares triangles and size with the GLB", ["placement of the parts in a level"]),
+        "unity": ("Unity", "Unity in batch mode imports the GLB with glTFast; a second process loads and instantiates the asset and "
+                           "compares triangles and size with the GLB", ["shaders of URP and HDRP projects"]),
     }[args.engine]
-    check = adapters.godot_import_check if args.engine == "godot" else adapters.unreal_import_check
+    timeout = args.timeout or adapters.ENGINE_TIMEOUTS[args.engine]
+    about = {"source": str(source), "engine": args.engine, "engine_version": provider.get("version")}
     try:
         try:
             glb_lib.inspect_glb(source)
         except glb_lib.GlbError as exc:
             # No engine reads it either, and starting one to hear that takes up to a minute.
             raise adapters.AdapterError(f"not a readable GLB, {label} was not started: {exc}") from exc
-        result = check(provider, source, timeout=args.timeout)
+        result = adapters.ENGINE_CHECKS[args.engine](provider, source, timeout=timeout)
+    except adapters.EngineNotTested as exc:
+        # The engine said nothing about the file, so this is neither a pass nor a FAIL.
+        longer = f" --timeout {timeout * 2:g}" if exc.hint == adapters.LONGER else ""
+        return _fail(f"NOT_TESTED: {exc}", EXIT_PROVIDER if exc.unavailable else EXIT_RUN, hint=exc.hint or None,
+                     next_command=f"assetforge engine-check {_quote_arg(args.path)} --engine {args.engine}{longer} --json",
+                     facts={"status": "NOT_TESTED", **about})
     except adapters.AdapterError as exc:
-        report = {"schema": 1, "source": str(source), "engine": args.engine, "engine_version": provider.get("version"),
-                  "status": "FAIL", "error": str(exc)}
+        report = {"schema": 1, **about, "status": "FAIL", "error": str(exc)}
         if args.json:
             _emit(report)
         else:
             print(f"FAIL  {label} {provider.get('version')} could not use {source.name}: {exc}", file=sys.stderr)
         return EXIT_VALIDATION
-    # A scene with no mesh loads, but it is not what an asset export means.
-    status = "PASS" if result["meshes"] > 0 and not result["engine_errors"] else "WARNING"
-    report = {"schema": 1, "source": str(source), "status": status, "engine": args.engine,
-              "evidence": evidence, "not_tested": ["rendering", "materials on screen", "animation playback", "physics"], **result}
+    for key, name in (("triangles", "triangles against the GLB"), ("size_m", "size against the GLB")):
+        if (result.get("in_glb") or {}).get(key) is None or result.get(key) is None:
+            untested.append(name)
+    result.setdefault("warnings", [])
+    if not result["meshes"]:
+        # A scene with no mesh loads, but it is not what an asset export means.
+        result["warnings"].append("no mesh was imported")
+    problems = [*result["warnings"], *result["engine_errors"]]
+    status = "WARNING" if problems else "PASS"
+    report = {"schema": 1, "source": str(source), "status": status, "engine": args.engine, "evidence": evidence,
+              "seconds": round(time.monotonic() - started, 1),
+              "not_tested": ["rendering", "materials on screen", "animation playback", "physics", *untested], **result}
     if args.json:
         _emit(report)
     else:
-        print(f"{status}  {label} {result['engine_version']} {verb} {source.name}")
-        print(f"  meshes {result['meshes']}  skeletons {result['skeletons']}  animations {len(result['animations'])}")
-        for line in result["engine_errors"]:
+        print(f"{status}  {label} {result['engine_version']} imported and loaded {source.name} in {report['seconds']:g} s")
+        print(f"  meshes {result['meshes']}  skeletons {result['skeletons']}  animations {len(result['animations'])}"
+              + (f"  triangles {result['triangles']}" if result.get("triangles") is not None else "")
+              + ("  size " + " x ".join(f"{side:g}" for side in result["size_m"]) + " m" if result.get("size_m") else ""))
+        for line in problems:
             print(f"  {line}")
         print("  not tested: " + ", ".join(report["not_tested"]))
     return 0
@@ -1140,8 +1161,9 @@ def cmd_engines(args) -> int:
             where = mcp.get("url") or (f"{mcp.get('command')} {' '.join(mcp.get('args') or [])}").strip()
             print(f"  mcp: {mcp.get('name')}  {where}")
             print(f"  turn on: {mcp.get('starts')}")
-            if mcp.get("acp"):
-                print(f"  acp: {mcp['acp']}")
+            for key in ("acp", "warning"):
+                if mcp.get(key):
+                    print(f"  {key}: {mcp[key]}")
         print("note: " + payload["note"])
     return 0
 
@@ -2013,10 +2035,10 @@ def build_parser():
     v.add_argument("--scale", help="WxH")
     v.add_argument("--gray", action="store_true")
 
-    engine = command("engine-check", "import a GLB into a real engine (Godot 4 or Unreal 5, headless) and load it", cmd_engine_check)
+    engine = command("engine-check", "import a GLB into a real engine (Godot 4, Unreal 5 or Unity 6, headless) and load it", cmd_engine_check)
     engine.add_argument("path")
-    engine.add_argument("--engine", choices=("godot", "unreal"), default="godot", help="the engine to launch (Godot 4 or Unreal 5)")
-    engine.add_argument("--timeout", type=float, default=300)
+    engine.add_argument("--engine", choices=("godot", "unreal", "unity"), default="godot", help="the engine to launch (Godot 4, Unreal 5 or Unity 6)")
+    engine.add_argument("--timeout", type=float, help="seconds for each of the engine's two starts (default: godot 300, unreal 900, unity 1800)")
 
     eng = command("engines", "installed game engines and their live-MCP routes (read-only; --print-config prints per-agent snippets)", cmd_engines)
     eng.add_argument("--engine", choices=("unreal", "unity", "godot"), help="one engine (default all three)")

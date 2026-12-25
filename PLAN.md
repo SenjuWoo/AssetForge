@@ -10,7 +10,7 @@ every provider optional.
 
 | ID | Task | Waits for | Proven when |
 | --- | --- | --- | --- |
-| S1 | `look` with its ten sides, `mesh-gameready` with `MESH-SIDES`, and `blender-qa`'s seven views on real Blender | Blender free | the sheets opened and inspected; the example sword and a generated model reviewed |
+| S1 | `look` and `MESH-SIDES` on a generated model (hand-made ones are done) | G1 | the sheets opened and reviewed |
 | G1 | `comfy-3d` live end to end | idle GPU | a picture becomes a GLB that passes `validate`, `look` and `engine-check` |
 | C1 | `character-generate` (CharBaby, WIP) end to end, with clothes | CharBaby, MPFB target packs | validation, engine import and a passed `review` on two people |
 | Q1 | One organic hero with `organic-hero`, or better with `blender-script`, compared with Cycles, Godot and Unreal renders | idle GPU | the three renders side by side, reviewed |
@@ -20,9 +20,7 @@ every provider optional.
 | G2 | Pose test for rigged meshes inside `validate`: eyeproof bends the joints of a file without clips since 1.1.0, so check what `MESH-SIDES` already finds first | - | a rig that is consistent but does not deform fails |
 | L1 | `look` inside an engine: render the imported asset in Godot, then Unreal | - | the engine's own picture beside Blender's |
 | P1 | Overhang and support check in `print-qa`, compared with a slicer | a slicer | same findings on 3 meshes |
-| U1 | `engine-check --engine unity` | an activated Unity licence | a GLB loads in a batchmode project |
 | U2 | Roblox Studio import of an exported package | Roblox Studio | the import recorded |
-| U3 | Live Unreal MCP handshake | an open Unreal editor | a client lists its tools |
 | I1 | img2threejs picture to reviewed ObjectSculptSpec, render beside the reference, then a portable GLB | img2threejs | `validate`, and the losses named |
 | E1 | Export profiles for the web and for Skyrim (a project profile covers simple cases today) | - | `export --dry-run` per target |
 | T2 | Texture channel validation (packed maps, colour space) | - | a swapped channel is caught |

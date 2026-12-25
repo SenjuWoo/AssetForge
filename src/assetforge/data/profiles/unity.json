@@ -4,8 +4,34 @@
   "title": "Unity 6",
   "format": "glb",
   "budgets": {},
-  "notes": "Unity does not import glTF/GLB by itself: add the glTFast package (com.unity.cloud.gltfast 6.22.0) or UnityGLTF to the project, then drop the .glb into Assets/.",
-  "source": "https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.22/manual/index.html",
+  "normal_map": "opengl",
+  "packed_mask": "unity",
+  "collision": "unity",
+  "gltf": {
+    "checked": "glTFast 6.22.0 in Unity 6000.7.0f1",
+    "reads": [
+      "KHR_mesh_quantization",
+      "KHR_texture_transform",
+      "KHR_lights_punctual",
+      "KHR_materials_clearcoat",
+      "KHR_materials_pbrSpecularGlossiness",
+      "KHR_materials_transmission",
+      "KHR_materials_unlit",
+      "KHR_materials_variants",
+      "EXT_mesh_gpu_instancing"
+    ],
+    "packages": {
+      "KHR_draco_mesh_compression": "com.unity.cloud.draco",
+      "KHR_texture_basisu": "com.unity.cloud.ktx",
+      "EXT_meshopt_compression": "com.unity.meshopt.decompress"
+    },
+    "refuses": [
+      "KHR_meshopt_compression",
+      "EXT_texture_webp"
+    ]
+  },
+  "notes": "Unity does not import glTF/GLB by itself: add the glTFast package by its name (com.unity.cloud.gltfast; 6.22.0 is the newest release for Unity 6000.7, 7.0.0-exp is experimental) or UnityGLTF to the project, then drop the .glb into Assets/.",
+  "source": "https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.22/changelog/CHANGELOG.html (checked 2026-12-24)",
   "audio": {
     "formats": [
       "wav",

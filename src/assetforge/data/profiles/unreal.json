@@ -4,6 +4,35 @@
   "title": "Unreal Engine 5",
   "format": "glb",
   "budgets": {},
+  "normal_map": "directx",
+  "collision": "unreal",
+  "gltf": {
+    "checked": "Unreal Engine 5.9.0",
+    "reads": [
+      "KHR_draco_mesh_compression",
+      "KHR_mesh_quantization",
+      "KHR_texture_transform",
+      "KHR_lights_punctual",
+      "KHR_materials_clearcoat",
+      "KHR_materials_emissive_strength",
+      "KHR_materials_ior",
+      "KHR_materials_iridescence",
+      "KHR_materials_sheen",
+      "KHR_materials_specular",
+      "KHR_materials_transmission",
+      "KHR_materials_unlit",
+      "KHR_materials_variants",
+      "KHR_materials_volume",
+      "KHR_materials_pbrSpecularGlossiness",
+      "EXT_lights_ies"
+    ],
+    "refuses": [
+      "EXT_meshopt_compression",
+      "KHR_meshopt_compression",
+      "KHR_texture_basisu",
+      "EXT_texture_webp"
+    ]
+  },
   "notes": "Unreal Engine 5 imports glTF (.glb) through the Interchange framework as static or skeletal meshes; `assetforge engine-check <file.glb> --engine unreal` proves the import headlessly with UnrealEditor-Cmd.",
   "source": "https://dev.epicgames.com/documentation/unreal-engine/importing-gltf-files-into-unreal-engine",
   "audio": {

@@ -21,8 +21,11 @@ their own stderr quiet as well.
 
 from __future__ import annotations
 
+import argparse
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import math
 import os
@@ -32,7 +35,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SERVER_VERSION = "1.3.0"  # bridge version; bump when tools or protocol handling change
+SERVER_VERSION = "1.4.0"  # bridge version; bump when tools or protocol handling change
 T = "assetforge"
 OUTPUT_LIMIT = 60_000
 MODERN = "2026-07-28"
@@ -53,7 +56,8 @@ INSTRUCTIONS = (
     "assetforge_job. Pass project=<folder> to work in one (created with init when missing); otherwise the server's "
     "ASSETFORGE_PROJECT folder, else the folder the server started in.\n"
     "assetforge_engines lists installed game engines and prints the MCP registration snippet for each agent host "
-    "(Unreal 5.9's built-in Unreal MCP, Unity-MCP, godot-mcp); it is read-only and registers nothing.\n"
+    "(Unreal 5.9's built-in Unreal MCP, Unity's own `unity mcp`, godot-mcp); it is read-only and registers nothing.\n"
+    "assetforge_run([\"engine-check\", \"<file.glb>\", \"--engine\", \"godot|unreal|unity\"]) imports a GLB into the real engine and loads it.\n"
     "assetforge_run(args) is the escape hatch for every other CLI command. Results are JSON with ok and exit_code; "
     "exit 5 means the work finished but failed a check, not that the call broke."
 )
@@ -432,14 +436,36 @@ def tool_engines(a: dict) -> dict:
     return _with_project(a, argv, timeout=120)
 
 
+def _engine_check_limits(args: list[str], timeout: float | None) -> tuple[list[str], float]:
+    """engine-check starts its engine twice and has to end by itself: one that is killed leaves its project behind and
+    cannot say NOT_TESTED. So the call lasts as long as both starts may, or each start gets its share of `timeout`."""
+    from .adapters import ENGINE_TIMEOUTS
+
+    options = argparse.ArgumentParser(add_help=False)
+    options.add_argument("--engine", choices=tuple(ENGINE_TIMEOUTS), default="godot")
+    options.add_argument("--timeout", type=float)
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            asked = options.parse_known_args(args)[0]
+    except SystemExit:
+        return args, timeout or 900  # the command itself says what is wrong
+    each = asked.timeout or ENGINE_TIMEOUTS[asked.engine]
+    if timeout:
+        each = min(each, (timeout - min(60, timeout / 4)) / 2)
+    return [*args, "--timeout", f"{each:g}"], timeout or 2 * each + 60
+
+
 def tool_run(a: dict) -> dict:
     args = a.get("args")
     if isinstance(args, str):
         args = [args]
     if not isinstance(args, list) or not args:
         return {"ok": False, "error": 'args must be a non-empty list of CLI arguments, e.g. run(args=["doctor"])'}
-    timeout = float(a.get("timeout_s") or 900)
-    return _with_project(a, [str(x) for x in args], timeout=max(5.0, timeout))
+    args = [str(x) for x in args]
+    timeout = max(5.0, float(a["timeout_s"])) if a.get("timeout_s") else None
+    if "engine-check" in args:
+        args, timeout = _engine_check_limits(args, timeout)
+    return _with_project(a, args, timeout=timeout or 900)
 
 
 def _annotations(read_only: bool, destructive: bool = False) -> dict:
@@ -577,7 +603,7 @@ TOOLS = {
         "annotations": _annotations(False)}),
     "engines": (tool_engines, {
         "title": "Game engines and their MCP routes",
-        "description": "Installed game engines (Unreal 5.9, Unity 6, Godot 4) with version, path, and the live-MCP route for each (built-in Unreal MCP at http://127.0.0.1:8000/mcp, Unity-MCP per project, godot-mcp). Read-only: nothing is registered or started. print_config=true returns registration snippets for Claude, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON.",
+        "description": "Installed game engines (Unreal 5.9, Unity 6, Godot 4) with version, path, and the live-MCP route for each (built-in Unreal MCP at http://127.0.0.1:8000/mcp, Unity's own `unity mcp`, godot-mcp). Read-only: nothing is registered or started. print_config=true returns registration snippets for Claude, Codex, Antigravity, Hermes, Grok, Kimi and generic JSON.",
         "inputSchema": {"type": "object", "properties": {
             "engine": {"type": "string", "enum": ["unreal", "unity", "godot"]},
             "print_config": {"type": "boolean"}, **PROJECT_PROP}},
@@ -587,7 +613,7 @@ TOOLS = {
         "description": "Run any AssetForge CLI command with an argument list (no shell). Returns exit_code and parsed JSON output. Commands that write, deploy or download do so; check plan/brief first. For recipes prefer run_recipe (it detaches and polls).",
         "inputSchema": {"type": "object", "properties": {
             "args": {"type": "array", "items": {"type": "string"}, "description": "CLI arguments, e.g. [\"doctor\"] or [\"init\", \".\"]"},
-            "timeout_s": {"type": "number", "description": "Default 900"},
+            "timeout_s": {"type": "number", "description": "Default 900; for engine-check as long as its two engine starts may take (Unity: an hour)"},
             **PROJECT_PROP},
             "required": ["args"]},
         "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}}),

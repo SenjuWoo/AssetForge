@@ -22,7 +22,20 @@
         "properties": {
           "path": {"type": "string"},
           "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-          "bytes": {"type": "integer", "minimum": 0}
+          "bytes": {"type": "integer", "minimum": 0},
+          "normal_convention": {"enum": ["opengl", "directx"], "description": "which way the green of this packaged normal map points"},
+          "converted_from": {"enum": ["opengl", "directx"], "description": "what the asset's own file is, when the packaged copy differs"},
+          "channels": {"type": "object", "description": "what each channel of a packed mask holds"},
+          "renamed_nodes": {
+            "type": "array",
+            "description": "nodes renamed so that the engine finds the collision meshes; node is the index in the glTF file",
+            "items": {
+              "type": "object",
+              "required": ["node", "from", "to"],
+              "properties": {"node": {"type": "integer", "minimum": 0}, "from": {"type": "string"}, "to": {"type": "string"}}
+            }
+          },
+          "removed_nodes": {"type": "array", "items": {"type": "string"}, "description": "collision nodes left out of the packaged file"}
         }
       }
     },

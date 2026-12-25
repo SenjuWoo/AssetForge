@@ -1,8 +1,11 @@
 """Validation reports and engine export packaging.
 
 Export means: copy the validated mesh, texture or audio deliverables into a target
-folder, write a machine-readable record and import notes. It never claims the
-asset was imported into an engine; that check is always NOT_TESTED here.
+folder, write a machine-readable record and import notes. Where the profile says
+an engine reads something differently (the green of a normal map, a packed mask,
+the names of collision meshes), the packaged copy is written that way; the
+asset's own files never change. It never claims the asset was imported into an
+engine; that check is always NOT_TESTED here.
 """
 
 from __future__ import annotations
@@ -12,8 +15,8 @@ import re
 import shutil
 from pathlib import Path
 
-from . import audio, images, official, providers, review, sides
-from .glb import inspect_glb, validate_glb
+from . import audio, images, official, providers, review, sides, texture
+from .glb import _parse, collision_nodes, inspect_glb, name_collision, rewrite_json, validate_glb
 from .store import Asset, Project, StoreError
 from .util import PROFILE_ID, now_iso, read_json, sha256_file, write_json, write_text
 
@@ -25,6 +28,17 @@ class ExportError(RuntimeError):
 class ExportBlocked(ExportError):
     """Export refused because validation or a budget failed (exit 5); any
     other ExportError is a usage problem (exit 2)."""
+
+
+# Which way the green of a tangent-space normal map points, as people and engines name it.
+GREEN = {"opengl": "green up (OpenGL, +Y)", "directx": "green down (DirectX, -Y)"}
+
+# How an engine turns the green of a loose texture while it imports it: its name and the setting.
+FLIP = {"godot": ("Godot", "**Normal Map Invert Y**", "in the Import dock"), "unity": ("Unity", "**Flip Green Channel**", "in its import settings"),
+        "unreal": ("Unreal", "**Flip Green Channel**", "in the texture's details")}
+
+# How a target takes collision meshes: named the way Godot or Unreal reads, or made into colliders by the Unity script.
+COLLISION = ("godot", "unreal", "unity")
 
 
 def profile_dir() -> Path:
@@ -47,7 +61,7 @@ def _profile(path: Path, folder: Path) -> dict:
         base = read_json(source)
     merged = {"schema": 1, "format": "glb", "budgets": {}, "notes": "", **base, **own, "id": path.stem}
     merged["title"] = own.get("title") or (f"{path.stem} ({base['title']})" if base else path.stem)
-    for key in ("budgets", "audio"):
+    for key in ("budgets", "audio", "gltf"):
         if isinstance(base.get(key), dict) and isinstance(own.get(key), dict):
             merged[key] = {**base[key], **own[key]}
     wrong = _profile_problem(merged)
@@ -68,6 +82,12 @@ def _profile_problem(profile: dict) -> str:
             return f"{key} must be text"
     if not isinstance(profile["budgets"], dict) or not all(map(limit, profile["budgets"].values())):
         return 'budgets must be an object of numbers, e.g. {"triangles": 20000}'
+    for key, known in (("normal_map", tuple(GREEN)), ("packed_mask", ("unity",)), ("collision", COLLISION)):
+        if profile.get(key) is not None and profile[key] not in known:
+            return f"{key} must be {' or '.join(known)}, got {profile[key]!r}"
+    if not _extension_rules(profile.get("gltf")):
+        return ('gltf must be an object with "reads" and "refuses", lists of extension names, and "packages", '
+                'e.g. {"KHR_draco_mesh_compression": "com.unity.cloud.draco"}')
     sound = profile.get("audio")
     if sound is None:
         return ""
@@ -81,6 +101,16 @@ def _profile_problem(profile: dict) -> str:
         return 'audio.codecs must be an object of names, e.g. {"ogg": "vorbis"}'
     bad = [key for key, value in sound.items() if key.startswith("max_") and not limit(value)]
     return f"audio.{bad[0]} must be a number" if bad else ""
+
+
+def _extension_rules(rules) -> bool:
+    if rules is None:
+        return True
+    if not isinstance(rules, dict):
+        return False
+    packages = rules.get("packages", {})
+    lists = [rules.get("reads", []), rules.get("refuses", []), list(packages.values()) if isinstance(packages, dict) else None]
+    return all(isinstance(names, list) and all(isinstance(name, str) for name in names) for names in lists)
 
 
 def _project_profiles(project: Project | None) -> dict[str, Path]:
@@ -151,10 +181,12 @@ def _data_artifacts(asset: Asset) -> list[dict]:
 
 
 def _data_check(asset: Asset, item: dict, image_names: set[str]) -> dict:
-    """A sidecar must be readable JSON, and the picture it names must be one
-    of the asset's own."""
+    """A JSON sidecar must be readable, and the picture it names must be one
+    of the asset's own. An engine's own material file is copied as it is."""
     try:
         path = asset.resolve_artifact(item["path"])
+        if path.suffix.lower() != ".json":
+            return {"id": "DATA-001", "status": "PASS", "detail": f"{path.name}: an engine's own file, copied unread"}
         data = read_json(path)
     except (StoreError, OSError, ValueError) as exc:
         return {"id": "DATA-001", "status": "FAIL", "detail": f"not readable JSON: {exc}"}
@@ -422,6 +454,272 @@ def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_
     return report
 
 
+def _material_records(asset: Asset) -> dict[Path, dict]:
+    """The records among the data files that name the maps of a material."""
+    found = {}
+    for item in _data_artifacts(asset):
+        path = asset.resolve_artifact(item["path"])
+        if path.suffix.lower() == ".json":
+            data = read_json(path)
+            if isinstance(data, dict) and isinstance(data.get("maps"), dict):
+                found[path] = data
+    return found
+
+
+def _kinds(records: dict[Path, dict], name: str) -> list[tuple[Path, str]]:
+    """Every (record, kind of map) under which the material records list the file `name`."""
+    return [(path, str(kind)) for path, record in records.items() for kind, value in record["maps"].items() if value == name]
+
+
+# What a file or a record may call a map that is not an ORM texture, and a file that is one.
+OTHER_MAP = re.compile(r"colou?r|albedo|diffuse|emissi|normal|height|displace|opacity", re.I)
+ORM_FILE = re.compile(r"(?:^|[^a-z])orm(?:[-_ .]?(?:\d+k?|map|tex(?:ture)?))*$", re.I)  # crate_ORM, crate_orm_2k; not orm-dragon
+
+
+def _normal_maps(asset: Asset, image_items: list[dict], records: dict[Path, dict]) -> dict[Path, dict]:
+    """Every loose normal map: `made` is the convention stated for it, "" when nothing says it or the records differ
+    (`clash` tells what they say). The material records count first, then the artifact, then the file name. What a
+    record or an artifact calls a normal map is one. A mere name has to fit the pixels (button_normal.png is a
+    picture), and a picture nothing calls a normal map is a `guess` from its pixels."""
+    found = {}
+    for item in image_items:
+        path, label = asset.resolve_artifact(item["path"]), str(item.get("label") or "")
+        kinds, stated = _kinds(records, path.name), str(item.get("normal_convention") or "")
+        guess = False
+        if stated not in GREEN and not any(texture.named_normal(kind) for _, kind in kinds):
+            guess = not texture.named_normal(path.stem) and not texture.named_normal(label)
+            other = kinds or any(rule.search(name) for rule in (OTHER_MAP, ORM_FILE) for name in (path.stem, Path(label).stem))
+            if guess and other or not texture.looks_normal(path, alone=guess):
+                continue  # another map by its record or its name, or an ordinary picture
+        said: dict = {}
+        for record, kind in kinds:
+            for value in (str(records[record].get("normal_convention") or ""), texture.named_convention(kind)):
+                if value in GREEN:
+                    said.setdefault(value, record.name)
+        clash = " and ".join(f"{name} says {GREEN[value]}" for value, name in said.items()) if len(said) > 1 else ""
+        made = "" if clash else next((value for value in (*said, stated, texture.named_convention(path.stem)) if value in GREEN), "")
+        found[path] = {"made": made, "clash": clash, "guess": guess}
+    return found
+
+
+ORM_NAME = re.compile(r"(^|[^a-z])orm(?=$|[^a-z])", re.I)
+ORM_CHANNELS = {"r": "occlusion", "g": "roughness", "b": "metallic"}
+ROUGHNESS_NAME = re.compile(r"(^|[^a-z])rough(ness)?(?=$|[^a-z])", re.I)
+
+
+def _free_name(name: str, taken: set[str]) -> str:
+    """`name`, or the first of `name-2`, `name-3` ... that no other file of the package has; `taken` (lower case) learns it."""
+    path, number = Path(name), 2
+    while name.lower() in taken:
+        name, number = f"{path.stem}-{number}{path.suffix}", number + 1
+    taken.add(name.lower())
+    return name
+
+
+def _in_engine_file(asset: Asset, name: str) -> bool:
+    """Whether an engine's own material file, which is copied unread, points at this texture by its name."""
+    files = [asset.resolve_artifact(item["path"]) for item in _data_artifacts(asset)]
+    return any(name.encode() in path.read_bytes() for path in files if path.suffix.lower() != ".json")
+
+
+def _orm_maps(asset: Asset, image_items: list[dict], records: dict[Path, dict], taken: set[str]) -> dict[Path, dict]:
+    """Every ORM texture (occlusion, roughness, metallic): the `name` of the mask made from it, or `why` none can be."""
+    found = {}
+    for item in image_items:
+        path, label = asset.resolve_artifact(item["path"]), str(item.get("label") or "")
+        kinds = _kinds(records, path.name)
+        named = ORM_FILE.search(path.stem) or ORM_FILE.search(Path(label).stem)
+        if not any(ORM_NAME.search(kind) for _, kind in kinds) and (not named or any(OTHER_MAP.search(kind) for _, kind in kinds)):
+            continue
+        stem = ORM_NAME.sub(r"\1mask", path.stem)
+        other = any(records[record].get("orm_channels", ORM_CHANNELS) != ORM_CHANNELS for record, _ in kinds)
+        why = "its record gives the channels another order" if other else texture.rewrite_loss(path, as_png=True)
+        name = (stem if stem != path.stem else f"{path.stem}-mask") + ".png"
+        found[path] = {"name": name if why else _free_name(name, taken), "why": why}
+    return found
+
+
+def _engine_textures(asset: Asset, profile: dict, image_items: list[dict]) -> tuple[list[dict], dict[Path, dict]]:
+    """How the target reads loose textures: the checks, and for each file whose packaged copy differs from the
+    asset's own its `name`, how to `write` it and what the export record says about it (`facts`)."""
+    wanted, checks, copies = profile.get("normal_map"), [], {}
+    if not wanted and not profile.get("packed_mask"):
+        return checks, copies
+    title, records = profile["title"], _material_records(asset)
+    changed = {path: {**data, "maps": dict(data["maps"])} for path, data in records.items()}
+    taken = {Path(item["path"]).name.lower() for item in image_items + _data_artifacts(asset)}
+
+    def check(path: Path, about: str, status: str, detail: str) -> None:
+        checks.append({"artifact": path.name, "id": about, "status": status, "detail": f"{path.name}: {detail}"})
+
+    for path, found in (_normal_maps(asset, image_items, records) if wanted else {}).items():
+        made = found["made"]
+        if not made:
+            check(path, "TEXTURE-NORMAL", "WARNING", (
+                f"{found['clash']}, so it is copied as it is; {title} reads {GREEN[wanted]}. Correct the wrong record and make the asset again"
+                if found["clash"] else
+                ("looks like a normal map, and " if found["guess"] else "") + f"nothing records which way its green points, so it is copied as it is; "
+                f"{title} reads {GREEN[wanted]}. Name the file {path.stem}_gl{path.suffix} (green up) or {path.stem}_dx{path.suffix} (green down) and "
+                "make the asset again: the export then converts it. If bumps look like dents in the engine, it is the other one"
+                + (". An ordinary picture needs nothing" if found["guess"] else "")))
+            continue
+        why = texture.rewrite_loss(path) if made != wanted else ""
+        facts = {"normal_convention": made if why else wanted}
+        copies[path] = {"facts": facts}
+        if why:
+            engine = profile.get("extends") or profile["id"]
+            turn = "Turn on {1} {2} in {0}, or make".format(*FLIP[engine]).replace("**", "") if _can_flip(engine, path.name) else "Make"
+            check(path, "TEXTURE-NORMAL", "WARNING", f"{GREEN[made]}, but {title} reads {GREEN[wanted]}. It is copied as it is: {why}. "
+                                                     f"{turn} the asset from an RGB PNG, which the export converts")
+        else:
+            told = ""
+            if made != wanted:
+                facts["converted_from"] = made
+                copies[path]["write"] = texture.flip_green
+                name = texture.other_convention(path.stem, made) + path.suffix
+                if name != path.name and not _in_engine_file(asset, path.name):
+                    copies[path]["name"] = name = _free_name(name, taken)
+                    told = f", {name},"
+                    for record, kind in _kinds(records, path.name):
+                        maps = changed[record]["maps"]
+                        maps.update({key: name for key, value in maps.items() if value == path.name})
+                for record, kind in _kinds(records, path.name):  # a record that lists it as "normal_gl"
+                    fresh, data = texture.other_convention(kind, made), changed[record]
+                    if fresh != kind and fresh not in data["maps"]:
+                        for part in ("maps", "color_space"):
+                            if isinstance(data.get(part), dict):
+                                data[part] = {fresh if key == kind else key: value for key, value in data[part].items()}
+            check(path, "TEXTURE-NORMAL", "PASS", f"{GREEN[wanted]}, which {title} reads"
+                  + (f"; the packaged copy{told} was turned from {GREEN[made]}" if made != wanted else ""))
+        for record, _ in _kinds(records, path.name):
+            changed[record]["normal_convention"] = facts["normal_convention"]
+    if profile.get("packed_mask"):
+        packed = _orm_maps(asset, image_items, records, taken)
+        rough = [Path(item["path"]) for item in image_items if ROUGHNESS_NAME.search(Path(item["path"]).stem)]
+        if rough and not packed:
+            check(rough[0], "TEXTURE-MASK", "WARNING", f"{title}'s Lit shaders read smoothness from the alpha of a packed mask, not a roughness map. "
+                                                       "Run texture-pack on the occlusion, roughness and metallic maps and export that: it becomes the mask")
+        for path, found in packed.items():
+            name = found["name"]
+            if found["why"]:
+                check(path, "TEXTURE-MASK", "WARNING", f"{title}'s Lit shaders do not read ORM, and this one is copied as it is: {found['why']}. "
+                                                       "Run texture-pack on its three maps and export that: it becomes the mask")
+                continue
+            copies[path] = {"name": name, "write": texture.mask_from_orm, "facts": {"channels": texture.MASK_CHANNELS}}
+            check(path, "TEXTURE-MASK", "PASS", f"packed as {name} (metallic R, occlusion G, smoothness A), because {title}'s Lit shaders do not read ORM")
+            for record in {record for record, _ in _kinds(records, path.name)}:
+                data = changed[record]
+                kinds = {kind: "mask" if ORM_NAME.search(str(kind)) else kind for kind, value in data["maps"].items() if value == path.name}
+                data["maps"] = {kinds.get(kind, kind): name if kind in kinds else value for kind, value in data["maps"].items()}
+                if isinstance(data.get("color_space"), dict):
+                    data["color_space"] = {kinds.get(kind, kind): value for kind, value in data["color_space"].items()}
+                data.pop("orm_channels", None)
+                data["mask_channels"] = texture.MASK_CHANNELS
+    for path, data in changed.items():
+        if data != records[path]:
+            copies[path] = {"write": lambda source, target, data=data: write_json(target, data)}
+    return checks, copies
+
+
+def _can_flip(engine: str, name: str) -> bool:
+    """Whether the engine has a setting that turns the green of this file. Godot and Unity load a DDS as it is."""
+    return engine in FLIP and (engine == "unreal" or not name.lower().endswith(".dds"))
+
+
+# What the compression extensions a packer can require hold.
+PACKED = {"EXT_meshopt_compression": "compressed geometry", "KHR_meshopt_compression": "compressed geometry",
+          "KHR_draco_mesh_compression": "compressed geometry", "KHR_mesh_quantization": "quantized geometry",
+          "KHR_texture_basisu": "KTX2 textures", "EXT_texture_webp": "WebP textures"}
+
+
+def _extension_checks(required: list[str], profile: dict) -> list[dict]:
+    """Whether the target reads every glTF extension the file cannot be loaded without."""
+    rules, title = profile.get("gltf"), profile["title"]
+    if not rules or not required:
+        return []
+
+    def said(names) -> str:
+        return "the file requires " + ", ".join(f"{name} ({PACKED[name]})" if name in PACKED else name for name in names)
+
+    checked = f" (checked on {rules['checked']})" if rules.get("checked") else ""
+    packages, reads, refuses = rules.get("packages") or {}, rules.get("reads") or [], rules.get("refuses") or []
+    refused = [name for name in required if name in refuses]
+    rows = []
+    if refused:
+        detail = f"{said(refused)}, which {title} cannot read{checked}. Export the model it was packed from; for a glb-web asset that is its input"
+        if all("geometry" in PACKED.get(name, "") for name in refused) and not any("textures" in PACKED.get(name, "") for name in required):
+            detail += ". Or run mesh-convert on this file, which writes plain geometry, and export that"
+        rows.append(("FAIL", detail))
+    for name in required:
+        if name in packages and name not in refuses:
+            rows.append(("WARNING", f"{said([name])}, which {title} reads only with the package {packages[name]} in the project{checked}"))
+    unknown = [name for name in required if name not in refuses and name not in packages and name not in reads]
+    if unknown:
+        rows.append(("WARNING", f"{said(unknown)}; whether {title} reads that was not tested"))
+    read = [name for name in required if name in reads and name not in refuses and name not in packages]
+    if read:
+        rows.append(("PASS", f"{said(read)}, which {title} reads{checked}"))
+    return [{"id": "GLTF-EXTENSIONS", "status": status, "detail": detail} for status, detail in rows]
+
+
+def _named(names: list[str]) -> str:
+    return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+
+
+# Why a collision mesh stays out of a package for Unreal.
+LEFT_OUT = {
+    "skeletal": "skinned or moved by an animation, or named after a mesh that is; Unreal makes that a skeletal mesh, which takes no collision mesh from the file",
+    "shared": "several meshes fit the name; give each mesh its own name",
+    "unnamed": "no static mesh has that name; mesh-collision with mode=per-mesh makes one hull per mesh",
+}
+
+
+def _left_out(rows: list[dict]) -> str:
+    groups = {why: [row["name"] for row in rows if row["why"] == why] for why in LEFT_OUT}
+    return "; ".join(f"{_named(names)} ({LEFT_OUT[why]})" for why, names in groups.items() if names)
+
+
+def _collision_plan(mesh: Path, profile: dict) -> tuple[list[dict], dict]:
+    """How the target takes the collision meshes of the file: the check, and under `doc` the glTF JSON its packaged
+    copy gets when a name has to change. A file without collision meshes adds nothing."""
+    doc = _parse(mesh)[0]
+    hulls = collision_nodes(doc)
+    if not hulls:
+        return [], {}
+    engine, title = profile.get("collision"), profile["title"]
+    count = f"{len(hulls)} collision mesh{'es' if len(hulls) > 1 else ''} ({_named([row['name'] for row in hulls])})"
+    plan: dict = {"hulls": len(hulls), "engine": engine}
+    if engine == "unity":
+        status, detail = "WARNING", (f"{count}: {title} shows them as ordinary visible meshes until Editor~/AssetForgeColliders.cs, "
+                                     "which is in this package, has made them into colliders; IMPORT.md says how")
+    elif engine is None:
+        status, detail = "WARNING", (f"{count}: only Godot and Unreal read such names, so {title} may show them as ordinary visible "
+                                     "meshes. Look after the import, and hide or delete them there")
+    else:
+        change = name_collision(doc, engine)
+        if change["renamed"] or change["removed"]:
+            plan.update(renamed=change["renamed"], removed=change["removed"], doc=doc)
+        lost = {row["node"] for row in change["removed"]}
+        kept = [row for row in hulls if row["node"] not in lost and not change["left"]]
+        exact = [row["name"] for row in kept if row["exact"]]
+        status, detail = "PASS", count
+        if change["left"]:
+            status, detail = "WARNING", f"{count}: the file holds no other mesh, so {title} shows them as ordinary visible meshes"
+        elif kept:
+            detail += f": named {'<name>-convcolonly or <name>-colonly' if engine == 'godot' else 'UCX_<mesh>'}, which {title} makes into collision"
+        if engine == "unreal" and exact:
+            status, detail = "WARNING", detail + (f"; {_named(exact)} is an exact collision mesh, and Unreal fills it out to a convex one. For a hollow "
+                                                  "shape set Collision Complexity to Use Complex Collision As Simple on the static mesh")
+        if change["shared"]:
+            status, detail = "WARNING", detail + (f"; several meshes fit the name of {_named(change['shared'])}, and Unreal gives such a collision mesh to the "
+                                                  "first of them. Give each mesh its own name")
+        if change["removed"]:
+            status, detail = "WARNING", detail + (f"; left out of the package, because Unreal would show them as visible meshes: {_left_out(change['removed'])}. "
+                                                  "Unreal makes its own collision there")
+        plan["kept"] = len(kept)
+    return [{"id": "COLLISION-NAMES", "status": status, "detail": detail}], plan
+
+
 def _budget(checks: list[dict], name: str, value, limit, unit: str = "") -> None:
     if not limit:
         checks.append({"id": f"BUDGET-{name.upper()}", "status": "NOT_TESTED", "detail": f"no {name} budget in this profile"})
@@ -453,6 +751,7 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
     if profile.get("format") == "ogg":
         raise ExportError(f"the {profile['title']} profile packages sounds only; this asset has no finished audio")
     kind = "mesh" if mesh_items else "texture"
+    needs: dict = {}
     budgets = profile.get("budgets") or {}
 
     if kind == "mesh":
@@ -480,6 +779,11 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
         _budget(checks, "textures", stats["images"], budgets.get("textures"))
         if budgets.get("joints") and stats["skins"]:
             _budget(checks, "joints", stats["rig"]["max_joints"], budgets.get("joints"))
+        checks += _extension_checks(stats["extensions_required"], profile)
+        collision_checks, collision = _collision_plan(primary, profile)
+        checks += collision_checks
+        packages = (profile.get("gltf") or {}).get("packages") or {}
+        needs = {"collision": collision, "packages": [packages[name] for name in stats["extensions_required"] if name in packages]}
     else:
         try:
             primary, declared = _primary_image(asset)
@@ -532,6 +836,8 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
             "detail": "; ".join(oversize) if oversize else f"all loose textures <= {texture_limit}px",
         })
 
+    texture_checks, engine_copies = _engine_textures(asset, profile, image_items)
+    checks += texture_checks
     checks.append({
         "id": "ENGINE-IMPORT",
         "status": "NOT_TESTED",
@@ -558,17 +864,18 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
     if dry_run:
         return plan
     if overall == "FAIL":
-        raise ExportBlocked("export blocked by a failed budget check: " + "; ".join(item["detail"] for item in checks if item["status"] == "FAIL"))
+        raise ExportBlocked("export blocked by a failed check: " + "; ".join(item["detail"] for item in checks if item["status"] == "FAIL"))
 
     # Resolve everything before touching the folder: two artifacts with one
     # file name would overwrite each other in the package.
     copies: dict[str, Path] = {}
     for item in image_items + _data_artifacts(asset):
         source = asset.resolve_artifact(item["path"])
-        other = copies.get(source.name.lower())
+        name = engine_copies.get(source, {}).get("name", source.name)
+        other = copies.get(name.lower())
         if other is not None and other != source:
-            raise ExportError(f"two artifacts are both named {source.name}; the package needs distinct file names")
-        copies[source.name.lower()] = source
+            raise ExportError(f"two artifacts are both named {name}; the package needs distinct file names")
+        copies[name.lower()] = source
 
     out_dir = asset.path("exports", target)
     if out_dir.exists():
@@ -580,18 +887,31 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
     if kind == "mesh":
         target_name = f"{asset.id}{primary.suffix.lower()}"
         mesh_target = out_dir / target_name
-        shutil.copy2(primary, mesh_target)
+        if collision.get("doc"):
+            rewrite_json(primary, mesh_target, collision["doc"])
+        else:
+            shutil.copy2(primary, mesh_target)
         files.append({
             "path": mesh_target.name,
             "sha256": sha256_file(mesh_target),
             "bytes": mesh_target.stat().st_size,
+            **({"renamed_nodes": collision["renamed"]} if collision.get("renamed") else {}),
+            **({"removed_nodes": [row["name"] for row in collision["removed"]]} if collision.get("removed") else {}),
         })
+        if collision.get("engine") == "unity":
+            # Unity compiles nothing in a folder that ends in "~", so two packages in one project do not clash.
+            script = out_dir / "Editor~" / "AssetForgeColliders.cs"
+            script.parent.mkdir()
+            shutil.copyfile(profile_dir().parent / "unity" / script.name, script)
+            files.append({"path": script.relative_to(out_dir).as_posix(), "sha256": sha256_file(script), "bytes": script.stat().st_size})
     texture_dir = out_dir / "textures"
     for source in copies.values():
         texture_dir.mkdir(exist_ok=True)
-        copy = texture_dir / source.name
-        shutil.copy2(source, copy)
-        files.append({"path": copy.relative_to(out_dir).as_posix(), "sha256": sha256_file(copy), "bytes": copy.stat().st_size})
+        change = engine_copies.get(source, {})
+        copy = texture_dir / change.get("name", source.name)
+        change.get("write", shutil.copy2)(source, copy)
+        files.append({"path": copy.relative_to(out_dir).as_posix(), "sha256": sha256_file(copy), "bytes": copy.stat().st_size,
+                      **change.get("facts", {})})
 
     record = {
         "schema": 1,
@@ -606,7 +926,7 @@ def export(project: Project, asset: Asset, target: str, dry_run: bool = False, n
         "engine_import": "NOT_TESTED",
     }
     write_json(out_dir / "export.json", record)
-    write_text(out_dir / "IMPORT.md", _import_notes(profile, record))
+    write_text(out_dir / "IMPORT.md", _import_notes(profile, record, needs))
     asset.add_export({"target": target, "path": out_dir.relative_to(project.root).as_posix(), "created": record["created"], "status": overall})
     return {**plan, "out_dir": str(out_dir), "files": files}
 
@@ -733,7 +1053,79 @@ def _export_audio(project: Project, asset: Asset, profile: dict, validation: dic
     return {**plan, "out_dir": str(out_dir), "files": files}
 
 
-def _import_notes(profile: dict, record: dict) -> str:
+def _texture_steps(profile: dict, record: dict) -> list[str]:
+    """What to set on the packaged normal maps and packed textures in this engine."""
+    engine = profile.get("extends") or profile["id"]
+
+    def quoted(paths) -> str:
+        return ", ".join(f"`{Path(path).name}`" for path in paths)
+
+    masks = quoted(item["path"] for item in record["files"] if "channels" in item)
+    steps = []
+    if engine == "unity" and masks:
+        steps += [
+            f"{masks}: metallic in R, occlusion in G, smoothness (1 - roughness) in A, made from the ORM texture because Unity's Lit "
+            "shaders do not read ORM. Uncheck **sRGB (Color Texture)** in its import settings: it holds data, not colour.",
+            "URP Lit: put that texture in **Metallic Map** and in **Occlusion Map**, set **Source** to **Metallic Alpha** and **Smoothness** to 1. "
+            "HDRP Lit: put it in **Mask Map**.",
+        ]
+    title, setting, place = FLIP.get(engine, ("", "", ""))
+    known = {Path(item["path"]).name: item["normal_convention"] for item in record["files"] if "normal_convention" in item}
+    for convention, way in (("opengl", "up (OpenGL)"), ("directx", "down (DirectX)")):
+        fits = not title or load_profile(engine).get("normal_map") == convention
+        for can in (True, False):
+            names = quoted(name for name, made in known.items() if made == convention and _can_flip(engine, name) == can)
+            if not names:
+                continue
+            if not fits and profile.get("normal_map") == convention:  # the project's own profile asks for the other way
+                todo = f"Turn on {setting} {place}, unless your materials turn the green themselves." if can else "Your materials have to turn the green."
+                steps.append(f"{names}: green points {way}, as the profile {profile['id']} asks. {title} by itself reads it the other way. "
+                             + ("Set **Texture Type** to **Normal map**. " if can and engine == "unity" else "") + todo)
+                continue
+            if can:
+                todo = f"leave {setting} off." if fits else f"turn on {setting} {place}."
+                todo = f" Set **Texture Type** to **Normal map** and {todo}" if engine == "unity" else f" {todo[0].upper()}{todo[1:]}"
+            else:
+                todo = "" if fits else " Make the file again with its green channel inverted."
+            steps.append(f"{names}: green points {way}" + (f", {'which' if fits else 'but not the way'} {title} reads.{todo}" if title else "."))
+    unknown = quoted(item["artifact"] for item in record["checks"]
+                     if item["id"] == "TEXTURE-NORMAL" and item["status"] == "WARNING" and item["artifact"] not in known)
+    if unknown:
+        steps.append(f"{unknown}: nothing settles which way the green points. Look at the material under a light: if bumps look like dents, "
+                     + (f"turn on {setting} {place}." if title else "invert its green channel."))
+    return steps
+
+
+def _mesh_steps(engine: str, needs: dict) -> list[str]:
+    """What this engine does with the collision meshes and with levels of detail, and what is left to do."""
+    collision, steps = needs.get("collision") or {}, []
+    if collision and collision.get("kept", 1):
+        steps += {
+            "godot": ["The collision meshes (`-convcolonly`, `-colonly`) become static bodies with collision shapes; they are not shown."],
+            "unreal": ["The `UCX_` meshes become the simple collision of the static mesh each one names; they are not shown."],
+            "unity": [
+                "The file holds collision meshes, and Unity shows them as ordinary visible ones. Copy `Editor~/AssetForgeColliders.cs` into an "
+                "`Editor` folder of the project, once per project: a second copy stops its scripts from compiling. Then select the model in the "
+                "Project window and run **Tools > AssetForge > Make Colliders**. It writes a prefab beside the model in which they are Mesh "
+                "Colliders; use that prefab. Run it again after a new import: it adds what is missing and keeps your own changes."],
+        }.get(collision.get("engine"), [])
+    if collision.get("removed"):
+        steps.append(f"Collision meshes left out of this package, because Unreal would show them as visible meshes: {_left_out(collision['removed'])}. "
+                     "Unreal makes its own collision: check it in the Static Mesh Editor, or in the Physics Asset of a skeletal mesh.")
+    return steps + {
+        "godot": ["Levels of detail: nothing to do. Godot makes mesh LODs while it imports the file (**Generate LODs** in the Import dock)."],
+        "unreal": ["Levels of detail: the import turns Nanite on, and a Nanite mesh needs no LODs. For a mesh without Nanite choose an "
+                   "**LOD Group** in the Static Mesh Editor (LOD Settings); Unreal then makes the LODs."],
+        "unity": ["Levels of detail: none are made for a GLB. **Generate Mesh LODs** belongs to Unity's own model importer (FBX, OBJ), not to "
+                  "glTFast. Add an LOD Group, or run `MeshLodUtility.GenerateMeshLods` on a copy of the mesh in an editor script."],
+    }.get(engine, [])
+
+
+def _numbered(steps: list[str]) -> list[str]:
+    return [f"{number}. {step}" for number, step in enumerate(steps, 1)]
+
+
+def _import_notes(profile: dict, record: dict, needs: dict | None = None) -> str:
     engine = profile.get("extends") or profile["id"]
     lines = [
         f"# {profile['title']} import",
@@ -790,23 +1182,26 @@ def _import_notes(profile: dict, record: dict) -> str:
                 "3. Apply the image to a material or decal; no mesh is included in this package.",
             ]
         elif engine == "godot":
-            lines += [
-                "1. Copy the PNG files into the Godot project.",
-                "2. Let the editor import them as textures.",
-                "3. Assign them to a material; no `.glb` is included in this package.",
-            ]
+            lines += _numbered([
+                "Copy the PNG files into the Godot project.",
+                "Let the editor import them as textures.",
+                *_texture_steps(profile, record),
+                "Assign them to a material; no `.glb` is included in this package. An ORM texture fits an ORMMaterial3D.",
+            ])
         elif engine == "unreal":
-            lines += [
-                "1. Import the PNG files into the Content Browser as Texture2D assets.",
-                "2. ORM maps are linear data: set Compression to Masks (or uncheck sRGB) on the ORM texture.",
-                "3. Assign them to a material; no `.glb` is included in this package.",
-            ]
+            lines += _numbered([
+                "Import the PNG files into the Content Browser as Texture2D assets.",
+                "ORM, roughness, metallic, occlusion and height maps are linear data, but Unreal imports them as sRGB: set Compression to Masks "
+                "(or uncheck sRGB) on each one you use.",
+                *_texture_steps(profile, record),
+                "Assign them to a material; no `.glb` is included in this package.",
+            ])
         elif engine == "unity":
-            lines += [
-                "1. Copy the PNG files into the Unity project's `Assets/` folder.",
-                "2. ORM maps are linear data: uncheck sRGB (Color Texture) on the ORM texture's import settings.",
-                "3. Assign them to a material; no `.glb` is included in this package.",
-            ]
+            lines += _numbered([
+                "Copy the PNG files into the Unity project's `Assets/` folder.",
+                *_texture_steps(profile, record),
+                "Assign them to a material; no `.glb` is included in this package.",
+            ])
         else:
             lines += [
                 "1. Load the PNG in an image viewer or material authoring tool.",
@@ -825,23 +1220,32 @@ def _import_notes(profile: dict, record: dict) -> str:
             "3. Check scale and pivot in the import preview before confirming.",
         ]
     elif engine == "godot":
-        lines += [
-            "1. Copy the `.glb` into the Godot project.",
-            "2. Let the editor finish importing, then open the generated scene.",
-            "3. Check scale, materials and lightmap UVs in the editor.",
-        ]
+        lines += _numbered([
+            "Copy the `.glb` into the Godot project.",
+            "Let the editor finish importing, then open the generated scene.",
+            "Check scale, materials and lightmap UVs in the editor.",
+            *_mesh_steps(engine, needs or {}),
+            *_texture_steps(profile, record),
+        ])
     elif engine == "unreal":
-        lines += [
-            "1. Copy the `.glb` into the project's `Content/` folder or drag it into the Content Browser; Unreal 5 imports glTF through Interchange as a static or skeletal mesh.",
-            "2. Check the Interchange import options (scale, materials) before confirming.",
-            "3. `assetforge engine-check <file.glb> --engine unreal` runs this import headlessly with UnrealEditor-Cmd.",
-        ]
+        lines += _numbered([
+            "Copy the `.glb` into the project's `Content/` folder or drag it into the Content Browser; Unreal 5 imports glTF through Interchange as a static or skeletal mesh.",
+            "Check the Interchange import options (scale, materials) before confirming.",
+            "`assetforge engine-check <file.glb> --engine unreal` runs this import headlessly with UnrealEditor-Cmd.",
+            *_mesh_steps(engine, needs or {}),
+            *_texture_steps(profile, record),
+        ])
     elif engine == "unity":
-        lines += [
-            "1. Add the glTFast package (`com.unity.cloud.gltfast`) or UnityGLTF to the project (Window > Package Manager > Add package by name).",
-            "2. Copy the `.glb` into `Assets/`; the importer creates the mesh, materials and prefab.",
-            "3. Check scale and materials in the editor.",
-        ]
+        extra = (needs or {}).get("packages")
+        lines += _numbered([
+            "Add the glTFast package (`com.unity.cloud.gltfast`) or UnityGLTF to the project (Window > Package Management > Package Manager, "
+            "+ > Install package by name)." + (f" This file also needs {', '.join(f'`{name}`' for name in extra)}, or glTFast refuses it." if extra else ""),
+            "Copy the `.glb` into `Assets/`; the importer creates the mesh, materials and prefab.",
+            "Check scale and materials in the editor.",
+            "`assetforge engine-check <file.glb> --engine unity` runs this import headlessly with the installed Unity editor.",
+            *_mesh_steps(engine, needs or {}),
+            *_texture_steps(profile, record),
+        ])
     else:
         lines += ["1. Load the `.glb` in any glTF 2.0 viewer or engine importer.", "2. Check scale and materials."]
     lines += [

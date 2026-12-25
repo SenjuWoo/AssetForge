@@ -42,13 +42,16 @@ def material(name, base, metallic, roughness, emission=(0, 0, 0, 1), emission_st
 
 
 def mesh_from_points_extruded(name, points, depth, mat, bevel=0.02, smooth=False):
+    # Every face has to point outwards, or an engine that hides back faces shows holes: caps and walls need one winding.
+    if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, [*points[1:], points[0]])) < 0:
+        points = list(reversed(points))
     vertices = [(x, y, depth / 2) for x, y in points]
     vertices += [(x, y, -depth / 2) for x, y in points]
     count = len(points)
     faces = [list(range(count)), list(reversed(range(count, count * 2)))]
     for index in range(count):
         nxt = (index + 1) % count
-        faces.append([index, nxt, nxt + count, index + count])
+        faces.append([index, index + count, nxt + count, nxt])
     mesh = bpy.data.meshes.new(f"{name}Mesh")
     mesh.from_pydata(vertices, [], faces)
     mesh.validate()

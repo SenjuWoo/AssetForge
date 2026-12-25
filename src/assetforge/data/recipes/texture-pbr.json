@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "texture-pbr",
   "title": "Make a PBR map set from one colour map",
-  "description": "From a base colour picture writes height, a tangent-space normal map (opengl for glTF, Godot, Blender and Unity; directx for Unreal and the Bethesda engines), roughness, occlusion, metallic, the packed ORM texture and material.json. tileable=auto wraps the maps when the picture already tiles. The maps are estimates from brightness, not measurements (TEX-DERIVED stays NOT_TESTED). No AI model runs.",
+  "description": "From a base colour picture writes height, a tangent-space normal map, roughness, occlusion, metallic, the packed ORM texture and material.json. export turns the packaged normal map to what the engine reads (directx for Unreal, opengl for Godot and Unity) and packs a mask texture for Unity, so convention=directx is only for maps copied by hand into a game that reads green down, such as the Bethesda ones. tileable=auto wraps the maps when the picture already tiles. The maps are estimates from brightness, not measurements (TEX-DERIVED stays NOT_TESTED). No AI model runs.",
   "input": {
     "name": "image",
     "kind": "image",

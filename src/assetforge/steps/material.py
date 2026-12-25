@@ -157,7 +157,10 @@ def _material_export(ctx: Context) -> dict:
                                        "detail": f"{kind}: {check['detail']}"})
                 statuses.append(check["status"])
                 pictures.append(path)
-            ctx.artifact(path, "texture", kind)
+            record = ctx.asset.add_artifact(path, "texture", kind, save=False)
+            if "normal" in kind:  # Material Maker's Unreal exports invert green, all others keep it up
+                record["normal_convention"] = "directx" if target_key.startswith("unreal") else "opengl"
+            ctx.asset.save()
         else:
             ctx.artifact(path, "data", f"{target_key} material ({path.suffix.lstrip('.')})")
     if pictures:

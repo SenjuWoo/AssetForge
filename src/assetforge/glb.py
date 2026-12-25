@@ -7,6 +7,7 @@ separate optional provider because this module checks structure, not conformance
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -1490,6 +1491,187 @@ def repair_unit_vectors(path: Path) -> dict:
             if temp.exists():
                 temp.unlink()
     return fixed
+
+
+def rewrite_json(source: Path, target: Path, doc: dict) -> Path:
+    """Write `source` with `doc` as its JSON chunk; every other chunk is copied byte for byte."""
+    data = Path(source).read_bytes()
+    text = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    text += b" " * (-len(text) % 4)
+    chunks, offset = b"", 12
+    while offset + 8 <= len(data):
+        length, kind = struct.unpack_from("<II", data, offset)
+        payload = text if kind == CHUNK_JSON else data[offset + 8:offset + 8 + length]
+        chunks += struct.pack("<II", len(payload), kind) + payload
+        offset += 8 + length
+    target = Path(target)
+    target.write_bytes(struct.pack("<III", GLB_MAGIC, 2, 12 + len(chunks)) + chunks)
+    return target
+
+
+# Node names that mark a mesh as collision only: Godot's import hints (it ignores what a modelling program
+# appends to a duplicate, as in "Crate-convcolonly.001") and the prefixes Unreal reads.
+COLLISION_NAMES = {
+    "godot": re.compile(r"^(?P<of>.*?)[-_$](?P<kind>(?:conv)?colonly)[\s\d._]*$", re.I),
+    "unreal": re.compile(r"^(?P<kind>UCX|UBX|USP|UCP|MCDCX)_(?P<of>.+)$", re.I),
+}
+
+
+def collision_nodes(doc: dict) -> list[dict]:
+    """Every mesh node whose name marks it as collision only: which engine's naming it uses, the mesh it is
+    `of`, and whether it is meant to be `exact` (a triangle mesh) rather than convex."""
+    rows = []
+    for index, node in enumerate(doc.get("nodes", [])):
+        name = str(node.get("name") or "")
+        for engine, pattern in COLLISION_NAMES.items():
+            match = pattern.match(name) if node.get("mesh") is not None else None
+            if match:
+                rows.append({"node": index, "name": name, "engine": engine, "of": match["of"], "exact": match["kind"].lower() == "colonly"})
+                break
+    return rows
+
+
+def _remove_mesh_node(doc: dict, index: int) -> None:
+    """Take a node's mesh out of the scene, and out of the file when nothing else uses it."""
+    nodes = doc["nodes"]
+    mesh = nodes[index].pop("mesh")
+    if not nodes[index].get("children") and index not in _moved(doc):
+        for holder, key in [(node, "children") for node in nodes] + [(scene, "nodes") for scene in doc.get("scenes", [])]:
+            if index in holder.get(key, []):
+                holder[key] = [item for item in holder[key] if item != index]
+                if not holder[key]:
+                    del holder[key]
+    if any(node.get("mesh") == mesh for node in nodes):
+        return
+    del doc["meshes"][mesh]
+    for node in nodes:
+        if isinstance(node.get("mesh"), int) and node["mesh"] > mesh:
+            node["mesh"] -= 1
+
+
+def _moved(doc: dict) -> set[int]:
+    """The nodes an animation moves, turns or scales."""
+    targets = [channel.get("target") or {} for animation in doc.get("animations", []) for channel in animation.get("channels", [])]
+    return {target["node"] for target in targets if target.get("path") in ("translation", "rotation", "scale") and target.get("node") is not None}
+
+
+# How Unreal Engine 5.9 reads node names. Each of these characters becomes "_" (SanitizeName), names are compared without
+# case, LOD0_Crate and LOD1_Crate are one mesh Crate, and what a program adds to a duplicate may follow the name of a mesh.
+UNREAL_INVALID = re.compile("[\"' ,/.:|&!~\n\r\t@#(){}\\[\\]=;^%$`]")
+UNREAL_LOD = re.compile(r"^lod\d+_(?=.)")
+UNREAL_DUPLICATE = re.compile(r"(?:ncl|[\d_+-])*")
+
+
+def _unreal_label(name) -> str:
+    return UNREAL_INVALID.sub("_", str(name or "")).lower()
+
+
+def _unreal_match(of: str, labels: dict[int, str]) -> list[int]:
+    """The nodes among `labels` that Unreal takes for the mesh of a hull `UCX_<of>`, in its order: the same name, the name
+    without its last _part, then each of these with a duplicate number on the mesh (House_01 for UCX_House)."""
+    names = [name for name in (of, of.rpartition("_")[0]) if name]
+    for exact in (True, False):
+        for name in names:
+            found = [index for index, label in labels.items() if label == name or not exact and label.startswith(name)
+                     and UNREAL_DUPLICATE.fullmatch(label[len(name):])]
+            if found:
+                return found
+    return []
+
+
+def _unreal_meshes(doc: dict, hulls: set[int]) -> dict[int, dict]:
+    """The mesh nodes as Unreal imports them: the `name` in the file, the `label` Unreal gives it, and whether it becomes
+    a `static` mesh, the only kind that takes hulls. A skinned mesh and one an animation moves become skeletal. Of two
+    nodes with one name the second gets a suffix, written here as "#", that no hull can name."""
+    nodes = doc.get("nodes", [])
+    joints = {joint for node in nodes if node.get("mesh") is not None and node.get("skin") is not None for joint in doc["skins"][node["skin"]]["joints"]}
+    moved, stack = set(), list(_moved(doc))
+    while stack:  # down from each animated node; a bone moves the skinned mesh and not what hangs on it
+        index = stack.pop()
+        if index not in moved and index not in joints:
+            moved.add(index)
+            stack += nodes[index].get("children", [])
+    moving = {nodes[index].get("mesh") for index in moved if nodes[index].get("skin") is None}
+    parents = {child: index for index, node in enumerate(nodes) for child in node.get("children", [])}
+    found: dict = {}
+    taken: set = set()
+    levels: dict = {}
+    for index, node in enumerate(nodes):
+        label = _unreal_label(node.get("name"))
+        if not label or label in taken:
+            label += f"_#{index}"
+        taken.add(label)
+        if node.get("mesh") is not None:
+            found[index] = {"name": str(node.get("name") or ""), "label": label, "static": node.get("skin") is None and node["mesh"] not in moving}
+            if index not in hulls and UNREAL_LOD.match(label):
+                levels.setdefault((parents.get(index), UNREAL_LOD.sub("", label)), []).append(index)
+    for (_, label), group in levels.items():
+        if len(group) > 1:  # one mesh with levels of detail, listed at its first node
+            first = found[group[0]]
+            first.update(name=first["name"][-len(label):], label=label, static=all(found[index]["static"] for index in group))
+            for index in group[1:]:
+                del found[index]
+    return found
+
+
+def name_collision(doc: dict, engine: str) -> dict:
+    """Give the collision nodes of `doc` the names `engine` ("godot" or "unreal") reads, in place.
+
+    Godot reads any `<name>-convcolonly`. Unreal gives `UCX_<name>` to the static mesh of that name and shows a hull
+    without one as a visible mesh. So a hull Unreal places itself stays as it is, the others are named for the mesh they
+    are `of` or for the only mesh there is, and a hull no single static mesh can take leaves the file.
+    Returns {"renamed": [{"node", "from", "to"}], "removed": [the rows of collision_nodes, with "why"], "shared": [names
+    of hulls that stay although several meshes have their name], "left": [names in a file of hulls alone]}."""
+    rows, nodes = collision_nodes(doc), doc.get("nodes", [])
+    result: dict = {"renamed": [], "removed": [], "shared": [], "left": []}
+
+    def rename(index: int, name: str) -> None:
+        result["renamed"].append({"node": index, "from": str(nodes[index].get("name") or ""), "to": name})
+        nodes[index]["name"] = name
+
+    if engine == "godot":
+        for row in rows:
+            if row["engine"] != "godot":
+                rename(row["node"], f"{row['of']}-convcolonly")
+        return result
+    hulls = {row["node"] for row in rows}
+    meshes = _unreal_meshes(doc, hulls)
+    shown = {index: mesh for index, mesh in meshes.items() if index not in hulls}
+    if not shown:
+        result["left"] = [row["name"] for row in rows]
+        return result
+    names = {index: _unreal_label(mesh["name"]) for index, mesh in shown.items()}
+    static = {index: mesh["label"] for index, mesh in shown.items() if mesh["static"]}
+    homes: dict = {}
+    for row in rows:
+        of, hull = _unreal_label(row["of"]), meshes[row["node"]]
+        meant = _unreal_match(of, names) or _unreal_match(UNREAL_LOD.sub("", of), names) or (list(shown) if len(shown) == 1 else [])
+        placed = _unreal_match(hull["label"].partition("_")[2], static)[:1] if row["engine"] == "unreal" else []
+        if not hull["static"] or meant and not static.keys() & meant:
+            result["removed"].append({**row, "why": "skeletal"})
+        elif placed and placed[0] in meant:
+            result["shared"] += [row["name"]] if len(meant) > 1 else []
+        elif len(meant) == 1:
+            homes.setdefault(meant[0], []).append(row)
+        else:
+            result["removed"].append({**row, "why": "shared" if meant else "unnamed"})
+    taken = {_unreal_label(node.get("name")) for node in nodes}
+    for owner, group in homes.items():
+        base = shown[owner]["name"] or "Mesh"
+        if "#" in static[owner]:
+            base = next(name for name in itertools.chain([base], (f"{base}_{number}" for number in itertools.count(2))) if _unreal_label(name) not in taken)
+            rename(owner, base)
+            static[owner] = _unreal_label(base)
+            taken.add(static[owner])
+        numbered = (f"{base}_{number:02d}" for number in itertools.count(1))
+        options = itertools.chain([base] if len(group) == 1 else [], numbered)
+        for row in group:
+            name = next(name for name in options if _unreal_label(f"UCX_{name}") not in taken and _unreal_match(_unreal_label(name), static) == [owner])
+            rename(row["node"], f"UCX_{name}")
+            taken.add(_unreal_label(f"UCX_{name}"))
+    for row in result["removed"]:
+        _remove_mesh_node(doc, row["node"])
+    return result
 
 
 def compare_glb(before: Path, after: Path) -> dict:

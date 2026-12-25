@@ -11,9 +11,12 @@ callers record them as such.
 from __future__ import annotations
 
 import math
+import re
+import struct
+import zlib
 from pathlib import Path
 
-from .images import MAX_SIDE, ImageError, flat_pixels, has_alpha, inspect_image, open_image, save_image
+from .images import MAX_SIDE, ImageError, _pillow, _upright, flat_pixels, has_alpha, inspect_image, open_image, save_image
 from .util import write_json
 
 # Seam ratio: how much the wrap-around edge differs from one pixel to the
@@ -438,3 +441,175 @@ def normal_check(image) -> dict:
     if tilt > 40:
         return {"status": "WARNING", "detail": detail + "; the map leans, lower the strength"}
     return {"status": "PASS", "detail": detail}
+
+
+# How a file name says "normal map" (rock_normal, rock-nrm-2k, Rock_NormalGL) and which way its green points.
+NORMAL_NAME = re.compile(r"(?:^|[^a-z])(?:normals?|nrm|nor)(?:[-_ ]?map)?(?:gl|dx|opengl|directx)?(?=$|[^a-z])", re.I)
+GREEN_NAME = {"opengl": re.compile(r"(?:^|[^a-z]|normal|nor|nrm)(?:gl|opengl)(?=$|[^a-z])", re.I),
+              "directx": re.compile(r"(?:^|[^a-z]|normal|nor|nrm)(?:dx|directx)(?=$|[^a-z])", re.I)}
+
+
+def named_normal(stem: str) -> bool:
+    return bool(NORMAL_NAME.search(stem))
+
+
+def named_convention(stem: str) -> str:
+    """"opengl" or "directx" when the file name says it, else ""."""
+    said = [convention for convention, pattern in GREEN_NAME.items() if pattern.search(stem)]
+    return said[0] if len(said) == 1 else ""
+
+
+def other_convention(name: str, made: str) -> str:
+    """The name for the same map with its green turned: rock_normal_gl becomes rock_normal_dx, Rock_NormalOpenGL
+    Rock_NormalDirectX. A name that does not say `made` comes back as it is."""
+    if named_convention(name) != made:
+        return name
+    pairs = {"opengl": "directx", "gl": "dx"} if made == "opengl" else {"directx": "opengl", "dx": "gl"}
+
+    def turned(found: re.Match) -> str:
+        text = found.group()
+        old = next(word for word in pairs if text.lower().endswith(word))
+        tail, new = text[-len(old):], pairs[old]
+        new = {"OpenGL": "DirectX", "DirectX": "OpenGL"}.get(tail) or (new.upper() if tail.isupper() else new.capitalize() if tail[0].isupper() else new)
+        return text[:-len(old)] + new
+
+    return GREEN_NAME[made].sub(turned, name)
+
+
+def _painted_normal(image) -> bool:
+    """Whether the painted part of a small picture is a normal map. What lies between the islands of an atlas, clear or
+    grey (black, white), is not looked at, and a thin blend along their edges is forgiven."""
+    data = image.convert("RGBA").tobytes()
+    painted = [(red - 128, green - 128, blue - 128) for red, green, blue, alpha in zip(*[iter(data)] * 4)
+               if alpha and max(red, green, blue) - min(red, green, blue) > 8]
+    if len(painted) * 400 < len(data):  # less than a hundredth of the pixels
+        return False
+    lo, hi = ((bound * 127.5) ** 2 for bound in NORMAL_LENGTH)
+    unit = sum(z >= NORMAL_MIN_BLUE - 128 and lo <= x * x + y * y + z * z <= hi for x, y, z in painted)
+    lean = max(abs(sum(vector[axis] for vector in painted)) / len(painted) for axis in (0, 1))
+    return unit >= 0.8 * len(painted) and lean <= 40
+
+
+def looks_normal(path: Path, alone: bool = False) -> bool:
+    """True when a sample of the pixels holds unit vectors that point outwards, as a normal map does. `alone` is for a
+    picture nothing calls a normal map: some pale blues pass that test too, so its vectors must also differ from each
+    other and point straight up on average. In a map that is named one, the padding of an atlas does not count."""
+    from PIL import Image, ImageStat
+
+    image = open_image(path)
+    if image.mode not in ("RGB", "RGBA", "P"):
+        return False
+    side = 128
+    size = (min(image.width, side), min(image.height, side))
+    if not alone and _painted_normal(image.resize(size, Image.Resampling.NEAREST)):
+        return True
+    image = image.convert("RGB").resize(size, Image.Resampling.NEAREST)
+    stat = ImageStat.Stat(image)
+    lean = max(abs(mean - 127.5) for mean in stat.mean[:2])
+    if stat.extrema[2] == (0, 0):  # a BC5 DDS stores red and green only
+        return not alone and lean <= 40
+    return normal_check(image)["status"] != "FAIL" and (not alone or lean <= 16 and max(stat.stddev[:2]) >= 1)
+
+
+DEEP = ("RGB;16B", "RGBA;16B")  # how Pillow names 16-bit colour samples of a PNG
+
+
+def _stored(path: Path):
+    """The opened, not yet decoded picture and the layout of its samples in the file, such as "RGB;16B"."""
+    image = _pillow().open(path)
+    layout = image.tile[0][3] if image.tile else ""
+    return image, str(layout if isinstance(layout, str) or not layout else layout[0])
+
+
+def rewrite_loss(path: Path, as_png: bool = False) -> str:
+    """What flip_green, or with `as_png` mask_from_orm, would lose of a picture; "" when nothing."""
+    image, layout = _stored(path)
+    with image, open(path, "rb") as file:
+        if image.format == "DDS" and not as_png:
+            return "a DDS would lose its block compression and its mipmaps"
+        file.seek(24)  # the bit depth in the header of a PNG
+        deep = image.format == "PNG" and file.read(1) == b"\x10"
+        return "its 16-bit samples would become 8-bit ones" if deep and layout not in DEEP else ""
+
+
+def _low_bytes(path: Path):
+    """The half of a 16-bit colour PNG that Pillow drops, as a second picture: open_image gives the high byte of each
+    sample, and this the low one, which the same decoder returns when told that the bytes are the other way round.
+    None for every other picture."""
+    image, layout = _stored(path)
+    if image.format != "PNG" or layout not in DEEP:
+        image.close()
+        return None
+    codec, box, offset, _ = image.tile[0]
+    image.tile = [(codec, box, offset, layout.replace("16B", "16L"))]
+    image.load()
+    _upright(image)
+    return image
+
+
+def _save_deep(high, low, target: Path) -> Path:
+    """Write a 16-bit PNG from the high and the low bytes of its samples, some rows at a time."""
+    from PIL import Image, ImageChops
+
+    bands = len(high.getbands())
+    step, rows = bands * 2, 256
+    packer, parts = zlib.compressobj(6), []
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    for top in range(0, high.height, rows):
+        box = (0, top, high.width, min(high.height, top + rows))
+        lines = bytearray(high.width * (box[3] - top) * step)
+        for index, band in enumerate(band for pair in zip(high.crop(box).split(), low.crop(box).split()) for band in pair):
+            lines[index::step] = band.tobytes()
+        plain = Image.frombytes("L", (high.width * step, box[3] - top), bytes(lines))
+        shifted = Image.new("L", plain.size)
+        shifted.paste(plain, (step, 0))
+        filtered = Image.new("L", (plain.width + 1, plain.height), 1)  # filter 1: each byte less the one a pixel to its left
+        filtered.paste(ImageChops.subtract_modulo(plain, shifted), (1, 0))
+        parts.append(packer.compress(filtered.tobytes()))
+    parts.append(packer.flush())
+    target = Path(target)
+    head = struct.pack(">IIBBBBB", *high.size, 16, {3: 2, 4: 6}[bands], 0, 0, 0)
+    target.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + b"".join(chunk(b"IDAT", part) for part in parts if part) + chunk(b"IEND", b""))
+    return target
+
+
+def _like_source(image, source: Path, target: Path) -> Path:
+    """Save in the format of `source`: lossless where the format can, else at its best quality."""
+    fmt = open_image(source, raw=True).format or "PNG"
+    options = {"JPEG": {"quality": 97, "subsampling": 0}, "WEBP": {"lossless": True, "exact": True}}.get(fmt, {})
+    return save_image(image, target, fmt, **options)
+
+
+def flip_green(source: Path, target: Path) -> Path:
+    """Write `source` with green negated: an OpenGL normal map becomes a DirectX one and the other way round.
+    The other channels, alpha included, and the 16 bits of a PNG are kept."""
+    from PIL import Image
+
+    def turned(image):
+        if image.mode not in ("RGB", "RGBA"):
+            image = image.convert("RGBA" if has_alpha(image) else "RGB")
+        bands = list(image.split())
+        bands[1] = bands[1].point(lambda value: 255 - value)
+        return Image.merge(image.mode, bands)
+
+    image, low = turned(open_image(source)), _low_bytes(source)
+    return _like_source(image, source, target) if low is None else _save_deep(image, turned(low), target)
+
+
+MASK_CHANNELS = {"r": "metallic", "g": "occlusion", "b": "empty", "a": "smoothness"}
+
+
+def mask_from_orm(source: Path, target: Path) -> Path:
+    """The mask Unity's URP and HDRP Lit shaders read, from an ORM texture (occlusion, roughness, metallic):
+    metallic in R, occlusion in G, nothing in B (HDRP's detail mask), smoothness = 1 - roughness in A."""
+    from PIL import Image
+
+    def packed(image):
+        occlusion, roughness, metallic = image.convert("RGB").split()
+        return Image.merge("RGBA", (metallic, occlusion, Image.new("L", metallic.size, 0), roughness.point(lambda value: 255 - value)))
+
+    image, low = packed(open_image(source)), _low_bytes(source)
+    return save_image(image, target) if low is None else _save_deep(image, packed(low), target)

@@ -572,6 +572,20 @@ def _unity_version(path: Path) -> str | None:
     return match.group(1) if match else None
 
 
+def _unity_key(path: Path) -> tuple:
+    """Sort key of an editor folder: 6000.7.0a12, then 6000.7.0b9, then 6000.7.0f1."""
+    major, minor, patch, stage, build = re.match(r"(\d+)\.(\d+)\.(\d+)(?:([a-z])(\d+))?", _unity_version(path) or "0.0.0").groups()
+    return int(major), int(minor), int(patch), stage or "", int(build or 0)
+
+
+def unity_cli() -> str | None:
+    """Unity's own command line tool. The editor has the same file name, with its Data folder beside it."""
+    for found in (shutil.which("unity"), Path(os.environ.get("LOCALAPPDATA") or "~").expanduser() / "Unity" / "bin" / "unity.exe"):
+        if found and Path(found).is_file() and not (Path(found).parent / "Data").is_dir():
+            return str(found)
+    return None
+
+
 def unity_candidates(project=None) -> list[Path]:
     """Where Unity Editor may be, newest version first. Nothing is run here."""
     found: list[Path] = []
@@ -595,7 +609,7 @@ def unity_candidates(project=None) -> list[Path]:
         for pattern in ("*/Editor/Unity.exe", "*/*/Editor/Unity.exe", "Unity*/Editor/Unity.exe"):
             for hit in sorted(root.glob(pattern), reverse=True):
                 add(hit)
-    return sorted(found, key=lambda item: _version_key(_unity_version(item) or ""), reverse=True)
+    return sorted(found, key=_unity_key, reverse=True)
 
 
 def _blender_version(path: Path) -> tuple[str | None, str]:
@@ -1564,8 +1578,8 @@ def _detect_unreal(ctx: _Context) -> list[dict]:
         "capabilities": ["unreal.import_check", "unreal.headless", "unreal.mcp"],
         "details": details,
         "mcp": details.get("mcp", {}).get("endpoint") if details else None,
-        "use": "engine-check --engine unreal: import a GLB into a throwaway Unreal project with UnrealEditor-Cmd and its "
-               "Python commandlet; live editor control is the built-in Unreal MCP (http://127.0.0.1:8000/mcp, starts "
+        "use": "engine-check --engine unreal: import a GLB into a throwaway Unreal project with UnrealEditor-Cmd and load "
+               "what it saved in a second process; live editor control is the built-in Unreal MCP (http://127.0.0.1:8000/mcp, starts "
                "with the editor; the Unreal Assistant panel runs Claude Code, Codex, Cursor, OpenCode or a custom ACP agent)",
     }]
 
@@ -1601,7 +1615,7 @@ def _detect_unity(ctx: _Context) -> list[dict]:
         details = {
             "root": str(editor),
             "mcp": {
-                "cli": shutil.which("unity-mcp-cli"),
+                "cli": unity_cli(),
                 "project_server": server,
                 "project_config": config,
                 "install": UNITY_MCP_INSTALL,
@@ -1610,18 +1624,17 @@ def _detect_unity(ctx: _Context) -> list[dict]:
     available = unity_exe is not None
     return [{
         "id": "unity",
-        "title": "Unity 6 (editor, per-project Unity-MCP)",
+        "title": "Unity 6 (batch mode, Unity's own MCP)",
         "kind": "application",
         "available": available,
         "version": unity_version,
         "path": str(unity_exe) if unity_exe else None,
         "reason": "" if available else (failure or UNITY_SEARCHED),
-        "capabilities": ["unity.export_target", "unity.headless", "unity.mcp"],
+        "capabilities": ["unity.import_check", "unity.export_target", "unity.headless", "unity.mcp"],
         "details": details,
-        "mcp": "Unity-MCP (per project: Library/mcp-server/win-x64/gamedev-mcp-server.exe)",
-        "use": "export --target unity packages a GLB with glTFast/UnityGLTF import steps; live editor control is "
-               "Unity-MCP, installed into one project (the bundle's engine-unity profile). Batchmode needs an "
-               "activated Unity license, so engine-check does not launch Unity",
+        "mcp": "`unity mcp` (Unity CLI): `assetforge engines --engine unity --print-config` prints it for every agent host",
+        "use": "engine-check --engine unity: import a GLB with glTFast into a throwaway Unity project and load it in a second "
+               "batch-mode process (needs an active Unity licence); live editor control is `unity mcp`, with Unity-MCP as the alternative",
     }]
 
 

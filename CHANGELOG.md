@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.34.0 — 2026-12-25
+
+A package fits the engine it is exported for, and all three engines prove the import. Run on Godot 4.8, Unity 6000.7 and Unreal Engine 5.9.
+
+### Added
+
+- `engine-check --engine unity`: Unity imports the GLB with glTFast in a throwaway project, and a second process loads it and reports meshes, skeletons, clips, triangles, material slots and size. A file with Draco, meshopt or KTX2 data gets the package that unpacks it. It needs an active Unity licence. `ASSETFORGE_GLTFAST` names another glTFast release.
+- `engine-check --engine unreal` loads the saved assets in a second engine process and reports triangles, material slots and bounds.
+- The Unity and Unreal checks compare triangles and size with the GLB and warn when they differ. A mesh import that yields no triangles is a `FAIL`. All three engines warn when animation clips are missing.
+- Export for Unity packs occlusion, roughness and metallic into the one mask texture URP Lit and HDRP Lit read, with the slots and settings in `IMPORT.md`, and adds an editor script that turns collision hulls into Mesh Colliders. An ORM texture is also known by its file name (`crate_ORM.png`).
+- `IMPORT.md` says how each engine makes levels of detail.
+- A project profile can set `normal_map`, `packed_mask`, `collision` and `gltf`, for example for a newer engine version.
+
+### Changed
+
+- Export turns loose normal maps to what the engine reads: green down (DirectX) for Unreal, green up (OpenGL) for Godot and Unity. The packaged `material.json` says which one it is, and a map that does not record its direction, or whose records disagree, gives a warning with the fix. A turned file whose name said the old direction is renamed (`rock_normal_gl.png` becomes `rock_normal_dx.png`). 16-bit PNG files stay 16-bit. A DDS is copied as it is, with a warning, because turning it would drop its compression and mipmaps. Your own files stay as they are.
+- Export refuses a GLB that needs an extension the engine cannot read (meshopt, Draco, quantized geometry, KTX2, WebP) and says what to export instead; for Unity it names the package to add.
+- Collision meshes are named `UCX_` for Unreal, which makes them collision there; names Unreal already matches stay as they are. One that would show up as a visible mesh beside the model is left out, with a warning; a file that holds nothing else keeps them, also with a warning.
+- When an engine gives no answer about the file, `engine-check` says `NOT_TESTED` (exit 6) instead of `FAIL` (exit 5): it did not start, it crashed, or it reached its time limit, and then a longer `--timeout` is suggested. The default limits per engine start are 300 s for Godot, 900 s for Unreal and 1800 s for Unity.
+- `engines` lists Unity's own `unity mcp` first, with Unity-MCP as the alternative.
+- `engines` warns that Unreal's built-in MCP server has no authentication and can run PowerShell, and names the project setting that takes that tool away.
+
+### Fixed
+
+- `engine-check` works with Unreal when the temporary folder has a space in its path, leaves no trace in the recent projects of Unreal and Unity, and removes projects that a killed check left behind. Through MCP it gets as long as its two engine starts may take.
+- A Material Maker material with an engine file beside its maps could not be exported.
+- A normal map baked by `blender-flatten` records that its green points up.
+- The example sword's blade, guard and pommel had walls that faced inwards, which an engine that hides back faces shows as holes. Its generator turns them out. The triangle count is the same, and those parts are a little slimmer: their bevels now cut into the outline instead of growing out of it.
+
 ## 0.33.1 — 2026-12-23
 
 ### Fixed

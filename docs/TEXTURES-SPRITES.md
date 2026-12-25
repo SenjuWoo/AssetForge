@@ -39,7 +39,7 @@ textures/oak-planks-orm.png           R occlusion, G roughness, B metallic
 textures/oak-planks-material.json     the list above, as data
 ```
 
-Set `convention=directx` for Unreal, Skyrim or Fallout: their normal maps have green pointing down. `metallic=1` for bare metal. `strength` deepens the normal map; lower it when `TEX-NORMAL` warns that the map leans.
+For Unreal and Unity nothing has to be set: `export --target unreal` turns the packaged normal map to green down (DirectX), and `export --target unity` packs the ORM into the mask texture its shaders read, both at 16 bits when the map has them ([what export changes](GAME-READY.md#what-export-changes-for-each-engine)). Set `convention=directx` when you copy the maps by hand into a game that reads green down, such as Skyrim or Fallout. `metallic=1` for bare metal. `strength` deepens the normal map; lower it when `TEX-NORMAL` warns that the map leans.
 
 ### What is measured and what is not
 

@@ -236,6 +236,8 @@ class Live(unittest.TestCase):
         for layer in terrain.LAYERS:
             self.assertTrue((outputs / f"terrain-hills-7-weight-{layer}.png").is_file(), layer)
         self.assertIn("Scale X", (outputs / "IMPORT.md").read_text(encoding="utf-8"))
+        self.assertEqual({item["label"]: item["normal_convention"] for item in asset.manifest["artifacts"] if "normal_convention" in item},
+                         {"normal map": "opengl"})
         self.assertEqual(report["unreal_scale"]["z"], round(report["settings"]["height_m"] * 100 / 512, 4))
         again, again_report, _ = self.generate({"heightmap": png}, target="unreal", preset="hills")
         self.assertIn(report["sha256_u16"], again["TERRAIN-SEED"]["detail"])

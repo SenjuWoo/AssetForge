@@ -29,6 +29,30 @@ Unity, Godot and Unreal publish no triangle limit (checked 2026-12-22), so there
 
 For a named budget Blender is asked for 85% of the number so a little overshoot still lands under it; the written file is what gets checked, and one over the budget is deleted and fails the job. An explicit `tris` is asked for as it is. When a default did the collapsing, the step says so and names the way around it. `glb-optimize` does not decimate; this recipe does.
 
+## What `export` changes for each engine
+
+`assetforge export ASSET --target godot|unity|unreal` writes a package that fits the engine; the asset's own files stay as they are. `export.json` records every change and `IMPORT.md` lists the settings that are left to you. Checked on Godot 4.8, Unity 6000.7.0f1 with glTFast 6.22.0, and Unreal 5.9.0.
+
+| | Godot | Unity | Unreal |
+| --- | --- | --- | --- |
+| Loose normal map | green up (OpenGL) | green up (OpenGL) | green down (DirectX) |
+| Occlusion, roughness, metallic | ORM texture | one mask texture: metallic R, occlusion G, smoothness A. URP Lit takes it as Metallic Map and Occlusion Map, HDRP Lit as Mask Map | ORM texture |
+| Collision meshes | `<name>-convcolonly` | shown as visible meshes; the package holds an editor script that makes them Mesh Colliders (copy it into the project once) | `UCX_<mesh>` |
+| Quantized geometry | refused | read | read |
+| Draco | refused | package `com.unity.cloud.draco` | read |
+| meshopt (`EXT_`) | refused | package `com.unity.meshopt.decompress` | refused |
+| KTX2 textures | read | package `com.unity.cloud.ktx` | refused |
+| WebP textures | read | refused | refused |
+| Levels of detail | made on import | not made for a GLB: LOD Group, or `MeshLodUtility.GenerateMeshLods` in a script | Nanite is on after the import; without it, an LOD Group |
+
+- `TEXTURE-NORMAL` is a `WARNING` when nothing says which way the green of a loose normal map points, or when two material records say different things. The texture recipes and `blender-flatten bake=` record it; for a file of your own its name counts: `rock_normal_gl.png` or `rock_normal_dx.png`. A name alone does not make a picture a normal map: its pixels have to be one, the clear, black or white padding of an atlas aside. A turned map whose name says the old direction gets a new name (`rock_normal_dx.png`), and its material record follows; the name stays when an engine's own material file beside it points at it. Normal maps inside a GLB are left alone: glTF fixes them to green up, and the importers handle that.
+- A PNG is turned or repacked without loss, and a 16-bit one stays 16-bit. A JPEG is compressed again, at quality 97. What would lose more is copied as it is, with a `WARNING` that says what to do instead: turning a DDS would unpack it and drop its mipmaps, and a 16-bit greyscale file would lose its depth.
+- An ORM texture is known by the material record (`orm`), by its label, or by a file name that ends in `orm` (`crate_ORM.png`, `crate_orm_2k.png`). One whose record lists another channel order stays as it is, with a `WARNING`.
+- `GLTF-EXTENSIONS` fails the export when the file requires an extension the engine refuses, and names the way out. An extension nobody tested is a `WARNING`.
+- `COLLISION-NAMES` says what becomes of collision meshes. Unreal gives a `UCX_` mesh to the static mesh it names and shows it as a visible mesh when it names none. The names it matches stay as they are (`UCX_Crate`, `UCX_Crate_01`, `UCX_Crate_left`, `UCX_Crate.001`, any case); others get the name of their mesh. A hull that no single static mesh can take is left out of the package, with a `WARNING`: one hull for a whole asset of several meshes (`mesh-collision` with `mode=single`), a hull whose name fits several meshes (one already named `UCX_` stays, and Unreal gives it to the first of them), and a hull of a skinned or animated mesh, because Unreal makes that a skeletal mesh. Give every mesh its own name. Unreal makes every such mesh convex.
+
+A project profile changes any of this, for example for a newer engine: `profiles/my-unreal.json` with `{"extends": "unreal", "gltf": {"refuses": []}}`. The keys are `normal_map` (`opengl`, `directx`), `packed_mask` (`unity`), `collision` (`godot`, `unreal`, `unity`) and `gltf` (`reads`, `refuses`, `packages`).
+
 ## Look at it from every side
 
 The run ends with `MESH-VISUAL` open. `assetforge look <asset>` draws ten sides and the triangles, `assetforge review` records the verdict. A model generated from one picture has guessed sides, and a collapse can tear or smear what the picture never showed, so the front alone proves little. With [eyeproof](PROVIDERS.md#eyeproof-eyeproof) installed, `MESH-SIDES` measures those sides and names the ones to open.

@@ -94,7 +94,7 @@ The exporter:
 1. validates every mesh and image artifact;
 2. resolves the manifest's primary mesh, with a deterministic label fallback for older manifests;
 3. applies the target profile's budgets (a published engine limit where the profile says so, otherwise project policy);
-4. copies the primary GLB or, for texture-only assets, the image deliverables;
+4. copies the primary GLB or, for texture-only assets, the image deliverables, and writes the packaged copy differently where the profile says the engine reads it differently (`normal_map`, `packed_mask`, `collision`, `gltf`); the asset's own files never change;
 5. writes `export.json` and `IMPORT.md`;
 6. records the export in the asset manifest;
 7. reports `ENGINE-IMPORT: NOT_TESTED`.
