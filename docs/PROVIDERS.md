@@ -384,10 +384,11 @@ Measured on GIMP 3.2.6 with gimp-mcp 0.12.0: the server lists 86 tools, `get_gim
   manifest id is `vrm`; version from its `blender_manifest.toml`, nothing
   imported), or `BLENDER_VRM_ADDON_DIR` as a decision (the addon folder or
   a folder containing it).
-- Tested release: **4.10.6**, MIT / GPL-3.0-or-later. Install with `blender --command extension
-  install-file <zip> --repo user_default --enable`. 4.10.7 was read, not run: it corrects how the
-  exporter compares booleans with numbers and speeds up the sidebar. Nothing in AssetForge calls
-  either, so any 4.10 release does.
+- Tested release: **4.10.8**, MIT / GPL-3.0-or-later. Install with `blender --command extension
+  install-file <zip> --repo user_default --enable`. In Blender 5.2.3 or later use 4.10.8 or
+  later: older ones export a VRM 0.x character without its textures and still report success. Run on
+  Blender 5.3.1 with a small textured character, exported and imported again: 4.10.6 wrote no
+  picture, 4.10.8 wrote it and read it back.
 - Used by: nothing directly. Detection tells you whether headless Blender
   can import `.vrm` characters (VRoid Studio exports) through the addon;
   `mesh-lattice` with `anchor=bones` recognises VRM humanoid bone names

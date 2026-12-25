@@ -262,11 +262,9 @@
       "id": "blender-vrm-addon",
       "kind": "github-release",
       "source": "saturday06/VRM-Addon-for-Blender",
-      "tested": "v4.10.6",
+      "tested": "v4.10.8",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Blender extension zip; installed for .vrm import/export, detected read-only.",
-      "hold": "4.10.7 was read: an exporter comparison fix, a faster sidebar and dependency bumps, nothing AssetForge calls. The tested version moves with the next real .vrm import and export in Blender.",
-      "hold_at": "v4.10.7"
+      "note": "Blender extension zip; installed for .vrm import/export, detected read-only."
     },
     {
       "id": "blender-lab-mcp",
