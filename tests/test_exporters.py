@@ -791,21 +791,76 @@ class EngineTextureTests(unittest.TestCase):
                     again = checks_of(exporters.export(self.project, self._again(result), "unreal", dry_run=True), "TEXTURE-NORMAL")
                     self.assertEqual({item["status"] for item in again}, {"PASS"})
 
-    def test_a_name_another_file_points_at_stays_and_the_direction_is_not_lost(self):
+    def test_a_map_whose_name_another_file_points_at_is_copied_as_it_is(self):
         name = "rock_normal_gl.png"
         for file, data, held in (("rock.mat", b"normal = rock_normal_gl.png", True), ("rock.mat", "normal = Rock_Normal_GL.png".encode("utf-16"), True),
+                                 ("rock.mat", "x normal = Rock_Normal_GL.png".encode("utf-16-le"), True), ("rock.mat", b"\1" + name.encode("utf-16-be"), True),
                                  ("rock.mat", b"normal = wood-rock_normal_gl.png", False), ("scene.json", b'{"map": "rock_normal_gl.png"}', True)):
             with self.subTest(data=data):
                 result = exporters.export(self.project, self._several({}, self._normals(name), [(file, data)]), "unreal")
                 found = checks_of(result, "TEXTURE-NORMAL")[0]
                 self.assertEqual(found["status"], "WARNING" if held else "PASS")
                 self.assertTrue(self._packaged(result, name if held else "rock_normal_dx.png").is_file())
-                self.assertEqual(file in found["detail"], held)
-        asset = self._several({"maps": {"normal": name}}, self._normals(name), [("rock.mat", b"normal = rock_normal_gl.png")])
+                self.assertEqual(f"write rock_normal_dx.png in {file}" in found["detail"], held)
+        for record in ({}, {"maps": {"normal": name}}):
+            asset = self._several(record, self._normals(name), [("rock.mat", b"normal = rock_normal_gl.png")])
+            result = exporters.export(self.project, asset, "unreal")
+            self.assertEqual(sha256_file(self._packaged(result, name)), sha256_file(asset.path("outputs", name)), "a name never says the wrong direction")
+            self.assertIn("Turn on **Flip Green Channel**", self._notes(result))
+            again = exporters.export(self.project, self._again(result), "godot")
+            self.assertEqual(checks_of(again, "TEXTURE-NORMAL")[0]["status"], "PASS", "a package can be the source of the next asset")
+            self.assertNotIn("converted_from", next(item for item in again["files"] if item["path"].endswith(".png")))
+
+    def test_a_name_without_a_separator_is_read_too(self):
+        for name, target, turned in (("RockNormalGL.png", "unreal", "RockNormalDX.png"), ("RockNormalOpenGL.png", "unreal", "RockNormalDirectX.png"),
+                                     ("rockNormal_gl.png", "unreal", "rockNormal_dx.png"), ("T_RockNormal_GL.png", "unreal", "T_RockNormal_DX.png"),
+                                     ("RockNormalMapGL.png", "unreal", "RockNormalMapDX.png"), ("RockNormalDX.png", "godot", "RockNormalGL.png"),
+                                     ("rocknormal_gl.png", "unreal", "rocknormal_dx.png"), ("RockNormal.png", "unreal", ""), ("rocknormal.png", "unreal", "")):
+            with self.subTest(name=name):
+                result = exporters.export(self.project, self._several({}, self._normals(name)), target)
+                self.assertEqual([item["status"] for item in checks_of(result, "TEXTURE-NORMAL")], ["PASS" if turned else "WARNING"])
+                self.assertEqual(self._pixels(self._packaged(result, turned or name)).getpixel((9, 9))[1] == self._normals(name)[name].getpixel((9, 9))[1], not turned)
+
+    def test_only_a_normal_map_the_other_way_round_makes_a_pair(self):
+        from PIL import Image
+
+        gl, dx = "rock_normal_gl.png", "rock_normal_dx.png"
+        result = exporters.export(self.project, self._several({}, {**self._normals(gl), dx: Image.new("RGB", (32, 32), (88, 101, 242))}), "unreal")
+        self.assertEqual({item["artifact"]: item["status"] for item in checks_of(result, "TEXTURE-NORMAL")}, {gl: "PASS", dx: "WARNING"})
+        self.assertEqual([item["path"] for item in result["files"] if "converted_from" in item], ["textures/rock_normal_dx-2.png"])
+        self.assertNotIn(f"`{dx}`: nothing settles", self._notes(result), "an ordinary picture needs no step in the engine")
+        for up, down in ((gl, "rock_normal_dx.dds"), ("Rock_NormalOpenGL.png", "Rock_NormalDX.png")):
+            for target in ("unreal", "godot"):
+                with self.subTest(up=up, down=down, target=target):
+                    result = exporters.export(self.project, self._several({}, self._normals(up, down)), target)
+                    self.assertEqual([item["status"] for item in checks_of(result, "TEXTURE-NORMAL")], ["PASS", "PASS"])
+                    self.assertFalse([item for item in result["files"] if "converted_from" in item])
+        # A record that lists only the one the engine does not read gets it turned: the record has to lead to a right map.
+        result = exporters.export(self.project, self._several({"maps": {"normal": gl}}, self._normals(gl, dx)), "unreal")
+        self.assertEqual(self._record(result), {"maps": {"normal": "rock_normal_dx-2.png"}, "normal_convention": "directx"})
+
+    def test_a_record_never_says_more_than_is_true(self):
+        for record, files, expected in (
+                # kinds as three.js writes them
+                ({"maps": {"normal": "a.png", "detailNormal": "b.png"}, "normal_convention": "opengl"}, ("a.png", "b.png"), "directx"),
+                # one word does not speak of the kind that names the other direction
+                ({"maps": {"normal": "a.png", "normal_dx": "b.png"}, "normal_convention": "opengl"}, ("a.png", "b.png"), "directx"),
+                ({"maps": {"normal_gl": "a.png", "normal_dx": "b.png"}, "normal_convention": "opengl"}, ("a.png", "b.png"), {"normal_gl": "opengl", "normal_dx": "directx"}),
+                # what it says of a map that is not in the package stays
+                ({"maps": {"normal": "a.png"}, "normal_convention": {"normal": "opengl", "clearcoatNormalMap": "opengl"}}, ("a.png",),
+                 {"normal": "directx", "clearcoatNormalMap": "opengl"}),
+                ({"maps": {"normal": "a.png"}, "normal_convention": "OpenGL"}, ("a.png",), "directx")):
+            with self.subTest(record=record):
+                result = exporters.export(self.project, self._several(record, self._normals(*files)), "unreal")
+                self.assertEqual({item["status"] for item in checks_of(result, "TEXTURE-NORMAL")}, {"PASS"})
+                self.assertEqual(self._record(result)["normal_convention"], expected)
+
+    def test_every_record_follows_a_new_name(self):
+        asset = self._several({"maps": {"normal": "rock_normal_gl.png"}}, self._normals("rock_normal_gl.png"),
+                              [("other.json", b'{"maps": {}, "source": "rock_normal_gl.png", "file": "textures/rock_normal_gl.png"}')])
         result = exporters.export(self.project, asset, "unreal")
-        self.assertEqual(checks_of(result, "TEXTURE-NORMAL")[0]["status"], "PASS", "the record says it")
-        again = exporters.export(self.project, self._again(result), "unreal")
-        self.assertNotIn("converted_from", next(item for item in again["files"] if item["path"].endswith(".png")), "a second export does not turn it back")
+        self.assertEqual(json.loads(self._packaged(result, "other.json").read_text(encoding="utf-8")),
+                         {"maps": {}, "source": "rock_normal_dx.png", "file": "textures/rock_normal_dx.png"})
 
     def test_a_record_follows_a_new_name_wherever_it_says_the_old_one(self):
         record = {"image": "rock_normal_gl.png", "maps": {"normal_gl": "rock_normal_gl.png"}, "layers": [{"file": "rock_normal_gl.png"}]}
