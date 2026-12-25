@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import ROOT, make_glb, run_cli
+from helpers import ROOT, make_glb, make_png, run_cli
 
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -94,7 +94,7 @@ class MalformedGlb(Temp):
 
 class GlbCounts(Temp):
     def test_percent_encoded_external_image_resolves(self):
-        (self.tmp / "my tex.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 4, 4) + b"\x00" * 8)
+        make_png(self.tmp / "my tex.png", (4, 4))
         doc, binary = reparse(make_glb(self.tmp / "base.glb"))
         doc["images"] = [{"uri": "my%20tex.png"}]
         doc["textures"] = [{"source": 0}]

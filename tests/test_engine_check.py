@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import ROOT, make_glb, run_cli
+from helpers import ROOT, make_glb, make_textured_glb, run_cli
 
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -240,6 +240,22 @@ class EngineCheckCommand(unittest.TestCase):
             code, report = check_cli([str(glb), "--engine", "unreal"], {"id": "unreal", "available": True, "version": "1"})
         self.assertEqual((code, report["status"]), (0, "WARNING"))
         self.assertEqual(report["warnings"], ["size differs: ..."])
+
+    def test_a_damaged_picture_in_the_model_is_a_warning_of_every_engine(self):
+        """Unity and Unreal load the model without it and say nothing."""
+        glb = make_textured_glb(self.dir / "scene.glb")
+        result = {"engine_version": "1", "meshes": 1, "skeletons": 0, "animations": [], "engine_errors": []}
+        for damaged in (False, True):
+            if damaged:
+                data = glb.read_bytes()
+                start = data.index(b"\x89PNG") + 40
+                glb.write_bytes(data[:start] + b"\x5a" * 60 + data[start + 60:])
+            for engine in ("godot", "unreal", "unity"):
+                with self.subTest(engine=engine, damaged=damaged):
+                    with mock.patch.dict(adapters.ENGINE_CHECKS, {engine: lambda provider, source, timeout: dict(result)}):
+                        code, report = check_cli([str(glb), "--engine", engine], {"id": engine, "available": True, "version": "1"})
+                    self.assertEqual((code, report["status"], ["picture 0" in line for line in report["warnings"]]),
+                                     (0, "WARNING", [True]) if damaged else (0, "PASS", []))
 
 
 class SourceGeometry(unittest.TestCase):

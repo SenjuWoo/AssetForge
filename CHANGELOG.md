@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.34.2 — 2026-12-25
+
+### Fixed
+
+- A model with a damaged picture inside passed `validate`: only the place of the picture was checked. `GLB-012` reads every picture now, inside the GLB or beside it, and a cut-off or destroyed one is a `FAIL` that names it. Without Pillow only the header is judged. KTX2, DDS and AVIF are not decoded. A picture entry that names data the file does not hold fails as well.
+- `engine-check` warns about such a picture for all three engines. Unity loads the model without it and says nothing.
+
+### Changed
+
+- Checked with Unity 6000.7.1f1: `engine-check` uses the newest installed editor by itself.
+
 ## 0.34.1 — 2026-12-25
 
 ### Fixed

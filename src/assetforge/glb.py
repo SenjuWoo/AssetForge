@@ -7,6 +7,9 @@ separate optional provider because this module checks structure, not conformance
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import io
 import itertools
 import json
 import math
@@ -418,8 +421,6 @@ def _image_details(doc: dict, binary: bytes, folder: Path) -> list[dict]:
         elif str(image.get("uri") or "").startswith("data:"):
             item["source"] = "data-uri"
             try:
-                import base64
-
                 data = base64.b64decode(str(image["uri"]).split(",", 1)[1])
             except (IndexError, ValueError):
                 data = None
@@ -441,6 +442,71 @@ def _image_details(doc: dict, binary: bytes, folder: Path) -> list[dict]:
                 item["width"], item["height"], item["format"] = size
         details.append(item)
     return details
+
+
+_PICTURE_FAULTS: dict[bytes, str] = {}  # what is wrong with a picture already read, by its hash
+
+
+def picture_fault(data: bytes) -> str:
+    """Why this encoded picture cannot be read whole, "" when nothing is known against it. Pillow decodes all of it;
+    without Pillow only the header is judged. KTX2, DDS and AVIF, which an extension may bring, are not decoded."""
+    from . import images
+
+    size = image_size(data)
+    if data[:4] == b"DDS " or data[4:8] == b"ftyp" or size and size[2] == "ktx2":
+        return ""
+    if not images.available():
+        return "" if size or data[:2] == b"BM" or data[:4] == b"GIF8" else "it has no header of a picture"
+    key = hashlib.sha256(data).digest()
+    if key not in _PICTURE_FAULTS:
+        from PIL import UnidentifiedImageError
+
+        library = images._pillow()
+        fault = ""
+        try:
+            with library.open(io.BytesIO(data)) as picture:
+                picture.load()
+        except (MemoryError, library.DecompressionBombError):
+            pass  # too large to read here, which is not a fault of the file
+        except UnidentifiedImageError:
+            fault = "its data is no picture"
+        except Exception as exc:  # Pillow raises several unrelated exception types
+            # A long text inside a PNG stops Pillow as well; that is its own limit and no damage.
+            fault = "" if "MAX_TEXT" in str(exc) else str(exc) or type(exc).__name__
+        _PICTURE_FAULTS[key] = fault
+    return _PICTURE_FAULTS[key]
+
+
+def picture_faults(doc: dict, binary: bytes, folder: Path) -> tuple[int, list[str]]:
+    """How many pictures of the document were read, and one line for each that is damaged. Engines load such a model
+    without the picture, some without a word. A file that is missing or outside the folder is counted elsewhere."""
+    read, faults = 0, []
+    for index, image in enumerate(doc.get("images") or []):
+        uri = str(image.get("uri") or "")
+        data = None
+        if image.get("bufferView") is not None:
+            data = _view_bytes(doc, binary, image["bufferView"])
+            if data is None:
+                faults.append(f"picture {index} names data that is not in the file (bufferView {image['bufferView']})")
+        elif uri.startswith("data:"):
+            try:
+                data = base64.b64decode(uri.split(",", 1)[1])
+            except (IndexError, ValueError):
+                data = b""
+        elif uri:
+            target = external_image_path(folder, uri)
+            try:
+                data = target.read_bytes() if target is not None else None
+            except OSError:
+                data = None
+        if data is None:
+            continue
+        read += 1
+        fault = picture_fault(data)
+        if fault:
+            name = image.get("name") or ("" if uri.startswith("data:") else uri)
+            faults.append(f"picture {index}{f' ({name})' if name else ''} cannot be read: {fault}")
+    return read, faults
 
 
 def _read_accessor(doc: dict, binary: bytes, accessor_index, limit: int = SAMPLE_LIMIT):
@@ -1359,18 +1425,21 @@ def _validate(path: Path, expect_genus: int | None = None, flat: bool = False) -
             target = external_image_path(path.parent, image["uri"])
             if target is None:
                 outside += 1  # never opened: a scheme, an absolute/UNC path or a way out
-            elif not target.exists():
+            elif not target.is_file():
                 missing_images += 1
     problems = []
     if missing_images:
         problems.append(f"{missing_images} image reference(s) cannot be resolved")
+    pictures, damaged = picture_faults(doc, binary, path.parent)
+    if damaged:
+        problems.append("; ".join(damaged[:4]) + (f" (+{len(damaged) - 4} more)" if len(damaged) > 4 else ""))
     if outside:
         problems.append(f"{outside} image reference(s) point outside the GLB's folder (absolute, UNC, a scheme or ..) and were not opened")
     checks.append(
         _check(
             "GLB-012",
             "FAIL" if problems else "PASS",
-            "; ".join(problems) if problems else "image references resolve",
+            "; ".join(problems) if problems else "image references resolve" + (f", {pictures} picture(s) read" if pictures else ""),
         )
     )
 

@@ -8,6 +8,7 @@ that crashed or quietly replaced a tool a variable pointed at, and comfy
 backends that ignored the GPU lock.
 """
 
+import base64
 import json
 import os
 import shutil
@@ -20,7 +21,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import ROOT, make_glb
+from helpers import ROOT, make_glb, make_png
 
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -250,6 +251,92 @@ class AccessorLayoutMustBeNonNegative(Temp):
         self.assertEqual(glb._read_indices(*triangle_doc(), 1, limit=2), [0, 1])
 
 
+class PicturesOfAModelAreRead(Temp):
+    """A GLB whose picture data is damaged passed `validate` and the Unity check: only its place was looked at."""
+
+    def setUp(self):
+        super().setUp()
+        from PIL import Image
+
+        noise = Image.frombytes("RGB", (32, 32), bytes((n * 73 + n // 7) % 256 for n in range(32 * 32 * 3)))
+        self.good = {}
+        for kind in ("png", "jpeg", "webp"):
+            noise.save(self.tmp / f"a.{kind}")
+            self.good[kind] = (self.tmp / f"a.{kind}").read_bytes()
+
+    def model(self, data: bytes, how: str = "embedded") -> Path:
+        doc, binary = triangle_doc()
+        image = {"name": "skin", "mimeType": "image/png"}
+        if how == "embedded":
+            binary += b"\0" * (-len(binary) % 4)
+            doc["bufferViews"].append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(data)})
+            image["bufferView"] = len(doc["bufferViews"]) - 1
+            binary += data
+            doc["buffers"] = [{"byteLength": len(binary)}]
+        elif how == "data-uri":
+            image["uri"] = "data:image/png;base64," + base64.b64encode(data).decode()
+        else:
+            (self.tmp / "beside.png").write_bytes(data)
+            image["uri"] = "beside.png"
+        doc["images"] = [image]
+        return write_glb(self.tmp / "m.glb", doc, binary)
+
+    def verdict(self, data: bytes, how: str = "embedded") -> dict:
+        return check(glb.validate_glb(self.model(data, how)), "GLB-012")
+
+    def test_a_sound_picture_passes_wherever_it_is(self):
+        for kind, data in self.good.items():
+            for how in ("embedded", "data-uri", "beside"):
+                with self.subTest(kind=kind, how=how):
+                    found = self.verdict(data, how)
+                    self.assertEqual((found["status"], found["detail"]), ("PASS", "image references resolve, 1 picture(s) read"))
+
+    def test_a_damaged_picture_fails_and_is_named(self):
+        for kind, data in self.good.items():
+            damaged = {"cut": data[:len(data) // 2], "junk": b"\x5a" * 200, "empty": b"", "header only": data[:40]}
+            for name, body in damaged.items():
+                for how in ("embedded", "data-uri", "beside"):
+                    with self.subTest(kind=kind, damage=name, how=how):
+                        found = self.verdict(body, how)
+                        self.assertEqual(found["status"], "FAIL")
+                        self.assertIn("picture 0 (skin) cannot be read: ", found["detail"])
+                        self.assertNotIn("BytesIO", found["detail"])
+
+    def test_formats_that_are_not_decoded_have_nothing_against_them(self):
+        for data in (b"\xabKTX 20\xbb\r\n\x1a\n" + b"\0" * 60, b"DDS " + b"\0" * 124, b"\0\0\0\x20ftypavif" + b"\0" * 20,
+                     b"\0\0\0\x20ftypmif1" + b"\0" * 20):
+            with self.subTest(data=data[:12]):
+                self.assertEqual(glb.picture_fault(data), "")
+                with mock.patch("assetforge.images.available", return_value=False):
+                    self.assertEqual(glb.picture_fault(data), "")
+
+    def test_a_long_text_in_a_picture_is_no_damage(self):
+        import zlib
+
+        note = b"Comment\0\0" + zlib.compress(b"n" * 2_000_000)
+        chunk = struct.pack(">I", len(note)) + b"zTXt" + note + struct.pack(">I", zlib.crc32(b"zTXt" + note))
+        data = self.good["png"]
+        self.assertEqual(self.verdict(data[:33] + chunk + data[33:])["status"], "PASS")
+
+    def test_a_picture_that_is_nowhere_fails(self):
+        (self.tmp / "folder").mkdir()
+        for image in ({"bufferView": 999}, {"bufferView": -1}, {"uri": "folder"}, {"uri": "gone.png"}, {}):
+            with self.subTest(image=image):
+                doc, binary = triangle_doc()
+                doc["images"] = [image]
+                self.assertEqual(check(glb.validate_glb(write_glb(self.tmp / "m.glb", doc, binary)), "GLB-012")["status"], "FAIL")
+
+    def test_without_pillow_only_the_header_counts(self):
+        with mock.patch("assetforge.images.available", return_value=False):
+            for data in self.good.values():
+                self.assertEqual((glb.picture_fault(data), glb.picture_fault(data[:len(data) // 2])), ("", ""))
+            self.assertEqual(glb.picture_fault(b"\x5a" * 200), "it has no header of a picture")
+
+    def test_a_picture_too_large_to_read_is_no_fault(self):
+        with mock.patch("PIL.Image.open", side_effect=MemoryError):
+            self.assertEqual(glb.picture_fault(self.good["png"] + b"another"), "")
+
+
 class ExternalImagesStayInTheirFolder(Temp):
     """Item 6: an image URI cannot make AssetForge open a file elsewhere,
     least of all an SMB share (which would send Windows credentials)."""
@@ -282,7 +369,7 @@ class ExternalImagesStayInTheirFolder(Temp):
 
     def test_a_file_beside_or_below_the_glb_resolves(self):
         (self.tmp / "tex").mkdir()
-        (self.tmp / "tex" / "my tex.png").write_bytes(b"x")
+        make_png(self.tmp / "tex" / "my tex.png", (4, 4))
         doc, binary = triangle_doc()
         doc["images"] = [{"uri": "tex/my%20tex.png"}]
         self.assertEqual(check(glb.validate_glb(write_glb(self.tmp / "m.glb", doc, binary)), "GLB-012")["status"], "PASS")

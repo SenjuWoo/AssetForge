@@ -1110,6 +1110,8 @@ def cmd_engine_check(args) -> int:
     if not result["meshes"]:
         # A scene with no mesh loads, but it is not what an asset export means.
         result["warnings"].append("no mesh was imported")
+    # An engine loads the model without a damaged picture; Unity and Unreal do not say so.
+    result["warnings"] += glb_lib.picture_faults(*glb_lib._parse(source)[:2], source.parent)[1]
     problems = [*result["warnings"], *result["engine_errors"]]
     status = "WARNING" if problems else "PASS"
     report = {"schema": 1, "source": str(source), "status": status, "engine": args.engine, "evidence": evidence,

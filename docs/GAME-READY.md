@@ -32,6 +32,7 @@ For a named budget Blender is asked for 85% of the number so a little overshoot 
 ## What `export` changes for each engine
 
 `assetforge export ASSET --target godot|unity|unreal` writes a package that fits the engine; the asset's own files stay as they are. `export.json` records every change and `IMPORT.md` lists the settings that are left to you. Checked on Godot 4.8, Unity 6000.7.0f1 with glTFast 6.22.0, and Unreal 5.9.0.
+`validate` reads the pictures inside a GLB as well (`GLB-012`): an engine loads a model with a damaged picture without it, and Unity does not say so.
 
 | | Godot | Unity | Unreal |
 | --- | --- | --- | --- |

@@ -2,9 +2,9 @@
 
 Current truth only: rewrite it, do not append. Release narrative: `CHANGELOG.md` and Git history. Open work: `PLAN.md`.
 
-- **Version:** 0.34.1. Released when tag `v0.34.1` exists; otherwise finish `RELEASE.md` from step 2.
+- **Version:** 0.34.2. Released when tag `v0.34.2` exists; otherwise finish `RELEASE.md` from step 2.
 - **Next:** PLAN.md, starting with G1 (`comfy-3d` live on an idle GPU).
-- **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.2, img2threejs `d4a6795`, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.2.0. Unity 6000.7.0f1 and 6000.6.8f1 with glTFast 6.22.0.
+- **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.2, img2threejs `d4a6795`, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.2.0. Unity 6000.7.1f1, 6000.7.0f1 and 6000.6.8f1 with glTFast 6.22.0.
 
 ## What is not proven
 

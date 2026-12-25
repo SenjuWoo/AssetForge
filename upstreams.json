@@ -304,7 +304,7 @@
       "id": "unity",
       "kind": "manual",
       "source": "https://unity.com/releases/editor/archive",
-      "tested": "6000.7.0f1",
+      "tested": "6000.7.1f1",
       "adopt": "docs/PROVIDERS.md",
       "note": "engine-check --engine unity ran on it (import with glTFast, load in a second process). Unity publishes tags of its C# reference on GitHub but no releases, so nothing here can be polled."
     },
