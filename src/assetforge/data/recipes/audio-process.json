@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "audio-process",
   "title": "Trim, level and convert existing audio",
-  "description": "Finishes an audio file or every audio file directly in a folder: trims edge silence, fades the cut ends, applies one gain to reach a loudness target (or peak level) under a true-peak ceiling, converts sample rate and channels, encodes, then measures each result. tail=trim ends a one-shot before a second hit that follows its decay (tail=warn only flags it). No AI model runs.",
+  "description": "Finishes an audio file or every audio file directly in a folder: trims edge silence, fades the cut ends, applies one gain to reach a loudness target (or peak level) under a true-peak ceiling, converts sample rate and channels, encodes, then measures each result. tail=trim ends a one-shot before a second hit that follows its decay (tail=warn only flags it). notch=true takes out steady narrow tones above 9 kHz, such as a music model leaves. No AI model runs.",
   "input": {
     "name": "source",
     "kind": "file",
@@ -51,6 +51,11 @@
     "highpass": {
       "type": "integer",
       "default": 0
+    },
+    "notch": {
+      "type": "boolean",
+      "default": false,
+      "description": "take out the steady narrow tones measured from 9 to 20 kHz; needs numpy"
     }
   },
   "steps": [

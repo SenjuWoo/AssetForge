@@ -2,7 +2,7 @@
 
 Current truth only: rewrite it, do not append. Release narrative: `CHANGELOG.md` and Git history. Open work: `PLAN.md`.
 
-- **Version:** 0.34.2. Released when tag `v0.34.2` exists; otherwise finish `RELEASE.md` from step 2.
+- **Version:** 0.35.0. Released when tag `v0.35.0` exists; otherwise finish `RELEASE.md` from step 2.
 - **Next:** PLAN.md, starting with G1 (`comfy-3d` live on an idle GPU).
 - **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.2, img2threejs `d4a6795`, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.2.0. Unity 6000.7.1f1, 6000.7.0f1 and 6000.6.8f1 with glTFast 6.22.0.
 
@@ -10,6 +10,7 @@ Current truth only: rewrite it, do not append. Release narrative: `CHANGELOG.md`
 
 - `comfy-3d` and `character-generate` have never finished end to end here. The image and music adapters were last run live on comfy-forge 0.8.0; on 0.20.0 the variant lists were read and `comfy-workflow` ran a small graph without a model.
 - `look`, the QA gate's sheets and `MESH-SIDES` inside `mesh-gameready` and `blender-flatten` ran on the real Blender with a baked crate and the example sword, not yet on a generated model. The QA gate's material sheet comes from blender-skills and shows viewport colours: a procedural material is grey there.
+- `audio-sfx` ranks takes by kind of sound since 0.35.0: the rule was replayed on 360 finished takes of a game (results in QUALITY.md), the project its idea came from. With the real models 18 takes of nine prompts were judged as expected; nobody listened. Its wait for GPU memory was tested with a stand-in card only.
 - Roblox Studio imports were never run. `engine-check` proves import and load in Godot, Unity and Unreal, not rendering, playback or physics. The turned normal maps and Unity's mask were checked by pixel values and importer settings, not on a lit picture. glTFast for Unity 2022.3 and 2021.3 is chosen from the packages' own data, not run.
 - Unity's missing-licence answer was tested with stand-in output only.
 - A SwarmUI that AssetForge starts itself for an image job is covered by mocked tests only.
@@ -56,9 +57,9 @@ These are reasons, not rules. If the reason no longer holds, or you have a diffe
 - Recipes `src/assetforge/data/recipes/*.json` (56); step handlers `src/assetforge/steps/`, dispatched by `runner.py`. Four tables must agree: `recipes.STEP_NAMES`, `runner.HANDLERS`, `runner.STEP_PROVIDERS` and the enum in `schemas/recipe.schema.json`.
 - Judgement: `look.py` with `data/blender/look.py`; `review.py`; every side measured through eyeproof: `sides.py`. Own scripts: `steps/script.py` with `data/blender/run_script.py`.
 - Runtimes and tools from a pinned commit: `checkouts.py`. The two workers run inside the upstream environment and never import `assetforge`. Written asset lists: `assetspec.py`.
-- External tools: `adapters.py` (argument lists, comfy-forge variants), `providers.py` (one detector each), `proc.py`/`util.py`, GPU lock in `audio.py`, tenants in `gpuwatch.py`.
+- External tools: `adapters.py` (argument lists, comfy-forge variants), `providers.py` (one detector each), `proc.py`/`util.py`, GPU lock in `audio.py`, tenants and the wait for memory in `gpuwatch.py` (a job with a measured need passes `gpu_lock(need_mib=...)`; only MOSS has one).
 - Blender scripts `src/assetforge/data/blender/*.py`: read `ASSETFORGE_SRC`, last stdout line `PREFIX {json}`.
-- 2D `images.py`, `texture.py`, `sprites.py`, `gimp.py`; audio `audio.py`, `audioedit.py`, `audio_worker.py`; video `video.py`; motion `motion.py`, `motionbricks.py` with `motionbricks_worker.py`, `bvh.py`; music editing `acestep.py` with `acestep_worker.py`; terrain `terrain.py`.
+- 2D `images.py`, `texture.py`, `sprites.py`, `gimp.py`; audio `audio.py`, `audioedit.py`, `audio_worker.py`, verdicts on takes `soundkind.py` (kind of sound) and `musiccheck.py` (tempo, steady tones); video `video.py`; motion `motion.py`, `motionbricks.py` with `motionbricks_worker.py`, `bvh.py`; music editing `acestep.py` with `acestep_worker.py`; terrain `terrain.py`.
 - Checks `selfcheck.py`, `probe.py`, `glb.py`, `official.py`; budgets and targets `data/profiles/*.json` with `exporters.py`; engines `engines.py`.
 - Install `Install.ps1`, `Update.ps1`; release `scripts/build_release.py`; tests `scripts/gate.py`.
 

@@ -1871,7 +1871,7 @@ def _detect_teardown(ctx: _Context) -> list[dict]:
 
 AUDIO_USES = {
     "speech": "audio-voice: Qwen3-TTS designs a voice from a description and clones it for every line; Dia speaks nonverbals like (laughs) (gasps); Whisper checks each take's words",
-    "sfx": "audio-sfx: MOSS-SoundEffect v2 makes a sound from a text prompt; CLAP scores each take against the prompt",
+    "sfx": "audio-sfx: MOSS-SoundEffect v2 makes a sound from a text prompt; CLAP ranks each take against kinds of sound and the prompt",
     "kokoro": "audio-voice engine=kokoro: fast preset voices, CPU-capable",
 }
 

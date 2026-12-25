@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 # Process names (or path fragments) that load real GPU work. Everything else
@@ -55,8 +56,9 @@ def parse_gpu(text: str) -> dict | None:
     return None
 
 
-def parse_apps(text: str, own: set[int] | None = None) -> list[dict]:
-    """Heavy tenants from `--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits`."""
+def parse_apps(text: str, own: set[int] | None = None, heavy: bool = True) -> list[dict]:
+    """Heavy tenants from `--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits`;
+    with heavy=False the rest of the list, mostly desktop programs."""
     own = own or set()
     tenants = []
     for line in (text or "").splitlines():
@@ -68,7 +70,7 @@ def parse_apps(text: str, own: set[int] | None = None) -> list[dict]:
             continue
         lowered = path.lower()
         name = re.split(r"[\\/]", path)[-1] or path
-        if any(mark in lowered for mark in HEAVY):
+        if any(mark in lowered for mark in HEAVY) == heavy:
             memory = parts[2] if len(parts) > 2 else ""
             entry = {"pid": pid, "name": name}
             if memory.isdigit():
@@ -88,6 +90,7 @@ def snapshot(timeout: float = 5.0) -> dict | None:
         return None
     apps = _query(exe, ["--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"], timeout)
     gpu["tenants"] = parse_apps(apps or "", {os.getpid(), os.getppid()})
+    gpu["others"] = sorted({entry["name"] for entry in parse_apps(apps or "", {os.getpid(), os.getppid()}, heavy=False)})
     labels = _command_lines([tenant["pid"] for tenant in gpu["tenants"]], timeout)
     for tenant in gpu["tenants"]:
         what = label(labels.get(tenant["pid"], ""))
@@ -134,12 +137,29 @@ def _command_lines(pids: list[int], timeout: float) -> dict[int, str]:
     return found
 
 
+def tenant_names(snap: dict) -> list[str]:
+    return sorted({tenant["name"] + (f" ({tenant['what']})" if tenant.get("what") else "") for tenant in snap.get("tenants", [])})
+
+
+def holders(snap: dict | None) -> str:
+    """Who is on the card, for a message about memory that is gone. nvidia-smi gives no amount per program on Windows,
+    so this names candidates and does not say which one holds how much."""
+    if snap is None:
+        return "the programs on the GPU are unknown (nvidia-smi does not answer)"
+    names, others = tenant_names(snap), snap.get("others") or []
+    if names:
+        return "on the GPU now: " + ", ".join(names[:8]) + ("" if len(names) <= 8 else f" and {len(names) - 8} more")
+    if others:
+        return ("no program known for heavy GPU work is listed; one of these may hold it: " + ", ".join(others[:12])
+                + ("" if len(others) <= 12 else f" and {len(others) - 12} more"))
+    return "nvidia-smi lists no other program"
+
+
 def verdict(snap: dict | None) -> tuple[str, str]:
     """(status, detail) for the GPU-TENANTS check: WARNING when the card is busy, crowded or shared."""
     if snap is None:
         return "NOT_TESTED", "nvidia-smi not found or not answering; GPU load unknown"
-    names = sorted({tenant["name"] + (f" ({tenant['what']})" if tenant.get("what") else "")
-                    for tenant in snap.get("tenants", [])})
+    names = tenant_names(snap)
     load = (f"GPU {snap['util']}% busy, {snap['used_mib']}/{snap['total_mib']} MiB in use "
             f"({snap['free_mib']} MiB free)")
     reasons = []
@@ -167,17 +187,67 @@ def enabled() -> bool:
     return os.environ.get("ASSETFORGE_GPU_PREFLIGHT", "").strip().lower() not in ("0", "off", "false", "no")
 
 
-def note(waited: float = 0.0) -> dict | None:
+# How long a job waits for memory that another program holds, in seconds. As long as the audio worker's own stall limit
+# for a take: a job that finds the card full fails no later than it did by stalling, and before it loads a model.
+MEMORY_WAIT = 300.0
+MIN_FREE_MIB = 6000     # with less than this free after the wait the job stops; from here up it starts, with a warning
+MEMORY_POLL = 5.0
+
+
+class GpuFull(RuntimeError):
+    pass
+
+
+def _seconds_or_mib(name: str, default: float) -> float:
+    """The variable's number; what is none (words, nan, inf, a minus) is the default, never "off" or "for ever"."""
+    try:
+        value = float(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        return default
+    return value if 0 <= value < float("inf") else default
+
+
+def wait_for_memory(need_mib: int, what: str, told=None, limit: float | None = None, probe=None, clock=time.monotonic, sleep=time.sleep) -> float:
+    """Wait until `need_mib` of GPU memory are free, for at most `limit` seconds (ASSETFORGE_GPU_MEMORY_WAIT); returns
+    the seconds waited. Raises GpuFull, naming the programs on the card, when less than ASSETFORGE_AUDIO_MIN_FREE_MIB
+    are free by then. It only looks: no other program is touched. Unknown memory (no nvidia-smi, no answer), a card
+    smaller than `need_mib` and a minimum of 0 change nothing: the job goes on as if nobody had asked."""
+    global _CACHE
+    floor = min(_seconds_or_mib("ASSETFORGE_AUDIO_MIN_FREE_MIB", MIN_FREE_MIB), need_mib)
+    limit = _seconds_or_mib("ASSETFORGE_GPU_MEMORY_WAIT", MEMORY_WAIT) if limit is None else limit
+    if not enabled() or floor <= 0:
+        return 0.0
+    started = clock()
+    said = False
+    while True:
+        snap = (probe or snapshot)()
+        waited = clock() - started
+        if snap is not None:
+            _CACHE = (time.monotonic(), snap)       # what note() reports is the card as the job finds it
+        if snap is None or snap["total_mib"] < need_mib or snap["free_mib"] >= need_mib:
+            return waited if said else 0.0
+        if waited >= limit:
+            if snap["free_mib"] >= floor:
+                return waited if said else 0.0
+            raise GpuFull(f"{what} needs about {need_mib} MiB of GPU memory and only {snap['free_mib']} of {snap['total_mib']} MiB are free"
+                          f" (waited {waited:.0f} s); {holders(snap)}. AssetForge closes no other program: close one, or let the job wait longer "
+                          "(ASSETFORGE_GPU_MEMORY_WAIT, in seconds); ASSETFORGE_AUDIO_MIN_FREE_MIB=0 runs anyway")
+        if not said and told is not None:
+            told(f"waiting for GPU memory, for at most {limit:g} s: {snap['free_mib']} of {snap['total_mib']} MiB are free and {what} "
+                 f"needs about {need_mib}; {holders(snap)}")
+        said = True
+        sleep(min(MEMORY_POLL, max(0.05, limit - waited)))
+
+
+def note(waited: float = 0.0, memory: float = 0.0) -> dict | None:
     """Read the card now (or reuse a reading under a minute old) and keep it for `take()`.
-    `waited` is how long the job queued behind another AssetForge GPU job."""
+    `waited` is how long the job queued behind another AssetForge GPU job, `memory` how long it waited for memory."""
     global _NOTED, _CACHE
     if not enabled():
         if waited < 1:
             return None
         _NOTED = {"snapshot": None, "status": "PASS", "detail": f"waited {waited:.0f} s for another AssetForge GPU job"}
         return _NOTED
-    import time
-
     now = time.monotonic()
     if _CACHE is None or now - _CACHE[0] > CACHE_SECONDS:
         _CACHE = (now, snapshot())
@@ -185,6 +255,8 @@ def note(waited: float = 0.0) -> dict | None:
     status, detail = verdict(snap)
     if waited >= 1:
         detail = f"waited {waited:.0f} s for another AssetForge GPU job; " + detail
+    if memory >= 1:
+        detail = f"waited {memory:.0f} s for GPU memory; " + detail
     # Reported in the job's checks, not on stderr: a successful --json command keeps stderr empty.
     _NOTED = {"snapshot": snap, "status": status, "detail": detail}
     return _NOTED

@@ -22,6 +22,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import gpuwatch
+from .audio_worker import NEED_MIB
 from .util import now_iso, run
 
 TORCH = ["torch==2.9.1", "torchaudio==2.9.1"]
@@ -238,13 +240,20 @@ def _waiting(text: str) -> None:
             on_gpu_wait(text)
 
 
+def _say_waiting(text: str, terminal: str = "") -> None:
+    """Tell the job's record, and a person at a terminal: with --json stderr stays empty."""
+    if os.environ.get("ASSETFORGE_JSON") != "1":
+        print(terminal or text, file=sys.stderr, flush=True)
+    _waiting(text)
+
+
 # Which thread of this process holds the GPU lock, per lock file, and how deeply it has entered it.
 _GPU_GUARD = threading.Lock()
 _GPU_HELD: dict[str, list] = {}  # lock path -> [thread ident, depth]
 
 
 @contextlib.contextmanager
-def gpu_lock(wait: float | None = None):
+def gpu_lock(wait: float | None = None, need_mib: int = 0, what: str = "the model"):
     """One AssetForge GPU generator at a time, across processes and projects:
     the audio workers and the comfy-forge backends (images, music, 3D) all take
     it. Two audio workers at once filled a 16 GB card and stalled, and a third
@@ -254,6 +263,11 @@ def gpu_lock(wait: float | None = None):
     default 4 hours; 0 fails at once). It orders AssetForge's own GPU jobs
     only: a ComfyUI or another program that AssetForge did not start does not
     take it.
+
+    `need_mib` is the GPU memory the job was measured to need, when somebody
+    measured it: holding the lock, it then waits for another program to give
+    that much back, and fails with that program's name before it loads
+    anything (gpuwatch.wait_for_memory).
 
     Reentrant within one thread: a job that holds the lock and runs a nested
     step that takes it too (a CLAP check inside the music backend's block)
@@ -292,9 +306,7 @@ def gpu_lock(wait: float | None = None):
                     raise AudioError(f"GPU busy: {holder} holds {path} (waited {wait:g} s; "
                                      "ASSETFORGE_AUDIO_GPU_WAIT sets the wait)") from None
                 if not told:
-                    if os.environ.get("ASSETFORGE_JSON") != "1":
-                        print(f"waiting for the GPU: {holder} holds {path}", file=sys.stderr, flush=True)
-                    _waiting(f"queued for the GPU behind {holder}, for at most {wait:g} s")
+                    _say_waiting(f"queued for the GPU behind {holder}, for at most {wait:g} s", f"waiting for the GPU: {holder} holds {path}")
                     told = True
                 time.sleep(min(2.0, max(0.05, deadline - time.monotonic())))
         with _GPU_GUARD:
@@ -305,12 +317,20 @@ def gpu_lock(wait: float | None = None):
             _holder_file(path).write_text(json.dumps({
                 "pid": os.getpid(), "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "what": gpu_job or "an AssetForge job"}), encoding="utf-8")
+        queued = time.monotonic() - started if told else 0.0
         try:
-            # The lock orders AssetForge's own jobs only; record who else is on the card.
-            with contextlib.suppress(Exception):
-                from . import gpuwatch
-
-                gpuwatch.note(waited=time.monotonic() - started if told else 0.0)
+            memory = 0.0
+            try:
+                if need_mib:
+                    memory = gpuwatch.wait_for_memory(need_mib, what, told=_say_waiting)
+            except gpuwatch.GpuFull as exc:
+                raise AudioError(str(exc)) from None
+            finally:
+                if need_mib:
+                    _waiting("")
+                # The lock orders AssetForge's own jobs only; record who else is on the card.
+                with contextlib.suppress(Exception):
+                    gpuwatch.note(waited=queued, memory=memory)
             yield path
         finally:
             with _GPU_GUARD:
@@ -371,7 +391,7 @@ def run_worker(name: str, request: dict, work_dir: Path, timeout: float) -> dict
     offline = not smoke and "HF_HUB_OFFLINE" not in os.environ and models_cached(name)
     argv = [str(python), "-I", str(worker_path()), str(request_path)]
     # The import smoke test of `audio-setup` loads no model; it does not queue.
-    with contextlib.nullcontext() if smoke else gpu_lock():
+    with contextlib.nullcontext() if smoke else gpu_lock(need_mib=NEED_MIB.get(str(request.get("engine")), 0), what=str(request.get("engine"))):
         proc, result = _attempt(argv, work_dir, result_path, timeout, dict(env, HF_HUB_OFFLINE="1") if offline else env)
         if offline and result is not None and not result.get("ok") and not result.get("items") \
                 and OFFLINE_MISS.search(str(result.get("error") or "") + proc["stderr"][-4000:]):
@@ -396,6 +416,8 @@ def run_worker(name: str, request: dict, work_dir: Path, timeout: float) -> dict
         # The worker rewrites result.json after every take, so a run killed
         # mid-batch (out of memory, for one) leaves a result with no error.
         error = result.get("error") or f"it stopped before finishing (exit {proc.get('returncode')})"
+        if result.get("stalled") and gpuwatch.enabled():
+            error += f"; {gpuwatch.holders(gpuwatch.snapshot())}"      # a program that came after the model had loaded
         raise AudioError(f"audio worker failed: {error}{saved}; see {work_dir / 'worker.log'}")
     return result
 
@@ -693,6 +715,8 @@ def load_lines(path: Path | None, text: str = "", name: str = "") -> list[dict]:
                         raise AudioError(f"{path.name}: entry {index} has no \"text\" (or \"prompt\") string")
                     name = entry.get("name") if isinstance(entry, dict) else None
                     items.append({"name": str(name or f"line{index:02d}"), "text": words})
+                    if isinstance(entry, dict) and isinstance(entry.get("kind"), str):
+                        items[-1]["kind"] = entry["kind"]       # audio-sfx: the kind of sound, for this entry alone
             else:
                 raise AudioError(f"{path.name}: expected a JSON object or list")
         else:

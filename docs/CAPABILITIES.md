@@ -61,10 +61,10 @@ The detail behind the README: what each capability has proven, which external pr
 | teardown simulator page | VERIFIED | Upstream example bundled through `teardown-build`; page opens offline (`PAGE-001`) |
 | teardown film | VERIFIED | Upstream example rendered to MP4 in headless Chromium through `teardown-film`; visual review stays `NOT_TESTED` |
 | Voice lines | VERIFIED | Qwen3-TTS designed a voice and cloned it for 3 lines, 100% Whisper word match; Dia and Kokoro lines also passed. How they sound was not judged |
-| Sound effects | VERIFIED | MOSS-SoundEffect v2 through `audio-sfx` with CLAP prompt scores; listening stays `NOT_TESTED` |
+| Sound effects | VERIFIED | MOSS-SoundEffect v2 through `audio-sfx` with CLAP prompt scores; listening stays `NOT_TESTED`. The ranking against kinds of sound ran with the real models; the wait for GPU memory was tested with a stand-in card |
 | Audio finishing and checks | VERIFIED | Trim, fixed-gain loudness/peak levelling, encode; decode, level, true-peak, loudness, edge-silence and format checks |
 | Minecraft sound export | VERIFIED packaging | Ogg files plus `sounds.json` with numbered variants grouped; game load `NOT_TESTED` |
-| Music generation | VERIFIED | `audio-music`: comfy-forge's music model, via a running SwarmUI backend and via a ComfyUI started for the job; instrumental and vocal takes passed CLAP and loudness checks. Listening and sung words stay `NOT_TESTED` |
+| Music generation | VERIFIED | `audio-music`: comfy-forge's music model, via a running SwarmUI backend and via a ComfyUI started for the job; instrumental and vocal takes passed CLAP and loudness checks. Tempo and steady tones are measured, tested on synthetic sound and tried on 25 finished takes. The metre is not measured; listening and sung words stay `NOT_TESTED` |
 | Music editing | VERIFIED for `repaint`, `extend` and `loop`; the others run, listen before use | `audio-music-edit` on real tracks with ACE-Step 1.5: outside the new music the finished sound equals the source (no measurable difference, mono source included), and a 36 s loop of 15 whole bars closes with a smaller step than the music makes itself. `cover`, `extract`, `lego` and `complete` follow the source's beat (9 of 10 takes above 98 % of random shifts), but CLAP recognises the asked style or instrument weakly (0.01 to 0.21): make several takes. How anything sounds was not judged |
 | FFmpeg | USED | Audio finishing and measurement; `teardown-film` encodes through it; `doctor` reports version and purpose |
 | ImageMagick | USED | `image-prep format=dds` writes DXT1/DXT5 with mipmaps through it |
@@ -179,8 +179,8 @@ AssetForge finds a plain clone in a declared tool root, reports the detected rel
 | `teardown-build` | Bundle a teardown machine simulator into one offline HTML page. |
 | `teardown-film` | Render a teardown simulator to MP4, or to a labelled review sheet, in headless Chromium. |
 | `audio-voice` | Voice lines from text: Qwen3-TTS voice design and cloning, Dia nonverbals, Kokoro presets; Whisper-checked takes. |
-| `audio-sfx` | Sound effects from text prompts with MOSS-SoundEffect v2; CLAP-checked takes. |
-| `audio-music` | Songs and instrumentals from style tags (and lyrics) through comfy-forge; CLAP-checked takes. |
+| `audio-sfx` | Sound effects from text prompts with MOSS-SoundEffect v2; each take ranked against kinds of sound with CLAP. |
+| `audio-music` | Songs and instrumentals from style tags (and lyrics) through comfy-forge; CLAP-checked takes, tempo measured, optional notch for steady tones. |
 | `audio-music-edit` | An existing track: repaint a stretch, extend, loop, cover, extract or add an instrument (ACE-Step 1.5). |
 | `audio-process` | Trim, level, convert and measure existing audio files or a folder of them. |
 | `motion-generate` | Human motion from a text prompt through Kimodo-SOMA: NPZ + SOMA-77 BVH for `motion-retarget`. |

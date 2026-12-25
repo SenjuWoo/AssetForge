@@ -11,17 +11,17 @@ import shutil
 
 from pathlib import Path
 
-from .. import acestep, adapters, audio, audioedit, comfybackend, providers
+from .. import acestep, adapters, audio, audioedit, comfybackend, musiccheck, providers, soundkind
 from ..util import run
-from .base import _provider, Context, ProviderMissing, RunFailed
+from .base import _num_param, _provider, Context, ProviderMissing, RunFailed
 
 
 # --------------------------------------------------------------------- audio
 # CLAP cosine between the prompt and the sound. Calibrated 2026-11-13 on six
 # MOSS takes: their own prompts scored 0.29-0.49, four unrelated prompts at
 # most 0.26 and mostly under 0.18; see docs/AUDIO.md.
-CLAP_PASS = 0.30
-CLAP_WARN = 0.20
+CLAP_PASS = soundkind.MATCH_PASS
+CLAP_WARN = soundkind.MATCH_WARN
 
 
 def _audio_runtime(ctx: Context, engine: str) -> str:
@@ -90,8 +90,14 @@ def _clap_check(name: str, score: float, takes: int, what: str = "prompt match")
             "detail": f"CLAP {what} {score:.2f} (pass >= {CLAP_PASS}, best of {takes})"}
 
 
+def _sfx_check(name: str, take: dict, takes: int) -> dict:
+    """AUDIO-CLAP of a sound effect, from what soundkind.judge made of the take."""
+    judged = take["judged"]
+    return {"artifact": name, "id": "AUDIO-CLAP", "status": judged["status"], "detail": f"{judged['detail']}; best of {takes}"}
+
+
 def _take_rank(take: dict) -> tuple:
-    return (take.get("usable", True), take.get("score") if take.get("score") is not None else -1.0)
+    return (take.get("usable", True), soundkind.preference(take.get("judged")), take.get("score") if take.get("score") is not None else -1.0)
 
 
 def _alternates(item: dict, best: str, check=None) -> list[dict]:
@@ -195,31 +201,89 @@ def _worker_warnings(ctx: Context, result: dict) -> None:
         ctx.validation.append({"artifact": None, "id": "AUDIO-VRAM", "status": "WARNING", "detail": str(note)})
 
 
+def _sfx_limits(ctx: Context) -> dict:
+    """The limits of soundkind.judge as the caller set them, checked before a model loads."""
+    limits = {name: _num_param(ctx.params, name, default, 0, len(soundkind.KINDS) if name == "kind_top" else 60 if name == "break_seconds" else 1)
+              for name, default in soundkind.LIMITS.items()}
+    if limits["match_warn"] > limits["match_pass"]:
+        raise RunFailed(f"match_warn ({limits['match_warn']:g}) must not be above match_pass ({limits['match_pass']:g})")
+    return limits
+
+
+def _sfx_kind(ctx: Context, item: dict) -> str:
+    kind = str(item.get("kind") or ctx.params.get("kind") or "")
+    for word in (word.strip() for word in kind.split(",")):
+        if re.fullmatch(r"\w*_\w*", word) and word.lower() not in soundkind.KINDS:
+            raise RunFailed(f"no kind of sound is called {word!r}; there are {', '.join(soundkind.KINDS)}, or describe it in plain words")
+    return kind
+
+
+def _judge_takes(result: dict, said: dict[str, str], kinds: dict[str, list[str]], limits: dict) -> None:
+    """Judge every take the worker scored, and choose each item's best again where a kind of sound was asked for.
+    `said` is each item's own `kind`: the worker ranked every item against all of them, but an item is judged on the
+    list and its own words, so another entry of the file changes nothing."""
+    for item in result["items"]:
+        takes = item.get("takes") or []
+        named, listed = soundkind.named(said[item["name"]]), soundkind.texts(said[item["name"]])
+        for take in takes:
+            scores = take.pop("kinds", None)        # all of them stay in the worker's own result.json
+            scores = {name: score for name, score in scores.items() if name in listed} if scores else None
+            if take.get("clap") is not None:
+                take["judged"] = soundkind.judge(kinds[item["name"]], float(take["clap"]), scores, take.get("signal"), limits, named)
+        best = next((take for take in takes if take["path"] == item["best"]), None)
+        if any(take.get("judged", {}).get("rank") for take in takes):
+            best = max(takes, key=_take_rank)
+            other = [take for take in takes if take.get("usable", True) and (take.get("judged") or {}).get("unheard")]
+            if other and best["judged"]["status"] == "PASS" and float(best["clap"]) < limits["match_pass"]:
+                # One take has the kind, another has the prompt, and the kind may have been read wrong: never a plain PASS.
+                # The kind wins, unless the prompt match alone would fail its take and nothing else speaks against the other.
+                kind, words = best, max(other, key=lambda take: (not take["judged"]["thin"], _take_rank(take)))
+                if float(kind["clap"]) < limits["match_warn"] and not words["judged"]["thin"]:
+                    best = words
+                    best["judged"]["detail"] += f"; the take with seed {kind.get('seed')} sounds like {kind['judged']['kind']} at prompt match {kind['clap']:.2f}: listen to both"
+                else:
+                    best["judged"]["detail"] += f"; the take with seed {words.get('seed')} has a prompt match of {words['clap']:.2f} and does not sound like {kind['judged']['kind']}: listen to both"
+                best["judged"]["status"] = "WARNING"
+            item.update({key: best.get(key) for key in ("seed", "score", "clap", "stats")}, best=best["path"])
+        if best and best.get("judged"):
+            item["judged"] = best["judged"]
+        elif item.get("clap") is not None:
+            item["judged"] = soundkind.judge(kinds[item["name"]], float(item["clap"]), None, None, limits)
+
+
 def _audio_sfx(ctx: Context) -> dict:
     runtime = _audio_runtime(ctx, "moss-sfx")
     lines = _audio_lines(ctx, "prompts", "prompt")
     work = _audio_work(ctx, "sfx")
     takes = int(ctx.params.get("takes") or 3)
+    limits, check = _sfx_limits(ctx), bool(ctx.params.get("check", True))
+    said = {line["name"]: _sfx_kind(ctx, line) for line in lines}
+    kinds = {line["name"]: soundkind.asked(line["text"], said[line["name"]]) for line in lines}
     request = {
         "job": "sfx", "engine": "moss-sfx", "out_dir": str(work), "items": lines, "takes": takes,
         "seed": int(ctx.params.get("seed") or 0), "seconds": str(ctx.params.get("seconds") or "3"),
         "steps": int(ctx.params.get("steps") or 100), "cfg": str(ctx.params.get("cfg") or "4.0"),
-        "clap": bool(ctx.params.get("check", True)),
+        "clap": check, "kinds": soundkind.texts(",".join(said.values())) if check and any(kinds.values()) else {},
     }
     try:
         result = audio.run_worker(runtime, request, work, timeout=_worker_timeout(ctx, len(lines) * takes))
     except audio.AudioError as exc:
         raise RunFailed(str(exc)) from exc
+    _judge_takes(result, said, kinds, limits)
+    result["limits"] = limits
     _record_takes(ctx, result, work)
     _worker_warnings(ctx, result)
+    if result.get("kinds_error"):
+        ctx.validation.append({"artifact": None, "id": "AUDIO-CLAP", "status": "NOT_TESTED",
+                               "detail": f"the kinds of sound could not be ranked ({result['kinds_error']}); the prompt match decided alone"})
     items = []
     for item in result["items"]:
         entry = {"name": item["name"], "source": Path(item["best"]), "text": item["text"], "kind": "sfx",
                  "seed": item["seed"], "score": item["score"]}
-        if item.get("clap") is not None:
-            entry["clap"] = _clap_check(item["name"], item["clap"], takes)
+        if item.get("judged"):
+            entry["clap"] = _sfx_check(item["name"], item, takes)
         entry["alternates"] = _alternates(item, item["best"], lambda t, n=item["name"]: (
-            {"clap": _clap_check(n, t["clap"], takes)} if t.get("clap") is not None else {}))
+            {"clap": _sfx_check(n, t, takes)} if t.get("judged") else {}))
         items.append(entry)
     ctx.outputs["audio_items"] = items
     ctx.outputs["audio_kind"] = "sfx"
@@ -240,7 +304,10 @@ def _report_items(report: Path) -> list[dict]:
     music = isinstance(data, dict) and bool(data.get("best")) and isinstance(data.get("takes"), list)
     if music:
         best_take = next((t for t in data["takes"] if isinstance(t, dict) and t.get("path") == data["best"]), {})
-        data = {"items": [{"name": "music", "text": data.get("tags", ""), "best": data["best"], "takes": data["takes"],
+        for take in data["takes"]:
+            if isinstance(take, dict) and take.get("tempo"):
+                take["checks"] = _music_checks("music", take, float(data.get("tempo_tolerance", musiccheck.TOLERANCE)))
+        data = {"items": [{"name": "music", "text": data.get("tags", ""), "best": data["best"], "takes": data["takes"], "checks": best_take.get("checks"),
                            "seed": best_take.get("seed"), "score": best_take.get("clap"), "clap": best_take.get("clap")}]}
     raw = data.get("items") if isinstance(data, dict) else None
     if not isinstance(raw, list) or not raw or not all(isinstance(i, dict) and i.get("best") and i.get("name") for i in raw):
@@ -254,9 +321,10 @@ def _report_items(report: Path) -> list[dict]:
         def evidence(take: dict, name=name, takes=takes) -> dict:
             if "asr_text" in take:
                 return {"asr": _asr_check(name, take.get("asr_similarity"), take.get("asr_text"))}
-            if take.get("clap") is not None:
-                return {"clap": _clap_check(name, float(take["clap"]), takes)}
-            return {}
+            if take.get("judged"):
+                return {"clap": _sfx_check(name, take, takes)}
+            return {**({"clap": _clap_check(name, float(take["clap"]), takes)} if take.get("clap") is not None else {}),
+                    **({"checks": take["checks"]} if take.get("checks") else {})}
         kind = "music" if music else "speech" if "asr_text" in item else "sfx" if "clap" in item else "source"
         entry = {"name": name, "source": Path(best), "text": item.get("text"), "kind": kind,
                  "seed": item.get("seed"), "score": item.get("score"), "alternates": _alternates(item, best, evidence), **evidence(item)}
@@ -266,6 +334,7 @@ def _report_items(report: Path) -> list[dict]:
                 raise RunFailed(f"{entry['name']}: none of its takes exist any more ({Path(best).name} and {len(entry['alternates'])} other(s))")
             entry.pop("asr", None)
             entry.pop("clap", None)
+            entry.pop("checks", None)
             entry.update({k: v for k, v in found[0].items() if k != "path"}, source=Path(found[0]["path"]))
             found = found[1:]
         entry["alternates"] = found
@@ -273,7 +342,26 @@ def _report_items(report: Path) -> list[dict]:
     return items
 
 
+def _notch_ready(ctx: Context) -> bool:
+    """Whether to take steady tones out; what that needs is told before anything is made."""
+    wanted = bool(ctx.params.get("notch"))
+    if wanted and musiccheck.numpy_missing():
+        raise RunFailed(f"notch=true {musiccheck.numpy_missing()}")
+    return wanted
+
+
+def _notched(ffmpeg: str, source: Path, staged: Path) -> tuple[Path, dict]:
+    """(the sound without its steady tones, AUDIO-TONES measured again on it)."""
+    samples, rate = musiccheck.read(ffmpeg, source)
+    tones = musiccheck.steady_tones(samples, rate)
+    if not tones:
+        return source, musiccheck.tones_check(source.name, tones, musiccheck.tones_unheard(samples, rate))
+    audioedit.notch(ffmpeg, source, staged, [tone["hz"] for tone in sorted(tones, key=lambda tone: -tone["over_db"])])
+    return staged, musiccheck.tones_check(source.name, musiccheck.steady_tones(*musiccheck.read(ffmpeg, staged)), removed=min(len(tones), audioedit.NOTCH_MOST))
+
+
 def _audio_source(ctx: Context) -> dict:
+    _notch_ready(ctx)
     source = ctx.input("source")
     if source.is_file() and source.suffix.lower() == ".json":
         items = _report_items(source)
@@ -348,6 +436,7 @@ def _audio_finish(ctx: Context) -> dict:
     tail = str(ctx.params.get("tail") or "keep")
     if tail not in ("warn", "trim", "keep"):
         raise RunFailed("tail must be warn, trim or keep")
+    notch = _notch_ready(ctx)
     work = _audio_work(ctx, "finish")
     summary, failed, first, lost = [], 0, None, []
     asr_checked = asr_failed = 0
@@ -361,8 +450,10 @@ def _audio_finish(ctx: Context) -> dict:
         used, errors = None, []
         for take in [chosen, *(item.get("alternates") or [])]:
             source = Path(take["path"])
-            cut = None
+            cut = tones = None
             try:
+                if notch:
+                    source, tones = _notched(ffmpeg, source, work / f"{target.stem}.notched.wav")
                 if tail == "trim" and not item.get("loop_bar"):
                     staged = work / f"{target.stem}.first-event.wav"
                     cut = audioedit.first_event(ffmpeg, source, staged)
@@ -394,7 +485,9 @@ def _audio_finish(ctx: Context) -> dict:
                 # Kokoro's transcript covers its best take only; never pass that evidence on to another take.
                 found.append({"artifact": target.name, "id": check_id, "status": "NOT_TESTED",
                               "detail": f"{Path(used['path']).name} was not checked; only the take that could not be finished was"})
-        found += [dict(check, artifact=target.name) for check in used.get("checks") or []]
+        found += [dict(check, artifact=target.name) for check in used.get("checks") or [] if not (tones and check["id"] == tones["id"])]
+        if tones:
+            found.append(dict(tones, artifact=target.name))
         if used.get("kept"):
             found.append({"artifact": target.name, **_kept_check(ffmpeg, Path(used["path"]), Path(item["worked"]), used["kept"], fmt, loudness, true_peak, channels, work)})
         if item.get("lyrics"):
@@ -468,6 +561,25 @@ def _clap_scores(ctx: Context, items: list[dict], work: Path) -> dict[str, float
     return {item["path"]: item["clap"] for item in result.get("items", [])}
 
 
+def _measure_music(ffmpeg: str, path: Path, bpm: float) -> dict:
+    """What a take plays: {"tempo": {"asked", "bpm", ...}, "tones": [...] or None}. A take that cannot be measured says why."""
+    why = musiccheck.numpy_missing()
+    if not why:
+        try:
+            samples, rate = musiccheck.read(ffmpeg, path)
+            return {"tempo": {"asked": bpm, **musiccheck.tempo(samples, rate, bpm)}, "tones": musiccheck.steady_tones(samples, rate),
+                    "tones_why": musiccheck.tones_unheard(samples, rate)}
+        except audio.AudioError as exc:
+            why = str(exc)
+    return {"tempo": {"asked": bpm, "bpm": None, "pulses": [], "why": why}, "tones": None, "tones_why": why}
+
+
+def _music_checks(name: str, take: dict, tolerance: float, loop: bool = False) -> list[dict]:
+    tempo = take["tempo"]
+    return [musiccheck.tempo_check(name, tempo, tempo["asked"], tolerance, loop),
+            musiccheck.tones_check(name, take.get("tones"), take.get("tones_why") or tempo.get("why") or "")]
+
+
 def _comfyforge_music(ctx: Context) -> dict:
     provider = _provider(ctx, "comfy-forge")
     root = Path(provider["path"])
@@ -493,6 +605,9 @@ def _comfyforge_music(ctx: Context) -> dict:
     if not MUSIC_KEY.match(key):
         raise RunFailed("key must read like 'C major', 'F# minor' or 'Bb major'")
     takes = max(1, int(ctx.params.get("takes") or 2))
+    tolerance = _num_param(ctx.params, "tempo_tolerance", musiccheck.TOLERANCE, 0, 100)
+    loop, check = bool(ctx.params.get("loop")), bool(ctx.params.get("check", True))
+    _notch_ready(ctx)
     try:
         variant = adapters.check_variant(root, "music", ctx.params.get("variant"))
     except adapters.AdapterError as exc:
@@ -543,18 +658,23 @@ def _comfyforge_music(ctx: Context) -> dict:
                 take["music_seconds"] = round(min(tail), 2) if tail else seconds
             except audio.AudioError:
                 pass
+            if check:
+                take.update(_measure_music(ffmpeg, Path(take["path"]), bpm))
+                take["checks"] = _music_checks(name, take, tolerance, loop)
         ctx.artifact(Path(take["path"]), "audio-take", f"takes/{Path(take['path']).parent.name}-{Path(take['path']).name}", save=False)
     ctx.asset.save()
 
     def rank(take: dict) -> tuple:
         full = take["music_seconds"] is None or take["music_seconds"] >= 0.9 * seconds
-        return (full, take["clap"] if take["clap"] is not None else -1.0)
+        # loop=true cuts whole bars of the tempo asked, which only fit a take that holds it.
+        tempo = next((row["status"] for row in take.get("checks") or [] if row["id"] == "AUDIO-TEMPO"), "NOT_TESTED") if loop else ""
+        return (full, {"PASS": 2, "WARNING": 0}.get(tempo, 1), take["clap"] if take["clap"] is not None else -1.0)
 
-    # A take that fills the asked length wins over one that stops early; CLAP decides among equals.
+    # A take that fills the asked length wins over one that stops early; for a loop one that holds the tempo; CLAP decides among equals.
     best = max(takes_made, key=rank)
     entry = {"name": name, "source": Path(best["path"]), "text": tags, "kind": "music", "seed": best["seed"], "score": best["clap"],
-             "requested_seconds": seconds}
-    if bool(ctx.params.get("loop")):
+             "requested_seconds": seconds, "checks": best.get("checks") or []}
+    if loop:
         beats = int(str(ctx.params.get("time_signature") or "4"))
         entry["loop_bar"] = beats * 60.0 / bpm
     if best["clap"] is not None:
@@ -563,14 +683,15 @@ def _comfyforge_music(ctx: Context) -> dict:
         ctx.validation.append({"artifact": None, "id": "AUDIO-CLAP", "status": "NOT_TESTED",
                                "detail": "tag match off, or the sfx runtime (CLAP) is not installed"})
     entry["alternates"] = [
-        dict({"path": t["path"], "seed": t["seed"], "score": t["clap"]},
+        dict({"path": t["path"], "seed": t["seed"], "score": t["clap"], "checks": t.get("checks") or []},
              **({"clap": _clap_check(name, t["clap"], len(takes_made), "match to the tags")} if t["clap"] is not None else {}))
         for t in sorted((t for t in takes_made if t is not best), key=rank, reverse=True)]
     if not instrumental:
         entry["lyrics"] = {"artifact": name, "id": "AUDIO-LYRICS", "status": "NOT_TESTED",
                            "detail": "sung words are not checked; speech recognition is unreliable on singing"}
     ctx.report("music-generation.json", {"backend": how, "tags": tags, "instrumental": instrumental, "seconds": seconds,
-                                          "bpm": bpm, "key": key, "takes": takes_made, "best": best["path"]})
+                                          "bpm": bpm, "key": key, "tempo_tolerance": tolerance, "best": best["path"],
+                                          "takes": [{k: v for k, v in take.items() if k != "checks"} for take in takes_made]})
     ctx.outputs["audio_items"] = [entry]
     ctx.outputs["audio_kind"] = "music"
     return {"status": "PASS", "detail": f"{len(takes_made)} take(s) of {seconds:g} s through {how}"}

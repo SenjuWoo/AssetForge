@@ -314,8 +314,31 @@ def is_blender(executable) -> bool:
     return name in ("blender", "blender.exe")
 
 
+START_FAILED = 0xC0000142  # STATUS_DLL_INIT_FAILED: Windows ended the program before its own code ran
+START_RETRY_DELAY = 2.0
+START_FAILED_WITHIN = 30.0
+
+
 def run(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | None = None,
         isolate_python: bool = False, end_tree: bool = False) -> dict:
+    """_run_once, started a second time when Windows could not start the program (START_FAILED, at once and without a
+    word of output): it did nothing yet, and a full PC gives such an error once in a while."""
+    started = time.monotonic()
+    result = _run_once(cmd, timeout, cwd, env, isolate_python, end_tree)
+    if (result["returncode"] != START_FAILED or result["stdout"] or result["stderr"]
+            or time.monotonic() - started > START_FAILED_WITHIN):
+        return result
+    time.sleep(START_RETRY_DELAY)
+    result = _run_once(cmd, timeout, cwd, env, isolate_python, end_tree)
+    if result["returncode"] == START_FAILED and not result["stderr"]:
+        result["stderr"] = result["error"] = (
+            f"Windows could not start {Path(str(cmd[0])).name} (0xC0000142, tried twice): the PC is short of memory or "
+            "desktop resources, or is shutting down; close programs and run it again")
+    return result
+
+
+def _run_once(cmd, timeout: float = 120, cwd: Path | str | None = None, env: dict | None = None,
+              isolate_python: bool = False, end_tree: bool = False) -> dict:
     """Run a command with list arguments. Returns a result dict, never raises on
     a non-zero exit; callers decide what an exit code means.
 

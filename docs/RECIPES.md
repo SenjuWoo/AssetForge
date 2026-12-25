@@ -377,10 +377,15 @@ Sound effects from prompts. Input: `--input prompts=<file>` or `--set prompt=...
 | `seconds` | 3 | length, 0.5–30 |
 | `steps` | 100 | diffusion steps |
 | `cfg` | 4.0 | prompt guidance |
-| `takes` | 3 | attempts per prompt; CLAP picks the best |
+| `takes` | 3 | attempts per prompt; the best verdict wins, then the CLAP score. When the kind and the prompt match disagree about two takes, see [AUDIO.md](AUDIO.md) |
 | `loudness` | peak | `peak`, or a LUFS target |
 | finishing params | as above | |
-| `check` | true | run the CLAP prompt check |
+| `check` | true | run the CLAP check |
+| `kind` | (empty) | the kind of sound to hear; empty = read from the prompt. Names from the list (`wood_break`, `metal_hit`, `whoosh`; a wrong name is answered with all of them), your own words, or `off` for the prompt match alone. An entry of a JSON prompts file can carry its own `kind` |
+| `kind_top`, `kind_floor` | 3, 0.15 | a take passes when that kind is among the first `kind_top` (one more place for each further kind read from the prompt); under a score of `kind_floor` the place does not count by itself |
+| `match_floor` | 0.1 | under this prompt match a place in the list never makes a take pass |
+| `match_pass`, `match_warn` | 0.3, 0.2 | the prompt match that passes or warns when no kind is known |
+| `break_seconds`, `break_high` | 0.1, 0.3 | for a break: least seconds within 20 dB of the peak, and least share of energy above 200 Hz, before it is a WARNING |
 | `tail` | warn | a second hit after the sound has died away: `warn` flags it (`AUDIO-TAIL` WARNING), `trim` ends the one-shot at the quiet point before it with an 80 ms fade, `keep` skips the check |
 | `timeout` | 3600 | seconds for the whole batch; left at 3600 it grows to 120 s per take |
 
@@ -416,14 +421,16 @@ Songs and instrumentals from style tags, rendered by comfy-forge with the music 
 | `loop` | false | make a seamless loop from the full-level bars, with the last bar crossfaded into the first (`AUDIO-LOOP`) |
 | `variant` | (empty) | a music variant of the installed comfy-forge, whatever it offers; empty = comfy-forge's own default. A wrong name is answered with the list |
 | `steps`, `cfg` | variant default | sampler overrides |
-| `takes` | 2 | seeds tried. A take that fills the asked length beats one that stops early, and CLAP breaks ties |
+| `takes` | 2 | seeds tried; 3 to 4 give you a choice, since a take can miss the tempo or the metre. A take that fills the asked length beats one that stops early, with `loop=true` one at the asked tempo beats one that is off, and CLAP breaks ties |
+| `tempo_tolerance` | 1 | percent a take may be off `bpm` before `AUDIO-TEMPO` warns |
+| `notch` | false | take out the steady narrow tones measured from 9 to 20 kHz (`AUDIO-TONES`); needs numpy |
 | `seed` | 0 | base seed |
 | `backend` | auto | `auto` (running ComfyUI, else start one for the job), `running`, `start` |
 | `url` | (empty) | a specific ComfyUI API |
 | `loudness`, `sample_rate`, `channels` | -16, 48000, 2 | finishing for music |
 | other finishing params, `check`, `timeout` | as for the other audio recipes | |
 
-Steps: `comfyforge.music` → `audio.finish` → `asset.record`. Validation adds `AUDIO-CLAP` (needs the `sfx` runtime), `AUDIO-LENGTH` (WARNING when the take is under 90% of the asked length after trimming the trailing silence) and, with lyrics, `AUDIO-LYRICS` `NOT_TESTED`.
+Steps: `comfyforge.music` → `audio.finish` → `asset.record`. Validation adds `AUDIO-CLAP` (needs the `sfx` runtime), `AUDIO-LENGTH` (WARNING when the take is under 90% of the asked length after trimming the trailing silence), `AUDIO-TEMPO` and `AUDIO-TONES` (need numpy; off with `check=false`) and, with lyrics, `AUDIO-LYRICS` `NOT_TESTED`. The metre is not measured: check it by ear.
 
 ## `audio-music-edit`
 
@@ -533,7 +540,7 @@ assetforge engine-check assets/<asset>/outputs/hero-motion.glb
 
 ## `audio-process`
 
-Finish existing audio: one file, every audio file directly in a folder (`.wav .ogg .mp3 .flac .m4a .aac .opus .aif .aiff`), or the takes listed in an `audio-generation.json` / `music-generation.json` report. No model runs. The params are the finishing params, with `loudness` defaulting to `peak` and `tail` to `keep` (set `warn` or `trim` for one-shot effects; voice pauses would read as tail hits). Steps: `audio.source` → `audio.finish` → `asset.record`.
+Finish existing audio: one file, every audio file directly in a folder (`.wav .ogg .mp3 .flac .m4a .aac .opus .aif .aiff`), or the takes listed in an `audio-generation.json` / `music-generation.json` report. No model runs. The params are the finishing params, with `loudness` defaulting to `peak` and `tail` to `keep` (set `warn` or `trim` for one-shot effects; voice pauses would read as tail hits). `notch=true` takes steady narrow tones above 9 kHz out first (see `audio-music`); it needs about 3 s of sound to find them. Steps: `audio.source` → `audio.finish` → `asset.record`.
 
 ## Textures and sprites
 

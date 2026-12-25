@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.35.0 — 2026-12-25
+
+Generated sounds are judged by what they are, and music takes by the tempo they really play.
+
+### Added
+
+- `audio-sfx` also ranks each take against a fixed list of plain kinds of sound. A take passes when the kind the prompt asks for is among the first three, so a correct soft sound no longer fails and a wrong one no longer passes on its prompt match alone. A prompt that names several kinds needs all of them, and one whose kind cannot be told is judged as before. `kind=` names it yourself, `kind=off` turns it off.
+- For sounds that break, `audio-sfx` measures how long the take lasts near its peak and how much of it lies above 200 Hz, and warns about clicks and bass booms. The report holds kind, rank and both numbers, and every limit is a param. The limits come from one game's takes; they were not calibrated by listening.
+- `audio-sfx` waits for GPU memory another program holds, up to `ASSETFORGE_GPU_MEMORY_WAIT` seconds (300), then fails before it loads the model and names the programs on the card. No other program is touched. A stall in the middle of a batch names them too.
+- `audio-music` measures the tempo of each take beside the one asked (`AUDIO-TEMPO`, `tempo_tolerance=1` percent). It says "unknown" when no pulse stands out or half and double tempo are equally likely, and warns when the accents fit another tempo on the same grid better. With `loop=true` a take that holds the tempo is preferred.
+- `audio-music` reports steady narrow tones from 9 to 20 kHz (`AUDIO-TONES`). `notch=true`, also in `audio-process`, removes the ones it found and measures again.
+
+### Changed
+
+- `audio-sfx` keeps the take with the best verdict and then the best score, where it kept the best score. When one take has the kind of sound and another has the better prompt match, it warns and names both.
+- A program that Windows could not start (exit code 3221225794, before its own code ran) is started once more; when that fails too the job says so in words. A finished set of voice takes was lost to one such error in the last step.
+- The audio guide has the wording that gives a break and not a boom, planning times for a 16 GB card, and the advice to make 3 to 4 music takes and to check the metre by ear.
+
 ## 0.34.2 — 2026-12-25
 
 ### Fixed

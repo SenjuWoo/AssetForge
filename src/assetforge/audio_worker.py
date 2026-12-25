@@ -40,6 +40,9 @@ MODELS = {
     "clap": "laion/larger_clap_general",
 }
 
+# GPU memory a model was measured to need, in MiB; audio.run_worker waits for it before the worker starts.
+NEED_MIB = {"moss-sfx": 10500}
+
 NONVERBAL = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 
 
@@ -258,6 +261,24 @@ def signal_stats(audio, sr: int) -> dict:
     return {"seconds": round(seconds, 3), "peak": round(peak, 4), "clipped": round(clipped, 5), "quiet": round(quiet, 3), "f0": round(median_f0(audio, sr), 1)}
 
 
+def signal_measures(audio, sr: int) -> dict:
+    """Two cheap numbers that tell a break from what the model sometimes makes instead: the seconds a take spends
+    within 20 dB of its peak (4 ms steps; a click has next to none) and the share of its energy above 200 Hz
+    (a bass boom has little), leaving out the rumble under 35 Hz that small speakers do not play. soundkind.judge
+    reads them."""
+    import numpy as np
+
+    hop = max(1, int(0.004 * sr))
+    count = -(-len(audio) // hop)
+    if not count or not np.any(audio):
+        return {"seconds_within_20db": 0.0, "share_above_200hz": 0.0}
+    level = np.abs(np.pad(np.asarray(audio, dtype=np.float64), (0, count * hop - len(audio)))).reshape(count, hop).max(1)
+    power = np.abs(np.fft.rfft(audio)) ** 2
+    freqs = np.fft.rfftfreq(len(audio), 1 / sr)
+    high = float(power[freqs >= 200].sum() / max(power[freqs >= 35].sum(), 1e-20))
+    return {"seconds_within_20db": round(float((level > level.max() * 0.1).sum() * hop / sr), 3), "share_above_200hz": round(high, 3)}
+
+
 # A take whose loudest sample is under -40 dBFS is nearly empty: AUDIO-002
 # calls the same level silent, and finishing usually trims it to nothing.
 SILENT_PEAK = 0.01
@@ -446,7 +467,7 @@ class MossSFX:
         self.torch = torch
         dev = device()
         if dev == "cuda":
-            check_vram(request.setdefault("_result", {}), "MOSS-SoundEffect", 10500)
+            check_vram(request.setdefault("_result", {}), "MOSS-SoundEffect", NEED_MIB["moss-sfx"])
         self.pipe = MossSoundEffectPipeline.from_pretrained(MODELS["moss-sfx"], torch_dtype=torch.bfloat16 if dev == "cuda" else torch.float32, device=dev)
         if dev == "cuda":
             # The DiT loads in float32 and runs under bf16 autocast, which
@@ -536,6 +557,30 @@ class Clap:
         text = text / text.norm(dim=-1, keepdim=True)
         sound = sound / sound.norm(dim=-1, keepdim=True)
         return round(float((text * sound).sum()), 4)
+
+    def _text(self, prompts: list[str]):
+        import torch
+
+        words = self.proc(text=prompts, return_tensors="pt", padding=True).to(self.dev)
+        with torch.inference_mode():
+            text = self.model.get_text_features(input_ids=words["input_ids"], attention_mask=words["attention_mask"])
+        return text / text.norm(dim=-1, keepdim=True)
+
+    def kinds(self, texts: dict, audio, sr: int) -> dict:
+        """Similarity of one take with every kind of sound in `texts` ({name: description}); the words are read once."""
+        import torch
+
+        if getattr(self, "_kinds", (None,))[0] != texts:
+            self._kinds = (dict(texts), self._text(list(texts.values())))
+        if sr != self.SR:
+            import torchaudio
+
+            audio = torchaudio.functional.resample(torch.from_numpy(audio), sr, self.SR).numpy()
+        heard = self.proc(audios=[audio], sampling_rate=self.SR, return_tensors="pt").to(self.dev)
+        with torch.inference_mode():
+            sound = self.model.get_audio_features(input_features=heard["input_features"], is_longer=heard.get("is_longer"))
+        sound = sound / sound.norm(dim=-1, keepdim=True)
+        return {name: round(float(value), 4) for name, value in zip(texts, (self._kinds[1] @ sound.T).squeeze(1).tolist())}
 
 
 # --------------------------------------------------------------------- jobs
@@ -708,6 +753,13 @@ def sfx_job(request: dict, result: dict) -> None:
     for item, take, audio, sr in made:
         if clap:
             take["clap"] = clap.similarity(item["text"], audio, sr)
+            if request.get("kinds") and not result.get("kinds_error"):
+                # The order of the kinds is a second opinion; without it the prompt match decides alone, as it always did.
+                try:
+                    take["kinds"] = clap.kinds(request["kinds"], audio, sr)
+                    take["signal"] = signal_measures(audio, sr)
+                except Exception as exc:  # noqa: BLE001 - never lose the takes over a check
+                    result["kinds_error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
         stats = take["stats"]
         # A whoosh or a click is mostly silence by nature, so quiet share only
         # counts when the take is nearly empty; prompt match decides.

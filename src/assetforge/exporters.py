@@ -260,7 +260,7 @@ def _ceiling(settings: dict) -> float:
 
 
 # Checks `validate` recomputes from the files. Every other recorded check
-# (BLENDER-QA*, TEARDOWN-*, AUDIO-ASR/CLAP/LENGTH/LOOP/LYRICS/LISTEN) can only
+# (BLENDER-QA*, TEARDOWN-*, AUDIO-ASR/CLAP/LENGTH/LOOP/LYRICS/TEMPO/TONES/LISTEN) can only
 # come from the run that made the asset, so it is carried over unchanged.
 RECOMPUTED_PREFIXES = ("GLB-", "IMG-", "ASSET-", "PAGE-", "VIDEO-", "DATA-", sides.CHECK)
 RECOMPUTED_AUDIO = {f"AUDIO-00{n}" for n in range(1, 7)}

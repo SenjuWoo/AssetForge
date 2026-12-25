@@ -3,7 +3,7 @@
 - Project root: `.` (this file's directory; one owner shared by every agent).
 - Project name: `AssetForge`.
 - Active source: `.` — the repository root is the source. No version-stamped source snapshots; Git commits and tags carry releases.
-- Versioning: SemVer. `VERSION` and `CHANGELOG.md` are the record; current version is `0.34.2`.
+- Versioning: SemVer. `VERSION` and `CHANGELOG.md` are the record; current version is `0.35.0`.
 - CharBaby is an optional, WIP external provider. Its environment, pose model and MPFB library stay in the ignored `.tools/charbaby/` or the selected provider root.
 - Repository: `https://github.com/SenjuWoo/AssetForge` (public, MIT), remote `origin`, default branch `main`. Releases are GitHub releases with an `AssetForge-<version>.zip` asset built from the tag by the `release` workflow (`scripts/build_release.py`), with `SHA256SUMS`, `MANIFEST.json`, `RECEIPT.json` and an attestation.
 - Publication: maintained repository. Push and release only after the full local suite passes and hosted CI is green on the exact commit.

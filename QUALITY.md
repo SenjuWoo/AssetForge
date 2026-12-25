@@ -4,22 +4,22 @@ How good this version really is, from evidence gathered on this version. Nothing
 record: a score expires with its version, and what was not run again is listed as not checked. A score is a finding,
 not a target or a ceiling; raise or lower it when you have better evidence.
 
-Version: 0.34.2
+Version: 0.35.0
 Commit: 80722c407c1d4244de2804491cfedea731724d0c
 Date: 2026-12-25
-Assessor: owner session (Opus 5.6), from command runs and measurements, and a separate check of the whole change
+Assessor: owner session (Opus 5.6), from command runs and measurements; the separate check of this change is still to come
 Verdict: usable-with-gaps
 Bar: what an expert gets by driving the models, Blender and the engines by hand: AssetForge must not make a result worse or a new model wait, and must say truthfully what was checked
 
 | Dimension | Score | Evidence |
 |---|---|---|
-| Works as asked (every requested feature, end to end) | 4 | run: `engine-check` with good and broken GLBs on the real Godot 4.8, Unity 6000.7.1f1 and Unreal 5.9.0, each loaded again in a second process, with the right verdict and exit code. run: `blender-flatten` with a 1024 px bake on Blender 5.3.1, then an export for each engine: Unreal's normal map is the exact green inverse of the baked one, Unity's and Godot's are the baked one unchanged. Gap: no lit picture inside an engine |
-| Not limiting newer models | 4 | file: a project profile can set the four things the export now decides (`normal_map`, `packed_mask`, `collision`, `gltf`), so a newer engine needs no new release; a GLB is refused only for an extension the engine cannot read, with the way out in the message |
-| Output quality (look, feel, sound, craft against the bar) | 3 | seen: the ten sides, the wireframe, the reference beside its side and the seven QA views, rendered by the real Blender for a baked crate and the example sword; the sheets show every side as named. No model, picture or sound was generated for this version, so how often real generated models are flagged wrongly is unknown |
-| Robustness (errors, edge cases, bad input) | 4 | run: a scene with a destroyed picture inside passed `validate` and the real Unity until 0.34.2; now it is a `FAIL` and a warning. cmd: `test_upgrade_process` 52, `test_engine_check` 50, `test_exporters` 84, `test_engines` 30, `test_texture` 22 and the other changed files OK here, the engine ones against the real engines; the whole suite runs on hosted CI for the released commit. An engine that does not start, crashes or runs out of time is `NOT_TESTED`, never a fault of the file |
+| Works as asked (every requested feature, end to end) | 3 | cmd: `audio-sfx`, `audio-music` and `audio-process` ran through the command line with stand-in models: the take of the asked kind wins over a better prompt match, the take at the asked tempo wins for a loop, and the notch empties `AUDIO-TONES`. run: `audio-sfx` with the real MOSS and CLAP models, two prompts with two takes each in 1 min 44 s: a snapping plank ranks first of 35 kinds in both takes, a footstep (no kind of its own) is judged by the prompt match |
+| Not limiting newer models | 4 | cmd: a test changes each limit of the new verdicts and sees the verdict change; `kind` takes a description of one's own; `kind=off` and `ASSETFORGE_GPU_MEMORY_WAIT=0` go back to the old way. No tone frequency is built in |
+| Output quality (look, feel, sound, craft against the bar) | 3 | run: tempo and tones measured on 25 finished music takes; the tempo agrees with an independent measurement within 0.3 % on 17 of them, and the notch left 0, 0, 2 and 2 of 24, 1, 33 and 21 tones in four. run: the kind rule replayed on 360 finished effects of a game with their stored scores and prompts, against that project's own choice: of 338 takes it kept, 300 pass (253 by the prompt match alone) and 6 fail (18); of 22 it dropped, 3 pass (5). The rule's idea and that choice come from the same project, so this is no independent proof. run: 109 made-up loops: of 46 asked at their own tempo 44 pass and 2 are unknown, and none of 63 asked at another one passes; verdicts on 25 real takes are as before. Nobody listened |
+| Robustness (errors, edge cases, bad input) | 4 | cmd: `test_audio_takes` 26 OK: a full card, one that frees up, one that does not answer and one that is too small; noise, a held chord and silence have no tempo; a CLAP failure loses no take. `test_start_retry` 4 OK: a program Windows could not start is started once more, any other failure is not. `test_audio` 56, `test_audit_regressions` 30, `test_fleet_surface` 24 and the music editing tests OK. The whole suite has not run on this version |
 | Code and data health (structure, no dead or copied leftovers) | 4 | cmd: `ruff check src tests scripts --select E9,F` clean. Gap: `cli.py`, `providers.py` and `adapters.py` are about 2,000 lines each |
 | Install, docs and packaging (a stranger can use it) | 4 | CI installs the zip on a clean Windows runner. 0.34.0 went out with one code-scanning alert open (a file name that held the export up); 0.34.1 fixed it, a test times every name rule and the release waits for the code scan. Gap: `engine-check --engine unity` needs an active Unity licence, which only its owner can switch on |
-| Evidence (what was really run or seen, not assumed) | 3 | run: everything named above. A separate check ran the change against its description, the real engines and its own broken files; it found eight faults (a normal map with atlas padding left unturned, a mask that took another file's name, import notes that ignored a project profile, five sentences or names), and two more found some twenty in how normal maps are recognised and recorded (a blue button taken for a normal map, `RockNormalGL.png` not read as a name, one direction recorded for two maps, a map turned twice when a package became a source again); all fixed, the code ones with a test that fails on the version before. A random test then exported 1,000 sets of maps with known directions through chains of the three engines and compared every claim of a package with its pixels: 0 faults, while it finds some in two earlier drafts within 25 sets. The recognition was also run on 120 normal maps of a real game and of Unity's samples: every one stored as colour vectors is known, except four damaged conversions that lean as a whole; of ten one-colour blue buttons eight are not, and two are, because their blue is almost exactly that of an empty normal map. A blue colour gradient named `_normal_gl` or `_normal_dx` can still pass for one. The full local gate was not run for this version; see below |
+| Evidence (what was really run or seen, not assumed) | 3 | run: everything named above; the three new command-line tests fail on 0.34.2. The limits for sound kinds and breaks come from another project's notes and were not measured again |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small
 gaps, 5 matches the bar. A 4 or 5 needs evidence from running, seeing or
@@ -27,6 +27,8 @@ comparing the result, not from reading the code. The verdict can be no better
 than the lowest score allows.
 
 ## Weakest points
+- `audio-sfx` reads the kind of sound from the prompt's words. An unusual wording is judged by the prompt match alone; a misread one can cost a good take its PASS (never more than a WARNING), or pass a wrong one when no take passes the prompt match; when one does, the result is a WARNING that names both takes. The list has no kind for rain, footsteps, fire or thunder: those go by the prompt match.
+- The metre of a music take is not measured.
 - `engine-check` proves import and load, not how the asset looks in the engine.
 - The QA gate's material sheet shows Blender's viewport colours: a procedural material is grey there. `look` after `blender-flatten` shows the real one.
 - `MESH-SIDES` flags intended contact, such as a cord sunk into a hilt, as `parts-cross`; the judge settles it in the note.
@@ -35,6 +37,8 @@ than the lowest score allows.
 - Terrain has thermal erosion only.
 
 ## Not checked
+- A take of the wrong kind from the real models (only right ones came out); the wait for GPU memory on a card that is really full; `audio-music` with a real backend.
+- Engine imports, Blender recipes and exports on this version: their code is unchanged since 0.34.2, where they were run.
 - The full local gate with Blender, GIMP, Godot, Unreal and local speech in one go. Last run whole on 0.32.1; the motion and music code is unchanged since.
 - Unity 2022.3 and 2021.3: the glTFast release for them is chosen from the packages' own data.
 - Unity's answer to a missing licence, with a real missing licence.

@@ -216,6 +216,19 @@ def first_event(ffmpeg: str, src: Path, out: Path, fade: float = TAIL_FADE) -> d
     return result
 
 
+# Hz between the points where a notch takes 3 dB; 5 Hz from its middle it takes 1.4 dB, 25 Hz away 0.06 dB.
+NOTCH_WIDTH = 6.0
+NOTCH_MOST = 400        # a Windows command line ends at about 32,000 characters
+
+
+def notch(ffmpeg: str, src: Path, out: Path, tones: list[float], width: float = NOTCH_WIDTH) -> None:
+    """Take steady tones out of a sound, one narrow filter each, and leave its level, length and timing alone. `out` is
+    a 32-bit float WAV at the source's rate, a stage for more work rather than a finished file."""
+    filters = ["aformat=sample_fmts=dblp", *(f"bandreject=f={hz:.2f}:width_type=h:width={width:g}" for hz in tones[:NOTCH_MOST])]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _run([ffmpeg, "-v", "error", "-y", "-i", str(src), "-vn", "-af", ",".join(filters), "-c:a", "pcm_f32le", str(out)])
+
+
 def _write(ffmpeg: str, src: Path, out: Path, filters: str | None = None, extra: list[str] | None = None) -> None:
     codec = _codec(out)
     out.parent.mkdir(parents=True, exist_ok=True)

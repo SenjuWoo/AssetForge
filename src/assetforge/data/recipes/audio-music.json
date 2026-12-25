@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "audio-music",
   "title": "Make a music track or loop from tags (and lyrics) through comfy-forge",
-  "description": "Renders songs or instrumentals through comfy-forge's ComfyUI with whichever music model that release prefers (variant= picks another it has): describe the style in tags (genre, mood, instruments, production), optionally give lyrics with [Verse]/[Chorus] tags or a lyrics file; with no lyrics the track is instrumental. Uses a running ComfyUI (8188 or SwarmUI's 7820-7832) or, with backend=auto, starts comfy-forge's ComfyUI headless for the job and stops it after. Each take gets its own seed; CLAP scores each against the tags when the sfx runtime is installed, and the best is trimmed, levelled (-16 LUFS, stereo) and encoded. With loop=true the track is cut to whole bars and its last bar crossfaded into its first, so it repeats without a seam.",
+  "description": "Renders songs or instrumentals through comfy-forge's ComfyUI with whichever music model that release prefers (variant= picks another it has): describe the style in tags (genre, mood, instruments, production), optionally give lyrics with [Verse]/[Chorus] tags or a lyrics file; with no lyrics the track is instrumental. Uses a running ComfyUI (8188 or SwarmUI's 7820-7832) or, with backend=auto, starts comfy-forge's ComfyUI headless for the job and stops it after. Each take gets its own seed; CLAP scores each against the tags when the sfx runtime is installed, the tempo of each is measured beside the bpm asked (the model does not always hold it, nor the metre), and the best is trimmed, levelled (-16 LUFS, stereo) and encoded. With loop=true the track is cut to whole bars and its last bar crossfaded into its first, so it repeats without a seam.",
   "input": {
     "name": "lyrics",
     "kind": "file",
@@ -127,6 +127,16 @@
     "check": {
       "type": "boolean",
       "default": true
+    },
+    "tempo_tolerance": {
+      "type": "string",
+      "default": "1",
+      "description": "percent a take may be off the bpm asked before AUDIO-TEMPO warns"
+    },
+    "notch": {
+      "type": "boolean",
+      "default": false,
+      "description": "take out the steady narrow tones measured from 9 to 20 kHz; needs numpy"
     },
     "timeout": {
       "type": "integer",

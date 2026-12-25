@@ -24,7 +24,7 @@ from helpers import ROOT, run_cli
 
 sys.path.insert(0, str(ROOT / "src"))
 
-from assetforge import audio, audio_worker, providers  # noqa: E402
+from assetforge import audio, audio_worker, musiccheck, providers  # noqa: E402
 
 FFMPEG = providers.get("ffmpeg").get("path")
 
@@ -87,6 +87,11 @@ elif job in ("speech", "sfx"):
             silent = "mute" in item["name"] or ("hush" in item["name"] and last)
             p = out / "takes" / f"{item['name']}-take{k + 1}.wav"; tone(p, amp=0.0 if silent else 0.25, second="slam" in item["name"])
             takes.append({"seed": k + 1, "path": str(p), "score": float(k), "clap": 0.31 + 0.01 * k})
+            if "beam" in item["name"] and req.get("kinds"):
+                # Every take matches the prompt; only the first is wood breaking, the last is a click and the best match.
+                heard = [{"wood_break": 0.4}, {"thud": 0.4}, {"click": 0.4}][k % 3]
+                takes[-1].update(kinds={n: heard.get(n, 0.02 if n == "wood_break" else 0.1) for n in req["kinds"]},
+                                 signal={"seconds_within_20db": 0.4, "share_above_200hz": 0.7})
         entry = {"name": item["name"], "text": item["text"], "best": takes[-1]["path"], "seed": takes[-1]["seed"], "score": 1.0, "takes": takes}
         if job == "speech" and req.get("asr"):
             entry.update(asr_text=item["text"], asr_similarity=None if item["text"].startswith("(") else 0.95)
@@ -570,6 +575,32 @@ class Recipes(unittest.TestCase):
         self.assertEqual(clap[0]["status"], "PASS")
         self.assertEqual(manifest["primary"]["audio"].rsplit("/", 1)[-1], "door.wav")
 
+    def test_sfx_keeps_the_take_that_is_the_asked_kind_of_sound(self):
+        payload = self.run_recipe("audio-sfx", "--set", "prompt=a wooden beam cracks and splinters", "--set", "name=beam", "--set", "takes=3")[1]
+        manifest, folder = self.manifest(payload)
+        check = {c["id"]: c for c in manifest["validation"]}["AUDIO-CLAP"]
+        self.assertEqual(check["status"], "PASS", check["detail"])
+        self.assertIn("wood_break number 1 of", check["detail"])
+        report = folder / "outputs" / "audio-generation.json"
+        item = json.loads(report.read_text(encoding="utf-8"))["items"][0]
+        self.assertTrue(item["best"].endswith("take1.wav"), item["best"])      # take 3 has the best score
+        self.assertEqual([t["judged"]["status"] for t in item["takes"]], ["PASS", "WARNING", "WARNING"])
+        self.assertEqual((item["takes"][0]["judged"]["kind"], item["takes"][0]["judged"]["rank"]), ("wood_break", 1))
+        self.assertEqual(item["takes"][0]["signal"]["share_above_200hz"], 0.7)
+        # Finishing the same takes again repeats the verdict, not a new one from the prompt match.
+        again = self.run_recipe("audio-process", "--input", f"source={report}")[1]
+        self.assertEqual({c["id"]: c["detail"] for c in self.manifest(again)[0]["validation"]}["AUDIO-CLAP"], check["detail"])
+
+    def test_sfx_limits_and_kind_belong_to_the_caller(self):
+        run = ("audio-sfx", "--set", "prompt=a wooden beam cracks", "--set", "name=beam", "--set", "takes=1")
+        long = self.run_recipe(*run, "--set", "break_seconds=0.5")[1]
+        self.assertEqual({c["id"]: c["status"] for c in self.manifest(long)[0]["validation"]}["AUDIO-CLAP"], "WARNING")
+        off = self.run_recipe(*run, "--set", "kind=off")[1]
+        self.assertIn("prompt match 0.31", {c["id"]: c["detail"] for c in self.manifest(off)[0]["validation"]}["AUDIO-CLAP"])
+        for bad in ("kind=wood_brake", "kind_top=99", "match_warn=0.5"):
+            result, _ = self.run_recipe(*run, "--set", bad)
+            self.assertEqual(result.returncode, 6, (bad, result.stderr))
+
     def test_a_stray_second_hit_is_flagged_and_tail_trim_cuts_it(self):
         prompts = self.root / "sfx.txt"
         prompts.write_text("slam: a heavy door slams\ndoor: a door creaks\n", encoding="utf-8")
@@ -732,6 +763,11 @@ playing = total // 2 if a.seed % 2 == 0 else total
 frames = bytearray()
 for n in range(total):
     v = 0.3 * math.sin(2 * math.pi * 220 * n / rate) if n < playing else 0.0
+    if "beat" in a.tags:
+        # A clear beat at 125 bpm whatever is asked (odd seed), or at the tempo asked (even seed), with a thin tone on top.
+        bpm = 125 if a.seed % 2 else float(a.bpm)
+        t = n / rate % (60 / bpm)
+        v = 0.5 * math.sin(2 * math.pi * 200 * t) * math.exp(-t * 60) + 0.004 * math.sin(2 * math.pi * 12345 * n / rate)
     frames += struct.pack("<h", int(v * 32767)) * 2
 dest = os.path.join(a.out, f"comfy-forge_{a.seed:05d}.wav")
 with wave.open(dest, "wb") as w:
@@ -836,6 +872,32 @@ class Music(unittest.TestCase):
         entry = next(iter(sounds.values()))["sounds"][0]
         self.assertTrue(entry["stream"])
         self.assertEqual(entry["name"], "mymod:tavern_theme/tavern_theme")  # group from the asset name, file from the line name
+
+    @unittest.skipIf(musiccheck.numpy_missing(), "numpy is not installed")
+    def test_tempo_and_tones_of_every_take_are_measured(self):
+        with _StubComfy() as comfy:
+            result = run_cli(["run", "audio-music", "--set", "tags=a steady beat", "--set", "seconds=12", "--set", "bpm=120", "--set", "loop=true",
+                              "--set", "name=beat", "--set", "backend=running", "--set", f"url={comfy.url}", "--json"], self.project, self.env)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        folder = next((self.project / "assets").glob("beat-*"))
+        report = json.loads((folder / "outputs" / "music-generation.json").read_text(encoding="utf-8"))
+        first, second = (take["tempo"] for take in report["takes"])
+        self.assertEqual(first["asked"], 120)
+        self.assertAlmostEqual(first["near_asked"]["bpm"], 125, delta=0.3)
+        self.assertAlmostEqual(second["near_asked"]["bpm"], 120, delta=0.3)
+        self.assertTrue(report["best"].endswith("00018.wav"), report["best"])       # the loop is cut to the tempo asked
+        self.assertEqual([round(t["hz"]) for t in report["takes"][0]["tones"]], [12345])
+        checks = {c["id"]: c for c in json.loads((folder / "asset.json").read_text(encoding="utf-8"))["validation"]}
+        self.assertEqual(checks["AUDIO-TEMPO"]["status"], "PASS", checks["AUDIO-TEMPO"]["detail"])
+        self.assertEqual(checks["AUDIO-TONES"]["status"], "WARNING")
+        # The same takes finished again with the notch: the tone goes, the tempo verdict stays.
+        again = run_cli(["run", "audio-process", "--input", f"source={folder / 'outputs' / 'music-generation.json'}", "--set", "notch=true", "--set", "format=wav",
+                         "--json"], self.project, self.env)
+        self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
+        manifests = [json.loads(p.read_text(encoding="utf-8")) for p in (self.project / "assets").glob("*/asset.json")]
+        checks = [c for m in manifests if "audio-process" in json.dumps(m) for c in m["validation"] if c["id"] in ("AUDIO-TEMPO", "AUDIO-TONES")]
+        self.assertEqual({c["id"]: c["status"] for c in checks}, {"AUDIO-TEMPO": "PASS", "AUDIO-TONES": "PASS"}, checks)
+        self.assertEqual(len(checks), 2)
 
     def test_loop_through_the_recipe(self):
         with _StubComfy() as comfy:
