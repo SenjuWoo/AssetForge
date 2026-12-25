@@ -5,9 +5,9 @@ record: a score expires with its version, and what was not run again is listed a
 not a target or a ceiling; raise or lower it when you have better evidence.
 
 Version: 0.35.0
-Commit: 62eff05d1d2f3c532ecd5a165d24e44736377c2e
+Commit: 518b41d8273261cc6840844dd35caad3f22c1539
 Date: 2026-12-25
-Assessor: owner session (Opus 5.6), from command runs and measurements; a separate checker went over the change three times and named 8, 5 and 3 faults, all fixed
+Assessor: owner session (Opus 5.6), from command runs and measurements; a separate checker went over the change four times: 8, 5 and 3 faults, all fixed, then none that stops a release; its last remark on the tempo check was fixed after that and is covered by a test
 Verdict: usable-with-gaps
 Bar: what an expert gets by driving the models, Blender and the engines by hand: AssetForge must not make a result worse or a new model wait, and must say truthfully what was checked
 
