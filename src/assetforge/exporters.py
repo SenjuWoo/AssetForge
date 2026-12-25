@@ -474,7 +474,7 @@ def _file(value) -> str:
 
 # What a file or a record may call a map that is not an ORM texture, and a file that is one.
 OTHER_MAP = re.compile(r"colou?r|albedo|diffuse|emissi|height|displace|opacity", re.I)
-ORM_FILE = re.compile(r"(?:^|[^a-z])orm(?:[-_ .]?(?:\d+k?|map|tex(?:ture)?))*$", re.I)  # crate_ORM, crate_orm_2k; not orm-dragon
+ORM_FILE = re.compile(r"(?:^|[^a-z])orm(?:[-_ .]|\dk?|map|tex(?:ture)?)*$", re.I)  # crate_ORM, crate_orm_2k; not orm-dragon
 
 
 def _direction(value, kind: str = "") -> str:

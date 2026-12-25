@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.1 — 2026-12-25
+
+### Fixed
+
+- A picture whose name starts with `orm` and goes on with a long row of digits held an export up, for 5 seconds with 26 digits and twice as long for each one more. Such names are read at once now.
+
 ## 0.34.0 — 2026-12-25
 
 A package fits the engine it is exported for, and all three engines prove the import. Run on Godot 4.8, Unity 6000.7 and Unreal Engine 5.9.

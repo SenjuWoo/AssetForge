@@ -850,6 +850,21 @@ class EngineTextureTests(unittest.TestCase):
                 self.assertEqual(sha256_file(self._packaged(result, "h.png")), sha256_file(asset.path("outputs", "h.png")))
                 self.assertEqual(self._record(result)["normal_convention"], "directx")
 
+    def test_a_long_name_is_read_at_once(self):
+        import re
+        import time
+
+        for name in ("crate_ORM", "crate_orm_2k", "orm2kmap", "crate-orm.texture", "ORM map 4K"):
+            self.assertTrue(exporters.ORM_FILE.search(name), name)
+        rules = [rule for module in (exporters, texture) for rule in vars(module).values() if isinstance(rule, re.Pattern)]
+        self.assertGreater(len(rules), 4)
+        start = time.perf_counter()
+        for word in ("orm", "normal", "nrm_", "a_n_", "T_Rock"):
+            for tail in ("0", "0k", "map", "_", "tex", "gl", "- ", "N", "aB"):
+                for rule in rules:
+                    rule.search(word + tail * 2000 + "!x")
+        self.assertLess(time.perf_counter() - start, 5)
+
     def test_no_map_of_a_record_is_lost_when_its_kind_changes(self):
         record = {"maps": {"normal_gl": "a.png", "normal_dx": "b.dds"}, "normal_convention": {"normal_gl": "opengl", "normal_dx": "opengl"}}
         result = exporters.export(self.project, self._several(record, self._normals("a.png", "b.dds")), "unreal")
