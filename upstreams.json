@@ -70,7 +70,7 @@
       "id": "eyeproof",
       "kind": "manual",
       "source": "Ultimate AI Starter Bundle, visual-verification skill",
-      "tested": "1.1.0",
+      "tested": "1.2.0",
       "adopt": "docs/PROVIDERS.md",
       "note": "`eyeproof model` behind MESH-SIDES; called when it is on PATH, never installed from here."
     },

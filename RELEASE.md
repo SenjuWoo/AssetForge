@@ -34,7 +34,7 @@ published gets a new patch version: never move a published tag or replace a publ
    ```
 
    The `release` workflow checks the tag against `VERSION` and the changelog, confirms CI is green
-   on the commit, builds `AssetForge-<version>.zip` twice from the tag, attests it and publishes it
+   on the commit and no code-scanning alert is open, builds `AssetForge-<version>.zip` twice from the tag, attests it and publishes it
    with `SHA256SUMS`, `MANIFEST.json` and `RECEIPT.json`. The release body is the changelog entry.
 
 4. **Verify what was published**: download the zip, compare its SHA-256 with `SHA256SUMS` and with

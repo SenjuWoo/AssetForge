@@ -18,6 +18,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      security-events: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,6 +39,19 @@ jobs:
           test -n "${run_id}" || { echo "no ci run for ${GITHUB_SHA}; push the commit to main first"; exit 1; }
           gh run watch "${run_id}" --repo "${GITHUB_REPOSITORY}" --exit-status --interval 20 > /dev/null
           test "$(gh run view "${run_id}" --repo "${GITHUB_REPOSITORY}" --json conclusion --jq .conclusion)" = "success"
+      - name: The code scan of the tagged commit found nothing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GitHub scans each commit on main beside ci: wait for that scan, then main may hold no open alert.
+          for _ in $(seq 60); do
+            scan="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow CodeQL --commit "${GITHUB_SHA}" --json conclusion --jq '.[0].conclusion')"
+            test -n "${scan}" && break
+            sleep 10
+          done
+          test "${scan}" = "success" || { echo "the scan of ${GITHUB_SHA} says '${scan}'"; exit 1; }
+          open="$(gh api "repos/${GITHUB_REPOSITORY}/code-scanning/alerts?state=open&ref=refs/heads/main" --jq '.[] | "\(.rule.id) \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line)"')"
+          test -z "${open}" || { echo "open code-scanning alerts, fix or dismiss them first:"; echo "${open}"; exit 1; }
       - name: Build the archive twice
         run: python scripts/build_release.py "${GITHUB_REF_NAME}" --out release
       - name: Attest provenance
