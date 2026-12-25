@@ -444,8 +444,10 @@ def normal_check(image) -> dict:
     return {"status": "PASS", "detail": detail}
 
 
-# How a file name says "normal map" (rock_normal, rock-nrm-2k, RockNormalGL) and which way its green points.
-NORMAL_NAME = re.compile(r"(?:^|[^a-z]|(?-i:(?<=[a-z0-9])(?=N)))(?:normals?|nrm|nor)(?:[-_ ]?map)?(?:gl|dx|opengl|directx)?(?=$|[^a-z])", re.I)
+# How a name says "normal map" (rock_normal, rocknormal, rock-nrm-2k, RockNormalGL, normalTexture, T_Rock_N_GL; not
+# height_normalized) and which way its green points.
+NORMAL_NAME = re.compile(r"(?:(?:normals?|(?:^|[^a-z]|(?-i:(?<=[a-z0-9])(?=N)))(?:nrm|nor))(?:[-_ ]?map)?(?:gl|dx|opengl|directx)?(?=$|[^a-z]|(?-i:(?<=[a-z])(?=[A-Z])))"
+                         r"|(?:^|[^a-z])n[-_ ]?(?:gl|dx|opengl|directx)(?=$|[^a-z]))", re.I)
 GREEN_NAME = {convention: re.compile(rf"(?:^|[^a-z]|(?:normals?|nrm|nor)(?:map)?)({words})(?=$|[^a-z])", re.I)
               for convention, words in (("opengl", "opengl|gl"), ("directx", "directx|dx"))}
 
@@ -493,7 +495,7 @@ def name_saying(stem: str, convention: str) -> str:
 
 def same_but_green(stem: str) -> str:
     """What two names share that differ only in the direction they say: Rock_NormalOpenGL, rock_normal_dx, rock_normal."""
-    return re.sub(r"[-_ ]", "", name_saying(stem, "opengl")).lower()
+    return re.sub(r"[- ]|(?<=[a-z0-9])(?=[A-Z])", "_", name_saying(stem, "opengl")).lower()
 
 
 def _straight_up(means, spreads) -> bool:

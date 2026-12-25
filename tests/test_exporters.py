@@ -795,7 +795,7 @@ class EngineTextureTests(unittest.TestCase):
         name = "rock_normal_gl.png"
         for file, data, held in (("rock.mat", b"normal = rock_normal_gl.png", True), ("rock.mat", "normal = Rock_Normal_GL.png".encode("utf-16"), True),
                                  ("rock.mat", "x normal = Rock_Normal_GL.png".encode("utf-16-le"), True), ("rock.mat", b"\1" + name.encode("utf-16-be"), True),
-                                 ("rock.mat", b"normal = wood-rock_normal_gl.png", False), ("scene.json", b'{"map": "rock_normal_gl.png"}', True)):
+                                 ("rock.mat", b"normal = wood-rock_normal_gl.png", False)):
             with self.subTest(data=data):
                 result = exporters.export(self.project, self._several({}, self._normals(name), [(file, data)]), "unreal")
                 found = checks_of(result, "TEXTURE-NORMAL")[0]
@@ -839,6 +839,41 @@ class EngineTextureTests(unittest.TestCase):
         result = exporters.export(self.project, self._several({"maps": {"normal": gl}}, self._normals(gl, dx)), "unreal")
         self.assertEqual(self._record(result), {"maps": {"normal": "rock_normal_dx-2.png"}, "normal_convention": "directx"})
 
+    def test_another_map_of_a_record_is_never_turned(self):
+        from PIL import Image
+
+        for kind in ("height_normalized", "normalizedHeight", "NORMALIZED"):
+            with self.subTest(kind=kind):
+                asset = self._several({"maps": {"normal": "n.png", kind: "h.png"}, "normal_convention": "opengl"},
+                                      {**self._normals("n.png"), "h.png": Image.new("L", (32, 32), 90)})
+                result = exporters.export(self.project, asset, "unreal")
+                self.assertEqual(sha256_file(self._packaged(result, "h.png")), sha256_file(asset.path("outputs", "h.png")))
+                self.assertEqual(self._record(result)["normal_convention"], "directx")
+
+    def test_no_map_of_a_record_is_lost_when_its_kind_changes(self):
+        record = {"maps": {"normal_gl": "a.png", "normal_dx": "b.dds"}, "normal_convention": {"normal_gl": "opengl", "normal_dx": "opengl"}}
+        result = exporters.export(self.project, self._several(record, self._normals("a.png", "b.dds")), "unreal")
+        self.assertEqual({item["artifact"]: item["status"] for item in checks_of(result, "TEXTURE-NORMAL")}, {"a.png": "PASS", "b.dds": "WARNING"})
+        self.assertEqual(self._record(result), {"maps": record["maps"], "normal_convention": {"normal_gl": "directx", "normal_dx": "opengl"}})
+
+    def test_maps_that_do_not_belong_together_are_no_pair(self):
+        for up, down in (("tile_1_normal_gl.png", "tile1_normal_dx.png"), ("wall_1_1_normal_gl.png", "wall_11_normal_dx.png")):
+            result = exporters.export(self.project, self._several({}, self._normals(up, down)), "unreal")
+            self.assertEqual([item["path"] for item in result["files"] if "converted_from" in item], [f"textures/{up.replace('_gl', '_dx')}"])
+        self.assertEqual(len({texture.same_but_green(name) for name in ("RockNormalGL", "rock_normal_dx", "Rock-Normal", "rock normal DirectX")}), 1)
+
+    def test_a_padded_map_is_known_by_every_spelling_of_its_name(self):
+        from PIL import Image
+
+        for padding in ((0, 0, 0, 0), (128, 128, 128, 255)):
+            picture = Image.new("RGBA", (96, 96), padding)
+            picture.paste(self._normals("x")["x"], (4, 4))
+            for name in ("rocknormal_gl.png", "ROCKNORMALGL.png", "T_ROCKNORMAL_GL.png", "T_Rock_N_GL.png", "RockNormalTexture_GL.png"):
+                with self.subTest(name=name, padding=padding):
+                    result = exporters.export(self.project, self._several({}, {name: picture}), "unreal")
+                    self.assertEqual([item["status"] for item in checks_of(result, "TEXTURE-NORMAL")], ["PASS"])
+                    self.assertEqual(len([item for item in result["files"] if "converted_from" in item]), 1)
+
     def test_a_record_never_says_more_than_is_true(self):
         for record, files, expected in (
                 # kinds as three.js writes them
@@ -861,6 +896,14 @@ class EngineTextureTests(unittest.TestCase):
         result = exporters.export(self.project, asset, "unreal")
         self.assertEqual(json.loads(self._packaged(result, "other.json").read_text(encoding="utf-8")),
                          {"maps": {}, "source": "rock_normal_dx.png", "file": "textures/rock_normal_dx.png"})
+        # So does any other JSON file beside it; an address and a full path are other files.
+        elsewhere = {"from": "https://example.org/rock_normal_gl.png", "made": "C:/art/rock_normal_gl.png", "at": "/art/rock_normal_gl.png"}
+        sheet = {"image": "rock_normal_gl.png", "frames": {"rock_normal_gl.png": [0, 0]}, **elsewhere}
+        asset = self._several({}, self._normals("rock_normal_gl.png"), [("sheet.json", json.dumps(sheet).encode())])
+        result = exporters.export(self.project, asset, "unreal")
+        self.assertEqual([item["status"] for item in checks_of(result, "TEXTURE-NORMAL")], ["PASS"])
+        self.assertEqual(json.loads(self._packaged(result, "sheet.json").read_text(encoding="utf-8")),
+                         {"image": "rock_normal_dx.png", "frames": {"rock_normal_dx.png": [0, 0]}, **elsewhere})
 
     def test_a_record_follows_a_new_name_wherever_it_says_the_old_one(self):
         record = {"image": "rock_normal_gl.png", "maps": {"normal_gl": "rock_normal_gl.png"}, "layers": [{"file": "rock_normal_gl.png"}]}

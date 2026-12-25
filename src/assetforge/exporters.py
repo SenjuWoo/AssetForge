@@ -454,16 +454,10 @@ def validate_asset(project: Project, asset: Asset, persist: bool = True, expect_
     return report
 
 
-def _material_records(asset: Asset) -> dict[Path, dict]:
-    """The records among the data files that name the maps of a material."""
-    found = {}
-    for item in _data_artifacts(asset):
-        path = asset.resolve_artifact(item["path"])
-        if path.suffix.lower() == ".json":
-            data = read_json(path)
-            if isinstance(data, dict) and isinstance(data.get("maps"), dict):
-                found[path] = data
-    return found
+def _documents(asset: Asset) -> dict[Path, dict]:
+    """What the JSON files among the data files hold. One whose `maps` name the maps of a material is a material record."""
+    paths = [asset.resolve_artifact(item["path"]) for item in _data_artifacts(asset)]
+    return {path: read_json(path) for path in paths if path.suffix.lower() == ".json"}
 
 
 def _kinds(records: dict[Path, dict], name: str) -> list[tuple[Path, str]]:
@@ -472,17 +466,15 @@ def _kinds(records: dict[Path, dict], name: str) -> list[tuple[Path, str]]:
 
 
 def _file(value) -> str:
-    """The file name in a value of a record, which may be a path."""
-    return re.split(r"[\\/]", value)[-1] if isinstance(value, str) else ""
+    """The file of the asset a value of a record names, by itself or in a folder. An address or a full path is another file."""
+    if not isinstance(value, str) or re.match(r"[\\/]|\w+:", value):
+        return ""
+    return re.split(r"[\\/]", value)[-1]
 
 
 # What a file or a record may call a map that is not an ORM texture, and a file that is one.
 OTHER_MAP = re.compile(r"colou?r|albedo|diffuse|emissi|height|displace|opacity", re.I)
 ORM_FILE = re.compile(r"(?:^|[^a-z])orm(?:[-_ .]?(?:\d+k?|map|tex(?:ture)?))*$", re.I)  # crate_ORM, crate_orm_2k; not orm-dragon
-
-
-def _normal_kind(kind: str) -> bool:
-    return "normal" in kind.lower() or texture.named_normal(kind)
 
 
 def _direction(value, kind: str = "") -> str:
@@ -495,7 +487,7 @@ def _recorded(record: dict, kind: str) -> str:
     """The direction a material record states for the map of this kind. One word for all does not speak of a kind that
     names its own direction beside others, such as normal_dx beside normal."""
     named, stated = texture.named_convention(kind), record.get("normal_convention")
-    if named and not isinstance(stated, dict) and any(other != kind and _normal_kind(other) for other in record["maps"]):
+    if named and not isinstance(stated, dict) and any(other != kind and texture.named_normal(other) for other in record["maps"]):
         return named
     return _direction(stated, kind)
 
@@ -503,7 +495,7 @@ def _recorded(record: dict, kind: str) -> str:
 def _recorded_greens(record: dict) -> dict[str, str]:
     """The direction a record states for each of its normal maps, "" where it states none."""
     stated = record.get("normal_convention")
-    kinds = [*(stated if isinstance(stated, dict) else ()), *(kind for kind in record["maps"] if _normal_kind(kind))]
+    kinds = [*(stated if isinstance(stated, dict) else ()), *(kind for kind in record["maps"] if texture.named_normal(kind))]
     return {kind: _recorded(record, kind) for kind in kinds}
 
 
@@ -521,7 +513,7 @@ def _normal_maps(asset: Asset, image_items: list[dict], records: dict[Path, dict
         path, label = asset.resolve_artifact(item["path"]), str(item.get("label") or "")
         kinds, stated = _kinds(records, path.name), _direction(item.get("normal_convention"))
         guess = picture = False
-        if not stated and not any(_normal_kind(kind) for _, kind in kinds):
+        if not stated and not any(texture.named_normal(kind) for _, kind in kinds):
             guess = not texture.named_normal(path.stem) and not texture.named_normal(label)
             if guess and (kinds or any(rule.search(name) for rule in (OTHER_MAP, ORM_FILE) for name in (path.stem, Path(label).stem))):
                 continue  # another map by its record or its name
@@ -554,13 +546,13 @@ def _free_name(name: str, taken: set[str]) -> str:
     return name
 
 
-def _named_in(asset: Asset, records: dict[Path, dict], name: str) -> str:
+def _named_in(asset: Asset, name: str) -> str:
     """The data file, copied unread, that points at this texture by its name, such as an engine's own material; else ""."""
     said = re.compile(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", re.I)
     for item in _data_artifacts(asset):
         path = asset.resolve_artifact(item["path"])
-        if path in records:
-            continue
+        if path.suffix.lower() == ".json":
+            continue  # follows a new name by itself
         data = path.read_bytes()
         wide = (data + b"\0", data[1:] + b"\0") if b"\0" in data else ()  # UTF-16 in either byte order, or somewhere in a binary file
         if said.search(data.decode("utf-8", "ignore")) or any(said.search(part.decode("utf-16-le", "ignore")) for part in wide):
@@ -569,9 +561,9 @@ def _named_in(asset: Asset, records: dict[Path, dict], name: str) -> str:
 
 
 def _follow(data, old: str, new: str):
-    """The record with every value that is the old file name, or a path to it, changed to the new one."""
+    """The JSON data with every value or key that is the old file name, or a path to it, changed to the new one."""
     if isinstance(data, dict):
-        return {key: _follow(value, old, new) for key, value in data.items()}
+        return {_follow(key, old, new): _follow(value, old, new) for key, value in data.items()}
     if isinstance(data, list):
         return [_follow(value, old, new) for value in data]
     return data[:-len(old)] + new if _file(data) == old else data
@@ -591,7 +583,7 @@ def _orm_maps(asset: Asset, image_items: list[dict], records: dict[Path, dict], 
         kinds = _kinds(records, path.name)
         named = ORM_FILE.search(path.stem) or ORM_FILE.search(Path(label).stem)
         if not any(ORM_NAME.search(kind) for _, kind in kinds) and (
-                not named or any(OTHER_MAP.search(kind) or _normal_kind(kind) for _, kind in kinds)):
+                not named or any(OTHER_MAP.search(kind) or texture.named_normal(kind) for _, kind in kinds)):
             continue
         stem = ORM_NAME.sub(r"\1mask", path.stem)
         other = any(records[record].get("orm_channels", ORM_CHANNELS) != ORM_CHANNELS for record, _ in kinds)
@@ -607,8 +599,9 @@ def _engine_textures(asset: Asset, profile: dict, image_items: list[dict]) -> tu
     wanted, checks, copies = profile.get("normal_map"), [], {}
     if not wanted and not profile.get("packed_mask"):
         return checks, copies
-    title, records = profile["title"], _material_records(asset)
-    changed = dict(records)
+    title, documents = profile["title"], _documents(asset)
+    records = {path: data for path, data in documents.items() if isinstance(data, dict) and isinstance(data.get("maps"), dict)}
+    changed = dict(documents)
     taken = {Path(item["path"]).name.lower() for item in image_items + _data_artifacts(asset)}
     engine = profile.get("extends") or profile["id"]
     # A project's own profile can ask for the other direction than its engine reads.
@@ -639,18 +632,19 @@ def _engine_textures(asset: Asset, profile: dict, image_items: list[dict]) -> tu
             continue
         name = texture.other_convention(path.stem, made) + path.suffix
         keys = {(record, kind): texture.other_convention(kind, made) for record, kind in listed}
-        # An asset that holds the map for both directions keeps both; a record has to list both of them.
+        # An asset that holds the map for both directions, side by side, keeps both; a record has to list both of them.
         twin = "" if made == wanted else next((
             other.name for other, row in normals.items() if row["made"] == wanted and (
                 any(new != kind and _file(records[record]["maps"].get(new)) == other.name for (record, kind), new in keys.items())
-                or texture.same_but_green(other.stem) == texture.same_but_green(path.stem)
+                or other.parent == path.parent and texture.same_but_green(other.stem) == texture.same_but_green(path.stem)
                 and (not listed or {record for record, _ in listed} & {record for record, _ in _kinds(records, other.name)}))), "")
         why, turn = "", "make the asset from an RGB PNG, which the export converts"
         if made != wanted and not twin:
             why = texture.rewrite_loss(path)
-            held = "" if why or name == path.name else _named_in(asset, records, path.name)
+            held = "" if why or name == path.name else _named_in(asset, path.name)
             if held:
-                why, turn = f"{held} points at it by this name", f"write {name} in {held} and make the asset again: the export then converts and renames it"
+                why = f"{held} points at it by this name"
+                turn = f"write {_free_name(name, set(taken))} in {held} and make the asset again: the export then converts and renames it"
         facts = {"normal_convention": made if why or twin else wanted}
         copies[path] = {"facts": facts}
         fits = f"{GREEN[wanted]}, " + (f"as the profile {profile['id']} asks" if own else f"which {title} reads")
@@ -671,7 +665,10 @@ def _engine_textures(asset: Asset, profile: dict, image_items: list[dict]) -> tu
                 told = f", {name},"
                 changed = {record: _follow(data, path.name, name) for record, data in changed.items()}
             for (record, kind), new in keys.items():  # a record that lists it as "normal_gl"
-                changed[record] = _rekey(changed[record], {kind: new})
+                if new in changed[record]["maps"]:
+                    keys[record, kind] = kind  # the other name is taken
+                else:
+                    changed[record] = _rekey(changed[record], {kind: new})
             check(path, "TEXTURE-NORMAL", "PASS", f"{fits}; the packaged copy{told} was turned from {GREEN[made]}")
         for (record, kind), new in keys.items():
             greens[record].pop(kind, None)
@@ -704,7 +701,7 @@ def _engine_textures(asset: Asset, profile: dict, image_items: list[dict]) -> tu
                 data.pop("orm_channels", None)
                 changed[record] = {**data, "mask_channels": texture.MASK_CHANNELS}
     for path, data in changed.items():
-        if data != records[path]:
+        if data != documents[path]:
             copies[path] = {"write": lambda source, target, data=data: write_json(target, data)}
     return checks, copies
 
