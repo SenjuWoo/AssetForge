@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 import struct
 import zlib
 from pathlib import Path
@@ -445,18 +446,27 @@ def normal_check(image) -> dict:
 
 # How a file name says "normal map" (rock_normal, rock-nrm-2k, Rock_NormalGL) and which way its green points.
 NORMAL_NAME = re.compile(r"(?:^|[^a-z])(?:normals?|nrm|nor)(?:[-_ ]?map)?(?:gl|dx|opengl|directx)?(?=$|[^a-z])", re.I)
-GREEN_NAME = {"opengl": re.compile(r"(?:^|[^a-z]|normal|nor|nrm)(?:gl|opengl)(?=$|[^a-z])", re.I),
-              "directx": re.compile(r"(?:^|[^a-z]|normal|nor|nrm)(?:dx|directx)(?=$|[^a-z])", re.I)}
+GREEN_NAME = {"opengl": re.compile(r"(?:^|[^a-z]|normal|nor|nrm)(opengl|gl)(?=$|[^a-z])", re.I),
+              "directx": re.compile(r"(?:^|[^a-z]|normal|nor|nrm)(directx|dx)(?=$|[^a-z])", re.I)}
 
 
 def named_normal(stem: str) -> bool:
     return bool(NORMAL_NAME.search(stem))
 
 
+def _green_words(name: str, every: bool = False) -> list[tuple[int, int, str]]:
+    """Where a name says which way the green points: start, end and convention of each word. A word behind "normal"
+    counts before one in front of it (gl_wall_normal_dx is a dx map) unless `every` one is asked for."""
+    words = sorted((*found.span(1), convention) for convention, pattern in GREEN_NAME.items() for found in pattern.finditer(name))
+    normal = NORMAL_NAME.search(name)
+    behind = [word for word in words if normal and word[0] > normal.start()]
+    return words if every or not behind else behind
+
+
 def named_convention(stem: str) -> str:
     """"opengl" or "directx" when the file name says it, else ""."""
-    said = [convention for convention, pattern in GREEN_NAME.items() if pattern.search(stem)]
-    return said[0] if len(said) == 1 else ""
+    said = {convention for _, _, convention in _green_words(stem)}
+    return said.pop() if len(said) == 1 else ""
 
 
 def other_convention(name: str, made: str) -> str:
@@ -465,15 +475,26 @@ def other_convention(name: str, made: str) -> str:
     if named_convention(name) != made:
         return name
     pairs = {"opengl": "directx", "gl": "dx"} if made == "opengl" else {"directx": "opengl", "dx": "gl"}
+    for start, end, _ in reversed(_green_words(name)):
+        old = name[start:end]
+        new = pairs[old.lower()]
+        new = {"OpenGL": "DirectX", "DirectX": "OpenGL"}.get(old) or (new.upper() if old.isupper() else new.capitalize() if old[0].isupper() else new)
+        name = name[:start] + new + name[end:]
+    return name
 
-    def turned(found: re.Match) -> str:
-        text = found.group()
-        old = next(word for word in pairs if text.lower().endswith(word))
-        tail, new = text[-len(old):], pairs[old]
-        new = {"OpenGL": "DirectX", "DirectX": "OpenGL"}.get(tail) or (new.upper() if tail.isupper() else new.capitalize() if tail[0].isupper() else new)
-        return text[:-len(old)] + new
 
-    return GREEN_NAME[made].sub(turned, name)
+def name_saying(stem: str, convention: str) -> str:
+    """A name for the map that says this one direction: rock_normal becomes rock_normal_gl."""
+    for start, end, _ in reversed(_green_words(stem, every=True)):
+        stem = stem[:start] + stem[end:]
+    stem = re.sub(r"([-_ ])[-_ ]+", r"\1", stem).strip("-_ ") or "normal"
+    return stem + ("_gl" if convention == "opengl" else "_dx")
+
+
+def _straight_up(means, spreads) -> bool:
+    """Whether the vectors of a normal map point straight up on average, as far as their spread lets one tell. The one
+    blue of a button does not, although each of its pixels could be a leaning vector."""
+    return all(abs(mean) <= max(8, 0.6 * spread) and abs(mean) <= 40 for mean, spread in zip(means, spreads))
 
 
 def _painted_normal(image) -> bool:
@@ -486,8 +507,8 @@ def _painted_normal(image) -> bool:
         return False
     lo, hi = ((bound * 127.5) ** 2 for bound in NORMAL_LENGTH)
     unit = sum(z >= NORMAL_MIN_BLUE - 128 and lo <= x * x + y * y + z * z <= hi for x, y, z in painted)
-    lean = max(abs(sum(vector[axis] for vector in painted)) / len(painted) for axis in (0, 1))
-    return unit >= 0.8 * len(painted) and lean <= 40
+    sides = [[vector[axis] for vector in painted] for axis in (0, 1)]
+    return unit >= 0.8 * len(painted) and _straight_up([statistics.fmean(side) for side in sides], [statistics.pstdev(side) for side in sides])
 
 
 def looks_normal(path: Path, alone: bool = False) -> bool:
@@ -505,10 +526,12 @@ def looks_normal(path: Path, alone: bool = False) -> bool:
         return True
     image = image.convert("RGB").resize(size, Image.Resampling.NEAREST)
     stat = ImageStat.Stat(image)
-    lean = max(abs(mean - 127.5) for mean in stat.mean[:2])
+    lean = [mean - 127.5 for mean in stat.mean[:2]]
     if stat.extrema[2] == (0, 0):  # a BC5 DDS stores red and green only
-        return not alone and lean <= 40
-    return normal_check(image)["status"] != "FAIL" and (not alone or lean <= 16 and max(stat.stddev[:2]) >= 1)
+        return not alone and max(map(abs, lean)) <= 40
+    if normal_check(image)["status"] == "FAIL":
+        return False
+    return max(map(abs, lean)) <= 16 and max(stat.stddev[:2]) >= 1 if alone else _straight_up(lean, stat.stddev)
 
 
 DEEP = ("RGB;16B", "RGBA;16B")  # how Pillow names 16-bit colour samples of a PNG

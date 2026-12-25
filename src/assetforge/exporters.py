@@ -476,29 +476,40 @@ OTHER_MAP = re.compile(r"colou?r|albedo|diffuse|emissi|normal|height|displace|op
 ORM_FILE = re.compile(r"(?:^|[^a-z])orm(?:[-_ .]?(?:\d+k?|map|tex(?:ture)?))*$", re.I)  # crate_ORM, crate_orm_2k; not orm-dragon
 
 
+def _recorded(record: dict, kind: str) -> str:
+    """The direction a material record states for this map: one for all its normal maps, or one for each kind."""
+    value = record.get("normal_convention")
+    value = value.get(kind) if isinstance(value, dict) else value
+    return value if isinstance(value, str) and value in GREEN else ""
+
+
 def _normal_maps(asset: Asset, image_items: list[dict], records: dict[Path, dict]) -> dict[Path, dict]:
     """Every loose normal map: `made` is the convention stated for it, "" when nothing says it or the records differ
     (`clash` tells what they say). The material records count first, then the artifact, then the file name. What a
     record or an artifact calls a normal map is one. A mere name has to fit the pixels (button_normal.png is a
-    picture), and a picture nothing calls a normal map is a `guess` from its pixels."""
+    picture; one that also names a direction is a `picture` to report), and a picture nothing calls a normal map is
+    a `guess` from its pixels."""
     found = {}
     for item in image_items:
         path, label = asset.resolve_artifact(item["path"]), str(item.get("label") or "")
         kinds, stated = _kinds(records, path.name), str(item.get("normal_convention") or "")
-        guess = False
+        guess = picture = False
         if stated not in GREEN and not any(texture.named_normal(kind) for _, kind in kinds):
             guess = not texture.named_normal(path.stem) and not texture.named_normal(label)
-            other = kinds or any(rule.search(name) for rule in (OTHER_MAP, ORM_FILE) for name in (path.stem, Path(label).stem))
-            if guess and other or not texture.looks_normal(path, alone=guess):
-                continue  # another map by its record or its name, or an ordinary picture
+            if guess and (kinds or any(rule.search(name) for rule in (OTHER_MAP, ORM_FILE) for name in (path.stem, Path(label).stem))):
+                continue  # another map by its record or its name
+            if not texture.looks_normal(path, alone=guess):
+                picture = not guess and not kinds and bool(texture.named_convention(path.stem))
+                if not picture:
+                    continue
         said: dict = {}
         for record, kind in kinds:
-            for value in (str(records[record].get("normal_convention") or ""), texture.named_convention(kind)):
+            for value in (_recorded(records[record], kind), texture.named_convention(kind)):
                 if value in GREEN:
                     said.setdefault(value, record.name)
         clash = " and ".join(f"{name} says {GREEN[value]}" for value, name in said.items()) if len(said) > 1 else ""
-        made = "" if clash else next((value for value in (*said, stated, texture.named_convention(path.stem)) if value in GREEN), "")
-        found[path] = {"made": made, "clash": clash, "guess": guess}
+        made = "" if clash or picture else next((value for value in (*said, stated, texture.named_convention(path.stem)) if value in GREEN), "")
+        found[path] = {"made": made, "clash": clash, "guess": guess, "picture": picture}
     return found
 
 
@@ -516,10 +527,32 @@ def _free_name(name: str, taken: set[str]) -> str:
     return name
 
 
-def _in_engine_file(asset: Asset, name: str) -> bool:
-    """Whether an engine's own material file, which is copied unread, points at this texture by its name."""
-    files = [asset.resolve_artifact(item["path"]) for item in _data_artifacts(asset)]
-    return any(name.encode() in path.read_bytes() for path in files if path.suffix.lower() != ".json")
+def _named_in(asset: Asset, records: dict[Path, dict], name: str) -> str:
+    """The data file, copied unread, that points at this texture by its name, such as an engine's own material; else ""."""
+    said = re.compile(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", re.I)
+    for item in _data_artifacts(asset):
+        path = asset.resolve_artifact(item["path"])
+        if path in records:
+            continue
+        data = path.read_bytes()
+        if said.search(data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "ignore")):
+            return path.name
+    return ""
+
+
+def _follow(data, old: str, new: str):
+    """The record with every value that is the old file name changed to the new one."""
+    if isinstance(data, dict):
+        return {key: _follow(value, old, new) for key, value in data.items()}
+    if isinstance(data, list):
+        return [_follow(value, old, new) for value in data]
+    return new if data == old else data
+
+
+def _rekey(data: dict, keys: dict[str, str]) -> dict:
+    """The record with maps under another kind, in each part that lists them by kind."""
+    return {part: {keys.get(key, key): value for key, value in rows.items()}
+            if part in ("maps", "color_space", "normal_convention") and isinstance(rows, dict) else rows for part, rows in data.items()}
 
 
 def _orm_maps(asset: Asset, image_items: list[dict], records: dict[Path, dict], taken: set[str]) -> dict[Path, dict]:
@@ -546,53 +579,77 @@ def _engine_textures(asset: Asset, profile: dict, image_items: list[dict]) -> tu
     if not wanted and not profile.get("packed_mask"):
         return checks, copies
     title, records = profile["title"], _material_records(asset)
-    changed = {path: {**data, "maps": dict(data["maps"])} for path, data in records.items()}
+    changed = dict(records)
     taken = {Path(item["path"]).name.lower() for item in image_items + _data_artifacts(asset)}
+    engine = profile.get("extends") or profile["id"]
+    # A project's own profile can ask for the other direction than its engine reads.
+    own = engine in FLIP and wanted != load_profile(engine).get("normal_map")
+    asks = f"the profile {profile['id']} asks for" if own else f"{title} reads"
 
     def check(path: Path, about: str, status: str, detail: str) -> None:
         checks.append({"artifact": path.name, "id": about, "status": status, "detail": f"{path.name}: {detail}"})
 
-    for path, found in (_normal_maps(asset, image_items, records) if wanted else {}).items():
-        made = found["made"]
+    normals = _normal_maps(asset, image_items, records) if wanted else {}
+    greens: dict[Path, dict] = {}  # for each record which way its normal maps point in the package, by kind
+    for path, found in normals.items():
+        made, listed = found["made"], _kinds(records, path.name)
         if not made:
             check(path, "TEXTURE-NORMAL", "WARNING", (
-                f"{found['clash']}, so it is copied as it is; {title} reads {GREEN[wanted]}. Correct the wrong record and make the asset again"
+                f"{found['clash']}, so it is copied as it is; {asks} {GREEN[wanted]}. Correct the wrong record and make the asset again"
                 if found["clash"] else
-                ("looks like a normal map, and " if found["guess"] else "") + f"nothing records which way its green points, so it is copied as it is; "
-                f"{title} reads {GREEN[wanted]}. Name the file {path.stem}_gl{path.suffix} (green up) or {path.stem}_dx{path.suffix} (green down) and "
+                "named like a normal map, but its pixels are those of an ordinary picture, so it is copied as it is. If it is a normal map, list it "
+                f"as one in a material.json (maps, normal_convention) and make the asset again; {asks} {GREEN[wanted]}" if found["picture"] else
+                ("looks like a normal map, and " if found["guess"] else "") + "nothing records which way its green points, so it is copied as it is; "
+                f"{asks} {GREEN[wanted]}. Name the file {texture.name_saying(path.stem, 'opengl')}{path.suffix} (green up) or "
+                f"{texture.name_saying(path.stem, 'directx')}{path.suffix} (green down) and "
                 "make the asset again: the export then converts it. If bumps look like dents in the engine, it is the other one"
                 + (". An ordinary picture needs nothing" if found["guess"] else "")))
+            for record, kind in listed:
+                greens.setdefault(record, {})[kind] = _recorded(records[record], kind)
             continue
-        why = texture.rewrite_loss(path) if made != wanted else ""
-        facts = {"normal_convention": made if why else wanted}
+        name = texture.other_convention(path.stem, made) + path.suffix
+        keys = {(record, kind): texture.other_convention(kind, made) for record, kind in listed}
+        # An asset that holds the map for both directions keeps both.
+        twin = ""
+        if made != wanted:
+            twin = name if name != path.name and name.lower() in {other.name.lower() for other in normals} else next(
+                (str(records[record]["maps"][new]) for (record, kind), new in keys.items() if new != kind and new in records[record]["maps"]), "")
+        why = texture.rewrite_loss(path) if made != wanted and not twin else ""
+        facts = {"normal_convention": made if why or twin else wanted}
         copies[path] = {"facts": facts}
-        if why:
-            engine = profile.get("extends") or profile["id"]
-            turn = "Turn on {1} {2} in {0}, or make".format(*FLIP[engine]).replace("**", "") if _can_flip(engine, path.name) else "Make"
-            check(path, "TEXTURE-NORMAL", "WARNING", f"{GREEN[made]}, but {title} reads {GREEN[wanted]}. It is copied as it is: {why}. "
-                                                     f"{turn} the asset from an RGB PNG, which the export converts")
+        fits = f"{GREEN[wanted]}, " + (f"as the profile {profile['id']} asks" if own else f"which {title} reads")
+        if made == wanted:
+            check(path, "TEXTURE-NORMAL", "PASS", fits)
+        elif twin:
+            check(path, "TEXTURE-NORMAL", "PASS", f"{GREEN[made]}; copied as it is, because {twin} beside it is the one for {title}")
+        elif why:
+            turn = "make the asset from an RGB PNG, which the export converts"
+            if _can_flip(engine, path.name):
+                turn = ("if your materials turn the green themselves, " if own else "") + "turn on {1} {2} in {0}, or ".format(*FLIP[engine]).replace("**", "") + turn
+            check(path, "TEXTURE-NORMAL", "WARNING", f"{GREEN[made]}, but {asks} {GREEN[wanted]}. It is copied as it is: {why}. {turn[0].upper()}{turn[1:]}")
         else:
-            told = ""
-            if made != wanted:
-                facts["converted_from"] = made
-                copies[path]["write"] = texture.flip_green
-                name = texture.other_convention(path.stem, made) + path.suffix
-                if name != path.name and not _in_engine_file(asset, path.name):
-                    copies[path]["name"] = name = _free_name(name, taken)
-                    told = f", {name},"
-                    for record, kind in _kinds(records, path.name):
-                        maps = changed[record]["maps"]
-                        maps.update({key: name for key, value in maps.items() if value == path.name})
-                for record, kind in _kinds(records, path.name):  # a record that lists it as "normal_gl"
-                    fresh, data = texture.other_convention(kind, made), changed[record]
-                    if fresh != kind and fresh not in data["maps"]:
-                        for part in ("maps", "color_space"):
-                            if isinstance(data.get(part), dict):
-                                data[part] = {fresh if key == kind else key: value for key, value in data[part].items()}
-            check(path, "TEXTURE-NORMAL", "PASS", f"{GREEN[wanted]}, which {title} reads"
-                  + (f"; the packaged copy{told} was turned from {GREEN[made]}" if made != wanted else ""))
-        for record, _ in _kinds(records, path.name):
-            changed[record]["normal_convention"] = facts["normal_convention"]
+            facts["converted_from"] = made
+            copies[path]["write"] = texture.flip_green
+            status, told, held = "PASS", "", _named_in(asset, records, path.name) if name != path.name else ""
+            if name != path.name and not held:
+                copies[path]["name"] = name = _free_name(name, taken)
+                told = f", {name},"
+                for record, _ in listed:
+                    changed[record] = _follow(changed[record], path.name, name)
+            for (record, kind), new in keys.items():  # a record that lists it as "normal_gl"
+                changed[record] = _rekey(changed[record], {kind: new})
+            detail = f"{fits}; the packaged copy{told} was turned from {GREEN[made]}"
+            if held:
+                detail += f". It keeps its name, because {held} points at it"
+                if not listed:
+                    status, detail = "WARNING", detail + ", and that name still says the old direction: rename it in both before you use this copy as a source again"
+            check(path, "TEXTURE-NORMAL", status, detail)
+        for (record, kind), new in keys.items():
+            greens.setdefault(record, {})[new if "write" in copies[path] else kind] = facts["normal_convention"]
+    for record, kinds in greens.items():
+        said = {kind: green for kind, green in kinds.items() if green}
+        if said:  # one word for all, or one for each kind when they differ or one is not known
+            changed[record] = {**changed[record], "normal_convention": said if len(set(kinds.values())) > 1 else next(iter(said.values()))}
     if profile.get("packed_mask"):
         packed = _orm_maps(asset, image_items, records, taken)
         rough = [Path(item["path"]) for item in image_items if ROUGHNESS_NAME.search(Path(item["path"]).stem)]
@@ -607,14 +664,13 @@ def _engine_textures(asset: Asset, profile: dict, image_items: list[dict]) -> tu
                 continue
             copies[path] = {"name": name, "write": texture.mask_from_orm, "facts": {"channels": texture.MASK_CHANNELS}}
             check(path, "TEXTURE-MASK", "PASS", f"packed as {name} (metallic R, occlusion G, smoothness A), because {title}'s Lit shaders do not read ORM")
-            for record in {record for record, _ in _kinds(records, path.name)}:
-                data = changed[record]
-                kinds = {kind: "mask" if ORM_NAME.search(str(kind)) else kind for kind, value in data["maps"].items() if value == path.name}
-                data["maps"] = {kinds.get(kind, kind): name if kind in kinds else value for kind, value in data["maps"].items()}
-                if isinstance(data.get("color_space"), dict):
-                    data["color_space"] = {kinds.get(kind, kind): value for kind, value in data["color_space"].items()}
+            for record, kind in _kinds(records, path.name):
+                data = _follow(changed[record], path.name, name)
+                if ORM_NAME.search(kind):
+                    used = {key for part in ("maps", "color_space") if isinstance(data.get(part), dict) for key in data[part]}
+                    data = _rekey(data, {kind: next(new for new in ("mask", *(f"mask_{number}" for number in range(2, 99))) if new not in used)})
                 data.pop("orm_channels", None)
-                data["mask_channels"] = texture.MASK_CHANNELS
+                changed[record] = {**data, "mask_channels": texture.MASK_CHANNELS}
     for path, data in changed.items():
         if data != records[path]:
             copies[path] = {"write": lambda source, target, data=data: write_json(target, data)}
@@ -1071,16 +1127,23 @@ def _texture_steps(profile: dict, record: dict) -> list[str]:
         ]
     title, setting, place = FLIP.get(engine, ("", "", ""))
     known = {Path(item["path"]).name: item["normal_convention"] for item in record["files"] if "normal_convention" in item}
+    natural = load_profile(engine).get("normal_map") if title else ""
+    own = bool(title) and profile.get("normal_map") not in (None, natural)  # the project's own profile asks for the other way
     for convention, way in (("opengl", "up (OpenGL)"), ("directx", "down (DirectX)")):
-        fits = not title or load_profile(engine).get("normal_map") == convention
+        fits = not title or natural == convention
         for can in (True, False):
             names = quoted(name for name, made in known.items() if made == convention and _can_flip(engine, name) == can)
             if not names:
                 continue
-            if not fits and profile.get("normal_map") == convention:  # the project's own profile asks for the other way
-                todo = f"Turn on {setting} {place}, unless your materials turn the green themselves." if can else "Your materials have to turn the green."
-                steps.append(f"{names}: green points {way}, as the profile {profile['id']} asks. {title} by itself reads it the other way. "
-                             + ("Set **Texture Type** to **Normal map**. " if can and engine == "unity" else "") + todo)
+            if own:
+                kind = "Set **Texture Type** to **Normal map**. " if can and engine == "unity" else ""
+                if fits:
+                    todo = f"turn on {setting} {place}." if can else "make the file again with its green channel inverted."
+                    steps.append(f"{names}: green points {way}, as {title} by itself reads it, but the profile {profile['id']} asks for the other way. "
+                                 f"{kind}If your materials turn the green themselves, {todo}")
+                else:
+                    todo = f"Turn on {setting} {place}, unless your materials turn the green themselves." if can else "Your materials have to turn the green."
+                    steps.append(f"{names}: green points {way}, as the profile {profile['id']} asks. {title} by itself reads it the other way. {kind}{todo}")
                 continue
             if can:
                 todo = f"leave {setting} off." if fits else f"turn on {setting} {place}."
