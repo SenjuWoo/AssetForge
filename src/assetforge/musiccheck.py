@@ -147,6 +147,8 @@ def tempo(samples, rate: int, asked: float | None = None) -> dict:
     for times in (1, 2, 0.5, 0.25, 1 / 3) if asked else ():
         # Every third or fifth pulse repeats too, a little: half and double only count when nothing repeats better.
         close = [(value, bpm) for bpm, value in found if abs(bpm / (asked * times) - 1) <= NEAR and (times == 1 or value >= top - RIVAL)]
+        if close and times < 0.5 and any(max(close)[1] * 1.1 < bpm <= TOP_BEAT for bpm, _ in found):
+            continue        # a beat is heard as well, and it is not the one asked
         if close:
             value, bpm = max(close)
             out["near_asked"] = {"bpm": round(bpm, 2), "times": times, "off_percent": round(100 * (bpm / (asked * times) - 1), 2), "strength": round(value, 3)}

@@ -30,7 +30,7 @@ _HIT = r"hits?|hitting|str(?:ikes?|iking|uck)|knock\w*|thump\w*|bang\w*|ram(?:s|
 _FALL = r"falls?|falling|drop(?:s|ped|ping)?|tumbl\w*"
 # These happen now. "cracked", "broken" and "snaps shut" do not: old wood lies there and a lid closes.
 # A whip, thunder and a voice crack as well, and so does an egg.
-_CRACK = r"(?<!whip )(?<!whips )(?<!thunder )(?<!voice )(?<!fire )(?:%s)(?! (?:(?:an?|the|some|two|three|his|her|their) )?(?:whips?|eggs?|nuts?|jokes?|knuckles?|smiles?|thunder)\b)"
+_CRACK = r"(?<!whip )(?<!whips )(?<!thunder )(?<!voice )(?<!fire )(?<!lightning )(?<!egg )(?<!knuckles )(?:%s)(?! (?:(?:an?|the|some|two|three|his|her|their) )?(?:whips?|eggs?|nuts?|jokes?|knuckles?|smiles?|thunder)\b)(?! of (?:(?:an?|the) )?(?:whip|thunder|lightning|dawn|knuckles)\b)"
 _BREAK = (_CRACK % "cracks|cracking") + (r"|break(?:s|ing)?(?! news)|snap(?:s|ping)?(?! (?:shut|closed|open|into|to))|smash(?:es|ing)?|split(?:s|ting)?|shatter(?:s|ing)?|crush(?:es|ing)?|splinter(?:s|ing)"
           r"|(?:is|are|being|gets?|and) broken|(?:broke|broken|snapped|cracked|smashed|splintered|shattered|split) (?:in (?:two|half)|apart|to pieces|into)")
 _TEAR = r"rip(?:s|ped|ping)?|tears?|tearing|torn"

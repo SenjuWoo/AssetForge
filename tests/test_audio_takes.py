@@ -71,6 +71,8 @@ class KindOfSound(unittest.TestCase):
             "a whip cracks near a wooden fence": [],
             "a whip crack near a wooden fence": [],
             "a thunder crack over the trees": [],
+            "the crack of a whip by a wooden fence": [],
+            "an egg cracks on a wooden bowl": [],
             "cracking an egg on a wooden bowl": [],
             "a loud crack, a wooden beam gives way": ["wood_break"],
             "a wooden sword hits a wooden shield": ["wood_hit"],
@@ -366,6 +368,10 @@ class Tempo(unittest.TestCase):
         for asked in (160, 120):
             check = musiccheck.tempo_check("t", musiccheck.tempo(self.grid(160, bar), RATE, asked), asked)
             self.assertEqual(check["status"], "NOT_TESTED", check["detail"])
+
+        for bpm, asked in ((160, 120), (100, 150), (120, 160)):       # the beat is heard, and it is another one
+            check = musiccheck.tempo_check("t", musiccheck.tempo(self.grid(bpm, self.ROCK), RATE, asked), asked)
+            self.assertEqual(check["status"], "WARNING", check["detail"])
 
     def test_another_tempo_on_the_same_grid_does_not_pass(self):
         for bpm, asked in ((140, 93), (120, 80), (150, 100)):       # every third eighth note is steady too
