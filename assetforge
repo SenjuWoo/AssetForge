@@ -4,7 +4,7 @@ set -e
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for py in "$ROOT/.venv/bin/python" "$ROOT/.venv/Scripts/python.exe"; do
   if [ -x "$py" ]; then
-    exec "$py" -m assetforge "$@"
+    exec "$py" -P -m assetforge "$@"
   fi
 done
 case "$(uname -s 2>/dev/null)" in
@@ -15,4 +15,4 @@ case "$(uname -s 2>/dev/null)" in
   *)
     export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" ;;
 esac
-exec python3 -m assetforge "$@"
+exec python3 -P -m assetforge "$@"

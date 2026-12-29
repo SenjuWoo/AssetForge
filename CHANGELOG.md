@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.36.0 — 2026-12-29
+
+### Added
+
+- **`mesh-gameready` keeps the look of the sculpt.** When more than half of the triangles go, it bakes the source's normal, colour, roughness, metal and occlusion into maps on the light mesh (`bake=auto`, `off` or a size), also in `comfy-3d` and `character-generate`. On a 700,000-triangle house cut to 17,000 the shading was 34 degrees off the source and is 4.4 now; windows and beams stay whole. `MESH-DETAIL` measures it on every run. Rigged, keyed and see-through meshes keep the old path, and the answer says why.
+- `image-edit` sends a plain instruction ("make the jacket red") to the installed instruction-edit model through comfy-forge's `-Edit`. With a mask, preset, model or `creativity`, or without such a model, it stays img2img; `mode=` decides by hand.
+- `assetforge guide <recipe or provider>` prints one section of the guides instead of 67 KB, and `run --summary` answers in under 1 KB.
+
+### Fixed
+
+- Metal is no longer black in baked textures (`blender-flatten bake=`, `organic-hero`).
+- A `json.py` or `PIL.py` in the folder you work in is no longer loaded instead of the real module.
+- `audio-sfx` tries the next good take when the best match is a click in silence that never reaches the asked loudness.
+- An unknown option points to the help of its own command, and a parameter that is not a number is refused before a job starts.
+- `audio-setup --list` and `motion-setup --list` answer at once; `--sizes` adds what they take on disk.
+- `KHR_meshopt_compression` and `KHR_materials_diffuse_transmission` are known glTF extensions.
+
 ## 0.35.0 — 2026-12-25
 
 Generated sounds are judged by what they are, and music takes by the tempo they really play.

@@ -188,8 +188,23 @@ def get(recipe_id: str, project=None) -> dict:
     return recipes[recipe_id]
 
 
+# Decimal parameters travel as strings, so a recipe keeps exactly what was typed. These take a
+# number and nothing else (loudness, seconds or duration also take a word).
+NUMBERS = frozenset("""
+agent_height agent_radius ao_strength blend break_high break_seconds bvh_scale cell_height cell_size closeup
+decimate decimate_glb drop emission_cap exponent feature_scale height_blur height_m kind_floor mask_falloff
+match_floor match_pass match_warn max_climb max_slope metallic min_connected min_coverage pitch roughness
+roughness_variation simplify size_m slope_rock speed strength tempo_tolerance texture_quality tilt true_peak voxel yaw
+""".split())
+
+
 def parse_value(name: str, raw: str, spec: dict):
     kind = spec.get("type")
+    if kind == "string" and name in NUMBERS and str(raw).strip():
+        try:
+            float(raw)
+        except ValueError as exc:
+            raise RecipeError(f"{name} must be a number, got {raw!r}") from exc
     if kind == "integer":
         try:
             value = int(raw)

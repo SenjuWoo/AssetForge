@@ -112,6 +112,12 @@ def _alternates(item: dict, best: str, check=None) -> list[dict]:
     return out
 
 
+def _thin(found: list[dict]) -> str:
+    """Why a finished sound is too empty to use, or ''."""
+    level = next((check for check in found if check["id"] == "AUDIO-004"), {})
+    return level["detail"] if level.get("status") == "WARNING" and "limited the gain" in level.get("detail", "") else ""
+
+
 def _record_takes(ctx: Context, result: dict, work: Path) -> None:
     try:
         for item in result.get("items", []):
@@ -448,7 +454,11 @@ def _audio_finish(ctx: Context) -> dict:
         chosen = {"path": str(item["source"]), "seed": item.get("seed"), "score": item.get("score"),
                   **{k: item[k] for k in ("asr", "clap", "checks", "kept") if item.get(k)}}
         used, errors = None, []
-        for take in [chosen, *(item.get("alternates") or [])]:
+        # A click in a second of silence can match the prompt best and still never reach the asked
+        # loudness: a sound that comes out thin gives the next good match its turn.
+        queue, thin = [chosen, *(item.get("alternates") or [])], None
+        while queue:
+            take = queue.pop(0)
             source = Path(take["path"])
             cut = tones = None
             try:
@@ -464,11 +474,22 @@ def _audio_finish(ctx: Context) -> dict:
                                        highpass=int(ctx.params.get("highpass") or 0), work=work,
                                        loop_bar=float(item.get("loop_bar") or 0.0), seamless=bool(item.get("seamless")))
                 found, info = audio.checks(ffmpeg, target, loudness=loudness, true_peak=true_peak, sample_rate=sample_rate, channels=channels)
+                why = _thin(found) if item.get("kind") == "sfx" and take is not thin else ""
+                if why:
+                    if thin is None:
+                        thin = take
+                        good = (chosen.get("clap") or {}).get("status")
+                        queue = [t for t in queue if (t.get("clap") or {}).get("status") in (good, "PASS")]
+                    errors.append(f"{Path(take['path']).name}: {why}")
+                    queue = queue or [thin]
+                    continue
                 used = take
                 break
             except (audio.AudioError, audioedit.AudioEditError) as exc:
                 errors.append(f"{Path(take['path']).name}: {exc}")
                 target.unlink(missing_ok=True)
+                if not queue and thin is not None and take is not thin:
+                    queue = [thin]
         if used is None:
             lost.append(item["name"])
             ctx.validation.append({"artifact": item["name"], "id": "AUDIO-FINISH", "status": "FAIL",

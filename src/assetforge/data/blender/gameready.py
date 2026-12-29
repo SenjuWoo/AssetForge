@@ -3,17 +3,23 @@
 Runs inside Blender. AssetForge sets ASSETFORGE_SRC so the triangle and
 texture limits stay in assetforge.gameready and are not copied here.
 
+What the collapse takes away from the surface goes into textures: with --bake the welded source
+stays, a collapsed copy gets fresh UVs, and Cycles bakes normal, colour, roughness and metal from
+one onto the other (bakekit). MESH-DETAIL measures the result either way (shapecheck).
+
 Shape keys survive: a mesh with keys is decimated without them (the Decimate
 modifier refuses a mesh with shape keys) and its keys are rebuilt on the
 collapsed mesh by k-nearest averaging from the original, with the action that
 drives them. Animations (skeletal and morph) are exported unless --animations 0.
 
-    blender -b --factory-startup -P gameready.py -- --input in.glb --out out.glb --tris 17000 --texture 1024
+    blender -b --factory-startup -P gameready.py -- --input in.glb --out out.glb --tris 17000 --texture 1024 --bake auto
 """
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 
 import bpy
 
@@ -26,7 +32,14 @@ if not _src:
 if _src not in sys.path:
     sys.path.insert(0, _src)
 
+import bakekit  # noqa: E402
+import shapecheck  # noqa: E402
+
 from assetforge.gameready import fit_size  # noqa: E402
+
+# Below this share of the triangles a collapse visibly loses folds, straps and edges.
+BAKE_BELOW = 0.5
+MOST_BAKED = 8
 
 
 def _args():
@@ -39,6 +52,7 @@ def _args():
     parser.add_argument("--tris", type=int, required=True)
     parser.add_argument("--texture", type=int, required=True)
     parser.add_argument("--animations", type=int, default=1)
+    parser.add_argument("--bake", default="0", help="auto, 0 or the size of the maps")
     return parser.parse_args(argv)
 
 
@@ -85,6 +99,95 @@ def _decimate(obj, ratio: float) -> None:
         bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
+def _why_no_bake(meshes, ratio: float, mode: str) -> str:
+    """The reason to keep the collapse without a bake, or '' to bake. A size asked for by hand skips
+    the two judgements about whether it is worth it, never the ones about what a bake would break."""
+    if mode == "0":
+        return "bake=off"
+    if ratio >= 1.0:
+        return "every triangle was kept"
+    if mode == "auto" and ratio > BAKE_BELOW:
+        return f"the collapse keeps {ratio:.0%} of the triangles"
+    if any(obj.data.shape_keys is not None for obj in meshes):
+        return "the mesh has shape keys"
+    if bpy.data.actions or any(mod.type == "ARMATURE" for obj in meshes for mod in obj.modifiers):
+        return "the mesh is rigged or animated"
+    if len(meshes) > MOST_BAKED:
+        return f"{len(meshes)} meshes would each need their own maps"
+    for mat in {slot.material for obj in meshes for slot in obj.material_slots if slot.material}:
+        bsdf = afblender.principled(mat)
+        if bsdf is None:
+            return f"{mat.name} is not a standard material"
+        alpha, through = bsdf.inputs["Alpha"], bsdf.inputs.get("Transmission Weight")
+        if alpha.is_linked or alpha.default_value < 0.999 or (through is not None and (through.is_linked or through.default_value > 0.001)):
+            return f"{mat.name} is see-through"
+    return ""
+
+
+def _stand_in(obj) -> None:
+    """A bake reads a material; a mesh without one gets the plain look it had, vertex colours included."""
+    if any(slot.material for slot in obj.material_slots):
+        return
+    mat = bpy.data.materials.new(f"{obj.name}_plain")
+    mat.use_nodes = True
+    bsdf = afblender.principled(mat)
+    bsdf.inputs["Base Color"].default_value = (0.8, 0.8, 0.8, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.8
+    if obj.data.color_attributes:
+        colour = mat.node_tree.nodes.new("ShaderNodeVertexColor")
+        colour.layer_name = obj.data.color_attributes[0].name
+        mat.node_tree.links.new(colour.outputs["Color"], bsdf.inputs["Base Color"])
+    obj.data.materials.clear()
+    obj.data.materials.append(mat)
+
+
+def _shape_map(hero, low, size: int):
+    """The normal map to measure with: the shipped one, or, when the source brings a normal map of
+    its own, a second one of its geometry alone, because the geometry is what it is compared with."""
+    own = [bsdf.inputs["Normal"] for slot in hero.material_slots
+           for bsdf in [afblender.principled(slot.material)] if bsdf is not None and bsdf.inputs["Normal"].is_linked]
+    if not own:
+        return next(node.image for node in low.data.materials[0].node_tree.nodes
+                    if node.type == "TEX_IMAGE" and node.image.name.endswith("_Normal"))
+    was = [(socket, socket.links[0].from_socket) for socket in own]
+    for socket, _ in was:
+        socket.id_data.links.remove(socket.links[0])
+    image = bakekit._image("shape_only", min(size, 2048), True)
+    diag = max(hero.dimensions.length, 1e-3)
+    bakekit._bake(hero, low, image, "NORMAL", 4, diag * 0.006, diag * 0.016, 8)
+    for socket, source in was:
+        socket.id_data.links.new(source, socket)
+    return image
+
+
+def _bake(meshes, ratio: float, size: int) -> tuple[dict, dict | None]:
+    """Collapsed, unwrapped copies that carry the sources' look in maps; the sources are removed."""
+    for obj in meshes:
+        _stand_in(obj)
+    largest = max(meshes, key=_faces)
+    maps = tempfile.mkdtemp(prefix="af_bake_")
+    try:
+        done = bakekit.bake_objects(meshes, maps, "AF", size, [max(1, int(_faces(obj) * ratio)) for obj in meshes])
+        shape = None
+        for hero, low in done["lows"]:
+            for node in low.data.materials[0].node_tree.nodes:
+                if node.type == "TEX_IMAGE" and node.image is not None:
+                    node.image.pack()
+            if hero is largest:
+                shape = shapecheck.deviation(hero, low, _shape_map(hero, low, size))
+        for hero, low in done["lows"]:
+            name = hero.name
+            bpy.data.objects.remove(hero, do_unlink=True)
+            low.name = low.data.name = name
+    finally:
+        shutil.rmtree(maps, ignore_errors=True)
+    for image in [image for image in bpy.data.images if not image.name.startswith("AF_")]:
+        bpy.data.images.remove(image)
+    report = done["report"]
+    report.pop("maps_dir", None)
+    return report, shape
+
+
 def _resize_images(cap: int) -> list[dict]:
     report = []
     for image in bpy.data.images:
@@ -126,6 +229,7 @@ def main() -> int:
     # tris 0 keeps every triangle.
     ratio = 1.0 if not args.tris or before <= args.tris else max(args.tris / before, 1.0 / before)
     morphs = []
+    baked, shape, no_bake = None, None, _why_no_bake(meshes, ratio, args.bake)
     if ratio < 1.0:
         # Shape keys block the collapse: keep a copy of the keyed mesh, decimate without keys,
         # then rebuild the keys on the collapsed mesh from that copy.
@@ -137,10 +241,22 @@ def main() -> int:
         # Weld the UV-seam splits first, or the collapse tears the surface open.
         for obj in list(meshes):
             _weld(obj)
-        for obj in list(meshes):
-            if _faces(obj) <= 1:
-                continue
-            _decimate(obj, ratio)
+        no_bake = "the mesh has shape keys" if keyed else _why_no_bake(meshes, ratio, args.bake)
+        if not no_bake:
+            size = args.texture if args.bake == "auto" else int(args.bake)
+            if not size:        # no texture cap: as fine as the source's own maps, within reason
+                size = min(4096, max([2048] + [max(image.size) for image in bpy.data.images]))
+            size = fit_size(size, size, 8192)[0]
+            baked, shape = _bake(meshes, ratio, 1 << (size.bit_length() - 1))
+        else:
+            largest = max(meshes, key=_faces)
+            source = largest.copy()
+            source.data = largest.data.copy()
+            for obj in list(meshes):
+                if _faces(obj) > 1:
+                    _decimate(obj, ratio)
+            shape = shapecheck.deviation(source, largest)
+            bpy.data.objects.remove(source, do_unlink=True)
         for name, source in keyed.items():
             obj = bpy.data.objects[name]
             names = afblender.transfer_shape_keys(source, obj)
@@ -187,6 +303,9 @@ def main() -> int:
         "tris_target": args.tris,
         "texture_cap": args.texture,
         "textures": textures,
+        "baked": baked,
+        "not_baked": no_bake,
+        "shape": shape,
         "morphs": morphs,
         "uv_added": uv_added,
         "animations": keep,

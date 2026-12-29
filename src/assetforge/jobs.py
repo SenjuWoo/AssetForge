@@ -311,7 +311,7 @@ def spawn(project: Project, recipe_id: str, params: dict, argv: list[str], sourc
         # Break away from the caller's job object when it allows it, so a host
         # that collects its process tree cannot take the worker with it.
         flags |= getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
-    cmd = [sys.executable, "-m", "assetforge", *argv, "--job", job.id]
+    cmd = [sys.executable, "-P", "-m", "assetforge", *argv, "--job", job.id]
     with open(job.folder / "result.json", "ab") as result, open(job.folder / "worker.log", "ab") as log:
         try:
             proc = subprocess.Popen(cmd, cwd=str(project.root), env=env, stdin=subprocess.DEVNULL,

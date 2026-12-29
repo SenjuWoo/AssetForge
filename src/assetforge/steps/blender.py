@@ -27,6 +27,7 @@ def _blender_gameready(ctx: Context) -> dict:
             int(ctx.params.get("tris") or 0),
             int(ctx.params.get("texture") or 0),
         )
+        bake = gameready.bake_mode(ctx.params.get("bake"))
     except ValueError as exc:
         raise RunFailed(str(exc)) from exc
     target = ctx.asset.path("outputs", f"{source.stem}-gameready.glb")
@@ -38,6 +39,7 @@ def _blender_gameready(ctx: Context) -> dict:
         texture_cap,
         timeout=float(ctx.params.get("timeout") or 900),
         animations=bool(ctx.params.get("animations", True)),
+        bake=bake,
     )
     # Blender writes a zero tangent where the collapse left a triangle with no
     # UV area; glTF needs unit vectors and the official validator insists.
@@ -74,6 +76,14 @@ def _blender_gameready(ctx: Context) -> dict:
         detail += f"; collapsed to the {budget_name} budget ({whose}, not Unreal's, Unity's or Godot's): set tris for another, budget=full to keep all"
     if repaired["normals"] or repaired["tangents"]:
         detail += f"; {repaired['tangents']} tangent(s) and {repaired['normals']} normal(s) that were not unit length rewritten"
+    baked = report.get("baked") or {}
+    if baked:
+        detail += f"; surface detail baked into {baked['size']}px maps on {baked['device']}"
+    elif stats["triangles"] < before:
+        detail += f"; no detail baked ({report.get('not_baked')})"
+    check = gameready.shape_check(report.get("shape"), bool(baked), str(report.get("not_baked") or ""))
+    if check:
+        ctx.validation.append({"artifact": target.name, **check})
     morphs = report.get("morphs") or []
     if morphs:
         detail += "; shape keys kept: " + ", ".join(

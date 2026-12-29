@@ -68,16 +68,16 @@ def _comfykit_generate(ctx: Context) -> dict:
     return {"status": "PASS", "detail": f"{len(files)} image(s), seed {params['seed']}, through {how}"}
 
 
-def _comfykit_edit(ctx: Context) -> dict:
-    """Instruction-guided image-to-image edit through comfy-forge.
+IMG2IMG_PRESET = "Anima - Author Daily (Euler + SGM)"
 
-    The source picture is the init image at its native size (width/height
-    0 in the recipe keeps it); creativity is the img2img strength. Works
-    with any preset/model the installed comfy-forge has — with a modern
-    edit model installed in SwarmUI (Qwen-Image-Edit, FLUX Kontext) pass
-    it as model= and the same path becomes instruction editing; today's
-    shipped presets give a prompt-guided img2img restyle. Honest naming:
-    the check id says EDIT-VISUAL, not whatever the backend claims.
+
+def _comfykit_edit(ctx: Context) -> dict:
+    """A picture changed by prompt through comfy-forge.
+
+    instruct: comfy-forge's -Edit, which picks the installed instruction-edit
+    model and keeps the picture's shape at that model's size. img2img: the
+    source is the init image at its native size and creativity the strength.
+    The check id says EDIT-VISUAL, not whatever the backend claims.
     """
     provider = _provider(ctx, "comfy-forge")
     root = Path(provider["path"])
@@ -93,12 +93,21 @@ def _comfykit_edit(ctx: Context) -> dict:
         raise RunFailed("refusing to write comfy-forge output outside the project") from exc
     out_dir.mkdir(parents=True, exist_ok=True)
     params = dict(ctx.params)
-    if not int(params.get("width") or 0):
-        params["width"] = info["width"]
-    if not int(params.get("height") or 0):
-        params["height"] = info["height"]
-    if not str(params.get("creativity") or "").strip():
-        params["creativity"] = "0.45"
+    mode = str(params.get("mode") or "auto")
+    asked = [key for key in ("preset", "model", "creativity") if str(params.get(key) or "").strip()]
+    masked = "mask" in ctx.copied or bool(str(params.get("mask_region") or "").strip())
+    if mode == "instruct" and (masked or str(params.get("creativity") or "").strip()):
+        raise RunFailed("mode=instruct takes no mask and no creativity: the instruction says what changes; use mode=img2img for those")
+    instruct = mode == "instruct" or (mode == "auto" and not asked and not masked)
+
+    def as_img2img() -> None:
+        params["width"] = int(params.get("width") or 0) or info["width"]
+        params["height"] = int(params.get("height") or 0) or info["height"]
+        params["creativity"] = str(params.get("creativity") or "").strip() or "0.45"
+        params["preset"] = str(params.get("preset") or "").strip() or IMG2IMG_PRESET
+
+    if not instruct:
+        as_img2img()
     if int(params.get("seed", -1)) < 0:
         params["seed"] = secrets.randbelow(2 ** 31 - 1)
         ctx.params["seed"] = params["seed"]
@@ -106,8 +115,17 @@ def _comfykit_edit(ctx: Context) -> dict:
     try:
         with comfybackend.swarm(root, str(params.get("backend") or "auto"), ctx.asset.path("work", "swarmui.log")) as (port, how):
             ctx.job.log(f"comfy-forge edit: {how}")
-            result = adapters.comfykit_generate(root, params, out_dir, timeout=float(params.get("timeout") or 900), port=port,
-                                                init_image=source, mask_image=mask_path)
+            wait = float(params.get("timeout") or 900)
+            try:
+                result = adapters.comfykit_generate(root, params, out_dir, timeout=wait, port=port,
+                                                    **({"edit_image": source} if instruct else {"init_image": source, "mask_image": mask_path}))
+            except adapters.AdapterError as exc:
+                if not instruct or mode == "instruct" or not any(text in str(exc) for text in ("no instruction-edit model", "has no -Edit")):
+                    raise
+                ctx.job.log(f"no instruction edit here ({exc}); using img2img")
+                instruct = False
+                as_img2img()
+                result = adapters.comfykit_generate(root, params, out_dir, timeout=wait, port=port, init_image=source, mask_image=mask_path)
     except comfybackend.BackendError as exc:
         raise ProviderMissing(str(exc)) from exc
     files = adapters.comfykit_images(out_dir)
@@ -127,7 +145,8 @@ def _comfykit_edit(ctx: Context) -> dict:
     ctx.report("image-edit.json", {
         "backend": how, "prompt": result.get("prompt"), "preset": params.get("preset") or None,
         "model": params.get("model") or None, "seed": params["seed"],
-        "width": int(params["width"]), "height": int(params["height"]),
+        "mode": "instruct" if instruct else "img2img",
+        "width": int(params["width"]) or None, "height": int(params["height"]) or None,
         "creativity": str(params.get("creativity") or "") or None,
         "negative": str(params.get("negative") or "") or None,
         "source": source.name, "source_size": [info["width"], info["height"]],
@@ -139,7 +158,7 @@ def _comfykit_edit(ctx: Context) -> dict:
     if measured is not None:
         ctx.validation.extend(_edit_checks(files[0].name, measured, bool(params.get("mask_paste", True))))
     ctx.validation.append({"artifact": files[0].name, "id": "IMAGE-EDIT", "status": "PASS",
-                           "detail": f"edited through {how} (creativity {params.get('creativity')}, "
+                           "detail": f"edited through {how} ({'by instruction' if instruct else 'img2img, creativity ' + str(params.get('creativity'))}, "
                                      f"{params.get('preset') or 'preset default'}{', model ' + str(params.get('model')) if params.get('model') else ''})"})
     visual_status, visual_detail = _blender_visual_review(
         str(params.get("visual_review") or "pending"), str(params.get("approval_note") or ""))

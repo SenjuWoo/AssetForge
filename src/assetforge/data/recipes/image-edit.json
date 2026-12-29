@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "image-edit",
   "title": "Edit a picture by prompt through comfy-forge (SwarmUI)",
-  "description": "Rework an existing picture with a text instruction through comfy-forge's SwarmUI: the source is the init image at its native size (width/height 0), creativity is the img2img strength (0.45 default; lower stays closer to the source). With today's shipped presets this is prompt-guided img2img restyle; pass model= an installed SwarmUI edit model (Qwen-Image-Edit, FLUX Kontext) and the same path becomes true instruction editing. With mask_region= or mask=, the backend's result is blended back through the mask (mask_paste) and a protect= picture (white = keep) shields features; EDIT-OUTSIDE/EDIT-PROTECT report the measured change. Writes the edited picture, a before/after comparison and a report; EDIT-VISUAL stays NOT_TESTED until the comparison is inspected and the run repeated with approval. Chain after image-lattice when stretched shading needs repainting, or standalone for outfit/pose/background edits.",
+  "description": "Rework an existing picture with a text instruction through comfy-forge's SwarmUI. mode=auto sends a plain instruction (make the jacket red) to the installed instruction-edit model, which keeps the rest of the picture; with a mask, preset, model or creativity, or when no edit model is installed, it is img2img: the source is the init image at its native size and creativity the strength (0.45 default; lower stays closer to the source). With mask_region= or mask=, the backend's result is blended back through the mask (mask_paste) and a protect= picture (white = keep) shields features; EDIT-OUTSIDE/EDIT-PROTECT report the measured change. Writes the edited picture, a before/after comparison and a report; EDIT-VISUAL stays NOT_TESTED until the comparison is inspected and the run repeated with approval. Chain after image-lattice when stretched shading needs repainting, or standalone for outfit/pose/background edits.",
   "input": {
     "name": "image",
     "kind": "image",
@@ -25,10 +25,20 @@
       "required": true,
       "description": "the edit instruction, e.g. make the jacket red leather, keep face, hair and pose unchanged"
     },
+    "mode": {
+      "type": "string",
+      "default": "auto",
+      "choices": [
+        "auto",
+        "instruct",
+        "img2img"
+      ],
+      "description": "instruct = the instruction-edit model; img2img = repaint the picture; auto = instruct unless a mask, preset, model or creativity asks for img2img"
+    },
     "creativity": {
       "type": "string",
-      "default": "0.45",
-      "description": "img2img strength 0..1 as a string (0.45 default; lower stays closer to the source)"
+      "default": "",
+      "description": "img2img strength 0..1 as a string (empty = 0.45; lower stays closer to the source)"
     },
     "mask_region": {
       "type": "string",
@@ -66,7 +76,8 @@
     },
     "preset": {
       "type": "string",
-      "default": "Anima - Author Daily (Euler + SGM)"
+      "default": "",
+      "description": "empty = comfy-forge's edit preset, or Anima - Author Daily (Euler + SGM) for img2img"
     },
     "model": {
       "type": "string",

@@ -108,7 +108,7 @@ def _project_dir(args: dict, create: bool = False) -> tuple[Path, dict | None]:
 def run_cli(args: list[str], cwd: Path | None = None, timeout: float = 300, extra_env: dict | None = None) -> dict:
     """Run the CLI with argv (never a shell string) and return one result object."""
     env = dict(os.environ, PYTHONIOENCODING="utf-8", NO_COLOR="1", ASSETFORGE_JSON="1", **(extra_env or {}))
-    cmd = [_python(), "-m", "assetforge", *[str(a) for a in args]]
+    cmd = [_python(), "-P", "-m", "assetforge", *[str(a) for a in args]]
     try:
         proc = subprocess.run(cmd, cwd=str(cwd or Path.cwd()), env=env, capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=timeout,

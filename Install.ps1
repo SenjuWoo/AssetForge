@@ -116,7 +116,7 @@ if ($Rollback) {
     if (Test-Path -LiteralPath $venv) { Rename-Item -LiteralPath $venv -NewName '.venv.swap' }
     Rename-Item -LiteralPath $previous -NewName '.venv'
     if (Test-Path -LiteralPath $swap) { Rename-Item -LiteralPath $swap -NewName '.venv.prev' }
-    & (Join-Path $venv 'Scripts\python.exe') -m assetforge --version
+    & (Join-Path $venv 'Scripts\python.exe') -P -m assetforge --version
     if ($LASTEXITCODE -ne 0) { throw 'The restored environment does not start; run Install.ps1 to rebuild it.' }
     Write-Host 'Rolled back to the previous environment (the other one is now .venv.prev).'
     exit 0
@@ -213,7 +213,7 @@ if ($WithImages) {
 
 # The gate is the install's own self-check. `doctor` also reads the project around the
 # caller's folder, so a broken project there must not fail an install.
-$check = & $stagePython -m assetforge verify --quick --json
+$check = & $stagePython -P -m assetforge verify --quick --json
 if ($LASTEXITCODE -ne 0) {
     Write-Host $check
     throw 'The staged environment failed its self-check (assetforge verify --quick); the previous environment was kept.'

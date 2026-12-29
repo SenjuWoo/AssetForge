@@ -35,7 +35,7 @@ class EngineNotTested(AdapterError):
 
 
 def blender_gameready(provider: dict, source: Path, out_path: Path, tris: int, texture: int, timeout: float = 900,
-                      animations: bool = True) -> dict:
+                      animations: bool = True, bake: str = "0") -> dict:
     """Collapse a GLB in Blender to a triangle budget and a texture cap.
 
     The script lives with the package. ASSETFORGE_SRC lets Blender import
@@ -60,6 +60,8 @@ def blender_gameready(provider: dict, source: Path, out_path: Path, tris: int, t
         str(int(texture)),
         "--animations",
         "1" if animations else "0",
+        "--bake",
+        bake,
     ]
     result = run(command, timeout=timeout, cwd=out_path.parent, env={"ASSETFORGE_SRC": src})
     result["command"] = command
@@ -1269,7 +1271,8 @@ def comfy_generate_flags(root: Path) -> set[str]:
     return set(PS_PARAM.findall(text[start:end if end > start else None])) if start >= 0 else set()
 
 
-def _generate_options(root: Path, params: dict, init_image: Path | None, mask_image: Path | None = None) -> list[str]:
+def _generate_options(root: Path, params: dict, init_image: Path | None, mask_image: Path | None = None,
+                      edit_image: Path | None = None) -> list[str]:
     """Optional `generate` arguments, each checked against what the installed
     comfy-forge accepts before anything runs."""
     wanted: list[tuple[str, list[str]]] = []
@@ -1277,6 +1280,8 @@ def _generate_options(root: Path, params: dict, init_image: Path | None, mask_im
     if negative:
         wanted.append(("Negative", [negative]))
     creativity = str(params.get("creativity") or "").strip()
+    if edit_image is not None:
+        wanted.append(("Edit", [str(edit_image)]))
     if init_image is not None:
         wanted.append(("InitImage", [str(init_image)]))
         if creativity:
@@ -1319,10 +1324,11 @@ def _generate_options(root: Path, params: dict, init_image: Path | None, mask_im
 
 
 def comfykit_generate(root: Path, params: dict, out_dir: Path, timeout: float = 900, port: int = 0,
-                      init_image: Path | None = None, mask_image: Path | None = None) -> dict:
+                      init_image: Path | None = None, mask_image: Path | None = None,
+                      edit_image: Path | None = None) -> dict:
     """Run comfy-forge's `image-stack.ps1 generate`. `port` names a SwarmUI
     other than the one in its settings (one AssetForge started for the job);
-    `init_image` makes it image to image."""
+    `init_image` makes it image to image, `edit_image` an edit by instruction."""
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     if not powershell:
         raise AdapterError("PowerShell is required to delegate to comfy-forge")
@@ -1348,10 +1354,8 @@ def comfykit_generate(root: Path, params: dict, out_dir: Path, timeout: float = 
         "generate",
         "-Prompt",
         prompt,
-        "-Width",
-        str(width),
-        "-Height",
-        str(height),
+        # An edit without an asked size keeps the picture's shape at the size its model works best at.
+        *(["-Width", str(width), "-Height", str(height)] if edit_image is None or params.get("width") or params.get("height") else []),
         "-Seed",
         str(params.get("seed", -1)),
         "-Count",
@@ -1379,7 +1383,7 @@ def comfykit_generate(root: Path, params: dict, out_dir: Path, timeout: float = 
         command.extend(["-Cfg", f"{value:g}"])
     if port:
         command.extend(["-Port", str(int(port))])
-    options = _generate_options(root, params, init_image, mask_image)
+    options = _generate_options(root, params, init_image, mask_image, edit_image)
     command.extend(options)
     result = run(command, timeout=timeout, cwd=root)
     result["command"] = command

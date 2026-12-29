@@ -6,10 +6,11 @@ evaluated hero (rest pose, basis shape) is decimated to a triangle budget, unwra
 (smart project + pack), and Cycles bakes hero -> copy with selected-to-active:
 
   normal     NORMAL (tangent space)
-  base       DIFFUSE colour only
+  base       the Base Color input, EMIT (a DIFFUSE bake is black on metal)
   roughness  ROUGHNESS
-  metallic   the Metallic input routed into Emission, EMIT     (when any material uses it)
-  coat       the Coat Weight input routed into Emission, EMIT  (when any material uses it)
+  metallic   the Metallic input, EMIT     (when any material uses it)
+  coat       the Coat Weight input, EMIT  (when any material uses it)
+  occlusion  the Occlusion input of the glTF importer's extra node, EMIT  (when any material has one)
   emission   the real emission, EMIT                           (when any material emits)
 
 A plain Principled material on the copy reads the maps; its shape keys are rebuilt
@@ -26,13 +27,23 @@ import bpy
 
 import afblender
 
-MAPS = ("normal", "base", "roughness", "metallic", "coat", "emission")
+MAPS = ("normal", "base", "roughness", "metallic", "coat", "occlusion", "emission")
+
+
+def _occlusion_node(mat):
+    """glTF keeps occlusion beside the shader: Blender's importer and exporter use a group node for it."""
+    return next((node for node in (mat.node_tree.nodes if mat.use_nodes else ())
+                 if node.type == "GROUP" and node.inputs.get("Occlusion") and node.inputs["Occlusion"].is_linked), None)
+
+
+def _socket(mat, name: str):
+    node = _occlusion_node(mat) if name == "Occlusion" else afblender.principled(mat)
+    return node.inputs.get(name) if node is not None else None
 
 
 def _uses(materials, socket_name: str) -> bool:
     for mat in materials:
-        bsdf = afblender.principled(mat)
-        socket = bsdf.inputs.get(socket_name) if bsdf is not None else None
+        socket = _socket(mat, socket_name)
         if socket is None:
             continue
         if socket.is_linked:
@@ -59,61 +70,52 @@ def _emits(materials) -> bool:
 
 
 class _Route:
-    """Temporarily show one Principled input as emission (strength 1) on every hero material, and
-    turn every other emission off, so an EMIT bake records that input. Restored on exit."""
+    """Temporarily show one Principled input as pure light on every hero material, so an EMIT bake
+    records it: an Emission shader of its own takes the output, free of coat, alpha and
+    transmission. None shows the real emission, colour times strength. Restored on exit."""
 
     def __init__(self, materials, socket_name: str | None):
         self.materials, self.socket_name, self.saved = materials, socket_name, []
 
     def __enter__(self):
-        for mat in self.materials:
-            bsdf = afblender.principled(mat)
-            if bsdf is None or "Emission Color" not in bsdf.inputs:
+        for mat in dict.fromkeys(self.materials):
+            tree = mat.node_tree if mat.use_nodes else None
+            out = tree.get_output_node("CYCLES") if tree is not None else None
+            if out is None:
                 continue
-            color, strength = bsdf.inputs["Emission Color"], bsdf.inputs["Emission Strength"]
-            tree = mat.node_tree
-            saved = {"bsdf": bsdf, "color": tuple(color.default_value), "strength": float(strength.default_value),
-                     "color_from": color.links[0].from_socket if color.is_linked else None,
-                     "strength_from": strength.links[0].from_socket if strength.is_linked else None, "new": []}
-            for link in list(color.links) + list(strength.links):
-                tree.links.remove(link)
-            strength.default_value = 1.0
-            if self.socket_name is None:
-                # The real emission: colour as it was, times its strength.
-                if saved["color_from"] is not None:
-                    saved["new"].append(tree.links.new(saved["color_from"], color))
-                else:
-                    color.default_value = saved["color"]
-                if saved["strength_from"] is not None:
-                    saved["new"].append(tree.links.new(saved["strength_from"], strength))
-                else:
-                    strength.default_value = saved["strength"]
-            else:
-                source = bsdf.inputs.get(self.socket_name)
-                if source is not None and source.is_linked:
-                    saved["new"].append(tree.links.new(source.links[0].from_socket, color))
-                else:
-                    value = float(source.default_value) if source is not None else 0.0
-                    color.default_value = (value, value, value, 1.0)
-            self.saved.append(saved)
+            bsdf = afblender.principled(mat)
+            if bsdf is None and self.socket_name in ("Base Color", None):
+                continue    # an unlit material already is its colour
+            surface = out.inputs["Surface"]
+            was = surface.links[0].from_socket if surface.is_linked else None
+            node = tree.nodes.new("ShaderNodeEmission")
+            node.inputs["Strength"].default_value = 1.0
+            self._show(tree, _socket(mat, self.socket_name or "Emission Color"), node.inputs["Color"],
+                       missing=1.0 if self.socket_name == "Occlusion" else 0.0)
+            if self.socket_name is None and bsdf is not None:
+                self._show(tree, bsdf.inputs.get("Emission Strength"), node.inputs["Strength"])
+            tree.links.new(node.outputs[0], surface)
+            self.saved.append((tree, node, was, surface))
         return self
 
+    @staticmethod
+    def _show(tree, source, target, missing: float = 0.0) -> None:
+        if source is not None and source.is_linked:
+            tree.links.new(source.links[0].from_socket, target)
+            return
+        value = source.default_value if source is not None else missing
+        if target.type == "RGBA":
+            try:
+                value = (*[float(v) for v in value][:3], 1.0)
+            except TypeError:
+                value = (float(value),) * 3 + (1.0,)
+        target.default_value = value
+
     def __exit__(self, *exc):
-        for saved in self.saved:
-            bsdf = saved["bsdf"]
-            tree = bsdf.id_data
-            for link in saved["new"]:
-                try:
-                    tree.links.remove(link)
-                except RuntimeError:
-                    pass
-            color, strength = bsdf.inputs["Emission Color"], bsdf.inputs["Emission Strength"]
-            color.default_value = saved["color"]
-            strength.default_value = saved["strength"]
-            if saved["color_from"] is not None:
-                tree.links.new(saved["color_from"], color)
-            if saved["strength_from"] is not None:
-                tree.links.new(saved["strength_from"], strength)
+        for tree, node, was, surface in self.saved:
+            tree.nodes.remove(node)
+            if was is not None:
+                tree.links.new(was, surface)
         return False
 
 
@@ -184,7 +186,7 @@ def _image(name: str, size: int, data: bool):
     return img
 
 
-def _bake(hero, low, img, kind, samples, extrusion, distance, margin_px, pass_filter=None) -> float:
+def _bake(hero, low, img, kind, samples, extrusion, distance, margin_px) -> float:
     mat = low.data.materials[0]
     node = mat.node_tree.nodes.new("ShaderNodeTexImage")
     node.image = img
@@ -200,17 +202,14 @@ def _bake(hero, low, img, kind, samples, extrusion, distance, margin_px, pass_fi
     bake.use_clear = True
     if kind == "NORMAL":
         bake.normal_space = "TANGENT"
-    options = {"type": kind}
-    if pass_filter:
-        options["pass_filter"] = pass_filter
     started = time.time()
     with afblender.select_only([hero, low], active=low):
-        bpy.ops.object.bake(**options)
+        bpy.ops.object.bake(type=kind)
     mat.node_tree.nodes.remove(node)
     return round(time.time() - started, 2)
 
 
-def _final_material(mat, images: dict) -> None:
+def _final_material(mat, images: dict, occlusion=None) -> None:
     tree = mat.node_tree
     tree.nodes.clear()
     out = tree.nodes.new("ShaderNodeOutputMaterial")
@@ -244,6 +243,14 @@ def _final_material(mat, images: dict) -> None:
     if "coat" in images:
         channel("coat", -800, "Coat Weight")
         bsdf.inputs["Coat Roughness"].default_value = 0.05
+    if "occlusion" in images:
+        extra = tree.nodes.new("ShaderNodeGroup")
+        extra.node_tree = occlusion
+        extra.location = (500, -900)
+        red = tree.nodes.new("ShaderNodeSeparateColor")
+        red.location = (100, -900)
+        tree.links.new(tex("occlusion", -900).outputs["Color"], red.inputs[0])
+        tree.links.new(red.outputs[0], extra.inputs["Occlusion"])
     if "emission" in images:
         tree.links.new(tex("emission", -1100).outputs["Color"], bsdf.inputs["Emission Color"])
         bsdf.inputs["Emission Strength"].default_value = 1.0
@@ -253,14 +260,14 @@ def bake_objects(objects, out_dir: str, stem: str, size: int, tris: int, samples
                  extrusion_share: float = 0.006, distance_share: float = 0.016) -> dict:
     """Bake every object; returns {"lows": [objects to export], "report": {...}}. Cage extrusion and
     ray distance scale with each hero's bounding-box diagonal (0.6% and 1.6%: 3 cm and 8 cm on a 5 m
-    model)."""
+    model). tris is one number for every object or a list with one per object."""
     scene = bpy.context.scene
     device = afblender.cycles_gpu(scene, samples)
     os.makedirs(out_dir, exist_ok=True)
     lows, report = [], []
     margin = 0.0015 if size >= 2048 else 0.003
     margin_px = max(4, size // 256)
-    for hero in objects:
+    for index, hero in enumerate(objects):
         started = time.time()
         materials = [slot.material for slot in hero.material_slots if slot.material is not None]
         if not materials:
@@ -268,7 +275,12 @@ def bake_objects(objects, out_dir: str, stem: str, size: int, tris: int, samples
         diag = max(hero.dimensions.length, 1e-3)
         extrusion, distance = diag * extrusion_share, diag * distance_share
         low = _rest_copy(hero, f"{hero.name}__af_low")
-        _decimate(low, tris)
+        _decimate(low, tris[index] if isinstance(tris, (list, tuple)) else tris)
+        # The normal map corrects the shading the copy will ship with: settle that first.
+        if low.data.has_custom_normals:
+            with afblender.select_only([low]):
+                bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        low.data.shade_smooth()
         _unwrap(low, margin)
         mat = bpy.data.materials.new(f"{hero.name}_baked")
         mat.use_nodes = True
@@ -278,10 +290,11 @@ def bake_objects(objects, out_dir: str, stem: str, size: int, tris: int, samples
         images = {"normal": _image(f"{base}_Normal", size, True), "base": _image(f"{base}_BaseColor", size, False),
                   "roughness": _image(f"{base}_Roughness", size, True)}
         timings = {"normal": _bake(hero, low, images["normal"], "NORMAL", 4, extrusion, distance, margin_px),
-                   "base": _bake(hero, low, images["base"], "DIFFUSE", samples, extrusion, distance, margin_px,
-                                 pass_filter={"COLOR"}),
                    "roughness": _bake(hero, low, images["roughness"], "ROUGHNESS", 4, extrusion, distance, margin_px)}
-        for key, socket, label in (("metallic", "Metallic", "Metallic"), ("coat", "Coat Weight", "Coat")):
+        with _Route(materials, "Base Color"):
+            timings["base"] = _bake(hero, low, images["base"], "EMIT", samples, extrusion, distance, margin_px)
+        for key, socket, label in (("metallic", "Metallic", "Metallic"), ("coat", "Coat Weight", "Coat"),
+                                   ("occlusion", "Occlusion", "Occlusion")):
             if _uses(materials, socket):
                 images[key] = _image(f"{base}_{label}", size, True)
                 with _Route(materials, socket):
@@ -300,9 +313,8 @@ def bake_objects(objects, out_dir: str, stem: str, size: int, tris: int, samples
             if not os.path.isfile(path):
                 raise RuntimeError(f"baked map was not written: {path}")
             files[key] = os.path.basename(path)
-        _final_material(mat, images)
-        if hasattr(low.data, "shade_smooth"):
-            low.data.shade_smooth()
+        extra = next((node for node in map(_occlusion_node, materials) if node is not None), None)
+        _final_material(mat, images, extra.node_tree if extra is not None else None)
         keys = afblender.transfer_shape_keys(hero.data, low) if hero.data.shape_keys is not None else []
         lows.append((hero, low))
         report.append({"object": hero.name, "triangles": sum(len(p.vertices) - 2 for p in low.data.polygons),

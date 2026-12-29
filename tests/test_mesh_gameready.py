@@ -14,7 +14,7 @@ from helpers import ROOT, run_cli
 sys.path.insert(0, str(ROOT / "src"))
 
 from assetforge import providers  # noqa: E402
-from assetforge.gameready import fit_size, reject_over_cap, resolve_budget  # noqa: E402
+from assetforge.gameready import bake_mode, fit_size, reject_over_cap, resolve_budget, shape_check  # noqa: E402
 from assetforge.glb import _parse, _read_accessor, _read_indices, inspect_glb  # noqa: E402
 from assetforge.store import Project  # noqa: E402
 
@@ -51,6 +51,62 @@ def _open_edges(path: Path, eps: float = 1e-4) -> int:
                     edges[edge] = edges.get(edge, 0) + 1
             open_count += sum(1 for count in edges.values() if count == 1)
     return open_count
+
+
+METAL = """
+import json, sys
+sys.path.insert(0, sys.argv[-2])
+import bpy
+import afblender, bakekit
+bpy.ops.wm.read_factory_settings(use_empty=True)
+afblender.cycles_gpu = lambda scene, samples: (setattr(scene.render, "engine", "CYCLES"), setattr(scene.cycles, "device", "CPU"), "CPU")[2]
+bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12)
+ball = bpy.context.object
+mat = bpy.data.materials.new("gold"); mat.use_nodes = True
+bsdf = afblender.principled(mat)
+bsdf.inputs["Base Color"].default_value = (1.0, 0.766, 0.336, 1.0)
+bsdf.inputs["Metallic"].default_value = 1.0
+bsdf.inputs["Coat Weight"].default_value = 0.5
+ball.data.materials.append(mat)
+bakekit.bake_objects([ball], sys.argv[-1], "t", 64, 0, samples=1)
+image = next(i for i in bpy.data.images if i.name.endswith("_BaseColor"))
+pixels = list(image.pixels)
+used = [pixels[i:i + 3] for i in range(0, len(pixels), 4) if sum(pixels[i:i + 3]) > 0]
+print("METAL " + json.dumps([sum(row[c] for row in used) / max(1, len(used)) for c in range(3)] + [mat.node_tree.nodes.active is not None and len(mat.node_tree.nodes)]))
+"""
+
+
+class BakeTests(unittest.TestCase):
+    def test_bake_words(self):
+        self.assertEqual([bake_mode(v) for v in (None, "", "auto", "off", False, "2k", 4096)], ["auto", "auto", "auto", "0", "0", "2048", "4096"])
+        with self.assertRaises(ValueError):
+            bake_mode("300")
+
+    def test_lost_detail_is_a_warning_with_a_way_out(self):
+        lost = {"median_deg": 32.0, "p90_deg": 80.0, "over_20_pct": 68.0}
+        self.assertEqual(shape_check(lost, False, "bake=off")["status"], "WARNING")
+        self.assertIn("set bake=2048", shape_check(lost, False, "bake=off")["detail"])
+        self.assertIn("raise tris", shape_check(lost, False, "the mesh is rigged or animated")["detail"])
+        self.assertEqual(shape_check({"median_deg": 4.2, "p90_deg": 38.0, "over_20_pct": 16.0}, True, "")["status"], "PASS")
+        self.assertIsNone(shape_check(None, False, ""))
+
+    def test_metal_keeps_its_colour_in_the_bake(self):
+        blender = providers.get("blender")
+        if not blender["available"]:
+            self.skipTest("Blender is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "metal.py"
+            script.write_text(METAL, encoding="utf-8")
+            done = subprocess.run([blender["path"], "-b", "--factory-startup", "--python", str(script), "--",
+                                   str(ROOT / "src/assetforge/data/blender"), str(Path(tmp) / "maps")],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+        line = next((row for row in done.stdout.splitlines() if row.startswith("METAL ")), None)
+        self.assertIsNotNone(line, done.stdout[-1500:] + done.stderr[-1500:])
+        red, green, blue, nodes = json.loads(line[6:])
+        # An 8-bit sRGB image reads back in its own encoding or linear: the order and the red tell.
+        self.assertGreater(red, 0.9)
+        self.assertTrue(0.6 < green < 0.95 and 0.25 < blue < 0.7, (red, green, blue))
+        self.assertEqual(nodes, 2, "the source material was not put back")
 
 
 class BudgetTests(unittest.TestCase):

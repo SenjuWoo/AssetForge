@@ -11,7 +11,7 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
   )
 )
-".venv\Scripts\python.exe" -m assetforge doctor
+".venv\Scripts\python.exe" -P -m assetforge doctor
 echo.
 echo Next steps:
 echo   assetforge.cmd probe path-to-model-or-folder

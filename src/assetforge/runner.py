@@ -348,6 +348,7 @@ def _check_params(recipe: dict, params: dict, inputs: dict | None = None) -> Non
         try:
             gameready.resolve_budget(str(params.get("budget") or "game"), int(params.get("tris") or 0),
                                      int(params.get("texture") or 0))
+            gameready.bake_mode(params.get("bake"))
         except ValueError as exc:
             raise RecipeError(f"recipe {recipe['id']}: {exc}") from None
     if "teardown.capture" in recipe.get("steps", []):

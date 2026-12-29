@@ -23,6 +23,30 @@ BUDGETS = {
 }
 
 
+def bake_mode(value) -> str:
+    """`auto`, `0` or a map size, from what a person types."""
+    text = str("auto" if value is None else value).strip().lower() or "auto"
+    text = {"off": "0", "false": "0", "no": "0", "on": "auto", "true": "auto", "1k": "1024", "2k": "2048", "4k": "4096", "8k": "8192"}.get(text, text)
+    if text not in ("auto", "0", "512", "1024", "2048", "4096", "8192"):
+        raise ValueError(f"bake must be auto, off, 512, 1024, 2048, 4096 or 8192, got {value!r}")
+    return text
+
+
+def shape_check(shape: dict | None, baked: bool, not_baked: str) -> dict | None:
+    """MESH-DETAIL: how far the game mesh shades from the source. A warning, never a stop: only a
+    person knows whether the detail matters at the distance the model is seen from."""
+    if not shape:
+        return None
+    text = (f"shading is {shape['median_deg']} deg off the source (median; p90 {shape['p90_deg']}, "
+            f"{shape['over_20_pct']}% of the surface over 20)")
+    lost = shape["median_deg"] > 8 or shape["over_20_pct"] > 25
+    if baked:
+        text += ", with the baked normal map"
+    elif lost:
+        text += f"; no detail was baked ({not_baked})" + (": set bake=2048" if not_baked == "bake=off" else ": raise tris")
+    return {"id": "MESH-DETAIL", "status": "WARNING" if lost else "PASS", "detail": text}
+
+
 def resolve_budget(budget: str, tris: int, texture: int) -> tuple[int, int, int]:
     """Return (triangles to ask Blender for, texture cap, hard cap); 0 means no limit.
 

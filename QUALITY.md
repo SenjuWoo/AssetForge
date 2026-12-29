@@ -4,15 +4,16 @@ How good this version really is, from evidence gathered on this version. Nothing
 record: a score expires with its version, and what was not run again is listed as not checked. A score is a finding,
 not a target or a ceiling; raise or lower it when you have better evidence.
 
-Version: 0.35.0
-Commit: 518b41d8273261cc6840844dd35caad3f22c1539
-Date: 2026-12-25
+Version: 0.36.0
+Commit: 7729ca4896b3
+Date: 2026-12-29
 Assessor: owner session (Opus 5.6), from command runs and measurements; a separate checker went over the change four times: 8, 5 and 3 faults, all fixed, then none that stops a release; its last remark on the tempo check was fixed after that and is covered by a test
 Verdict: usable-with-gaps
 Bar: what an expert gets by driving the models, Blender and the engines by hand: AssetForge must not make a result worse or a new model wait, and must say truthfully what was checked
 
 | Dimension | Score | Evidence |
 |---|---|---|
+| Game-ready meshes keep the sculpt (0.36.0) | 4 | run: a house of 699,956 triangles cut to 17,000: shading 34.2 degrees off the source without the bake, 4.4 with it (axe 4.1 and 0.4); seen: source, old and new side by side, window bars and beams whole again; cmd: metal keeps its colour in a baked sphere. Not checked: rigged characters, which keep the old path. |
 | Works as asked (every requested feature, end to end) | 3 | cmd: `audio-sfx`, `audio-music` and `audio-process` ran through the command line with stand-in models: the take of the asked kind wins over a better prompt match, the take at the asked tempo wins for a loop, and the notch empties `AUDIO-TONES`. run: `audio-sfx` with the real MOSS and CLAP models, nine prompts with two takes each (four in 2 min 42 s): a snapping plank, a creaking door, a struck shield, breaking glass and a wooden knock rank first of 35 kinds; a footstep and rain (no kind of their own) are judged by the prompt match |
 | Not limiting newer models | 4 | cmd: a test changes each limit of the new verdicts and sees the verdict change; `kind` takes a description of one's own; `kind=off` and `ASSETFORGE_GPU_MEMORY_WAIT=0` go back to the old way. No tone frequency is built in |
 | Output quality (look, feel, sound, craft against the bar) | 3 | run: tempo and tones measured on 25 finished music takes; the tempo agrees with an independent measurement within 0.3 % on 17 of them, and the notch left 0, 0, 2 and 2 of 24, 1, 33 and 21 tones in four. run: the kind rule replayed on 360 finished effects of a game with their stored scores and prompts, against that project's own choice: of 338 takes it kept, 300 pass (253 by the prompt match alone) and 6 fail (18); of 22 it dropped, 3 pass (5). The rule's idea and that choice come from the same project, so this is no independent proof. run: 109 made-up loops: of 46 asked at their own tempo 44 pass and 2 are unknown, and none of 63 asked at another one passes; verdicts on 25 real takes are as before. Nobody listened |

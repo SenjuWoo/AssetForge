@@ -386,7 +386,6 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "comfy-forge-images", "status": "IMPLEMENTED", "provider": "comfy-forge", "available": now["comfy-forge"]["available"], "note": "comfy-generate; SwarmUI is used when running, else started for the job and stopped; newer comfy-forge options (negative, image to image, transparent, lora) are passed when it has them"},
         {"id": "img2threejs-probe", "status": "IMPLEMENTED", "provider": "img2threejs", "available": now["img2threejs"]["available"]},
         {"id": "img2threejs-codegen", "status": "IMPLEMENTED", "provider": "img2threejs", "available": now["img2threejs"]["available"]},
-        {"id": "img2threejs-reconstruction", "status": "PLANNED", "provider": "img2threejs", "available": False},
         {"id": "export-roblox", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED"},
         {"id": "export-godot", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "run `assetforge engine-check <file.glb>` for a real Godot import"},
         {"id": "export-unreal", "status": "IMPLEMENTED", "engine_import": "NOT_TESTED", "note": "run `assetforge engine-check <file.glb> --engine unreal` for a real Unreal import"},
@@ -432,7 +431,6 @@ def capabilities_payload(project=None, refresh: bool = False) -> dict:
         {"id": "navmesh-check", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "bake a navmesh over a level GLB in headless Godot (Recast): walkable area, islands, spawn points reachable"},
         {"id": "glb-web", "status": "IMPLEMENTED", "provider": "gltfpack", "available": now["gltfpack"]["available"], "note": "pack a GLB for browsers with gltfpack: meshopt geometry, quantization, KTX2 or WebP textures; decode proven by glTF-Transform; LOADER.md for three.js/Babylon; install with tool-setup gltfpack"},
         {"id": "terrain-generate", "status": "IMPLEMENTED", "provider": "godot", "available": now["godot"]["available"], "note": "terrain heightmap + splat for unreal, unity, godot (Terrain3D, reload-checked) or generic; presets, erosion, 16-bit PNG/RAW"},
-        {"id": "graphite-integration", "status": "PLANNED"},
         {"id": "mcp-server", "status": "IMPLEMENTED", "provider": "python", "available": True, "note": "opt-in stdio MCP server: `assetforge mcp` or `python forge_mcp.py` (plan, brief, probe, run_recipe, blender_script, job, look, review, validate, export, run and more; `look` returns the picture itself); `assetforge gimp-mcp` serves GIMP"},
         {"id": "look", "status": "IMPLEMENTED", "provider": "core", "available": True, "note": "`assetforge look`: one picture a vision model can judge, of an asset or any file: a mesh from ten sides, its triangles, animation strips and the reference beside its view (Blender), images, sound waveform and spectrogram, video contact sheet (FFmpeg)"},
         {"id": "mesh-sides", "status": "IMPLEMENTED", "provider": "eyeproof", "available": now["eyeproof"]["available"], "note": "MESH-SIDES: eyeproof measures every side of a finished model and draws them on one sheet; what it suspects is a WARNING, without it the check is NOT_TESTED"},
@@ -632,10 +630,15 @@ def cmd_audio_setup(args) -> int:
                   + (f"; {result['failed']} could not be linked" if result["failed"] else ""))
         return 0 if not result["failed"] else EXIT_RUN
     if args.list:
-        usage = {"runtimes": audio.disk_usage([audio.home() / "envs"]), "models": audio.disk_usage([audio.hf_home()])}
-        if music:
-            usage["music editing"] = audio.disk_usage([acestep.home()])
-        payload = {"schema": 1, "home": str(audio.home()), "runtimes": [audio.runtime_state(name) for name in names] + ([acestep.runtime_state()] if music else []), "disk": usage}
+        # Adding up the sizes reads about 99,000 file records: seconds, so only on request.
+        usage = {}
+        if args.sizes:
+            usage = {"runtimes": audio.disk_usage([audio.home() / "envs"]), "models": audio.disk_usage([audio.hf_home()])}
+            if music:
+                usage["music editing"] = audio.disk_usage([acestep.home()])
+        payload = {"schema": 1, "home": str(audio.home()), "runtimes": [audio.runtime_state(name) for name in names] + ([acestep.runtime_state()] if music else [])}
+        if usage:
+            payload["disk"] = usage
         if args.json:
             _emit(payload)
         else:
@@ -677,8 +680,9 @@ def cmd_motion_setup(args) -> int:
         return _fail(f"unknown motion runtime(s) {', '.join(unknown)}; choose from kimodo, motionbricks", EXIT_USAGE)
     if args.list:
         states = [motion.runtime_state(), motionbricks.runtime_state()]
-        payload = {"schema": 1, "home": str(motion.home()), "runtimes": states,
-                   "disk": motion.audio.disk_usage([motion.home()])}
+        payload = {"schema": 1, "home": str(motion.home()), "runtimes": states}
+        if args.sizes:
+            payload["disk"] = motion.audio.disk_usage([motion.home()])
         if args.json:
             _emit(payload)
         else:
@@ -914,7 +918,7 @@ def cmd_mcp(args) -> int:
         if entry and os.name != "nt":
             command, mcp_args = "assetforge", ["mcp"]
         else:
-            command, mcp_args = sys.executable, ["-m", "assetforge", "mcp"]
+            command, mcp_args = sys.executable, ["-P", "-m", "assetforge", "mcp"]
         cli_command = f'"{command}"' if " " in command else command
         cli_args = " ".join(f'"{arg}"' if " " in arg else arg for arg in mcp_args)
         print(json.dumps({"mcpServers": {"assetforge": {
@@ -1267,6 +1271,35 @@ def _show_recipe(recipe: dict, as_json: bool) -> None:
     print("steps:  " + " -> ".join(recipe["steps"]))
 
 
+def cmd_guide(args) -> int:
+    """One `## ` section of docs/*.md, so a 67 KB guide need not be read whole."""
+    import re
+
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    sections = [(path, *part.split("\n", 1)) for path in sorted(docs.glob("*.md"))
+                for part in re.split(r"(?m)^## ", path.read_text(encoding="utf-8"))[1:]]
+    if not sections:
+        return _fail(f"no guides beside this install ({docs})", EXIT_NOT_FOUND)
+    # The two reference guides first: a recipe or provider name means its own section there.
+    sections.sort(key=lambda row: ("RECIPES.md", "PROVIDERS.md").index(row[0].name) if row[0].name in ("RECIPES.md", "PROVIDERS.md") else 2)
+    words = args.topic.lower().split()
+    named = [row for row in sections if all(word in re.findall(r"[a-z0-9.+-]+", row[1].lower()) for word in words)]
+    hits = named or [row for row in sections if all(word in row[1].lower() for word in words)]
+    if not hits:
+        body = [row for row in sections if all(word in row[2].lower() for word in words)]
+        return _fail(f"no section titled {args.topic!r}" + (f"; it is mentioned in: {', '.join(row[1].strip('`') for row in body[:6])}" if body else ""),
+                     EXIT_NOT_FOUND, hint=f"assetforge guide {body[0][1].split('`')[1] if '`' in body[0][1] else body[0][1]}" if body else "assetforge recipes --json")
+    path, title, text = hits[0]
+    if args.json:
+        _emit({"schema": 1, "file": f"docs/{path.name}", "title": title, "text": text.strip(),
+               "also": [f"docs/{row[0].name}: {row[1]}" for row in hits[1:6]]})
+    else:
+        print(f"## {title}\n{text.rstrip()}")
+        for row in hits[1:6]:
+            print(f"\n(also: docs/{row[0].name}, {row[1]})")
+    return 0
+
+
 def cmd_recipes(args) -> int:
     from . import recipes as recipe_lib
 
@@ -1428,7 +1461,9 @@ def cmd_run(args) -> int:
     if existing is not None:
         existing.data["exit_code"] = code
         existing.save()
-    if args.json:
+    if args.summary:
+        _emit(job_lib.summarize(project, job, asset))
+    elif args.json:
         _emit({"job": job.data, "asset": asset.manifest,
                "summary": job_lib.summarize(project, job, asset)})
     else:
@@ -1846,7 +1881,9 @@ def _parser_class():
                     # never the whole listing.
                     global _JSON
                     _JSON = True
-                    follow = f"{self.prog} --help"
+                    # An unknown flag is reported by the top parser: the command before it is what to look up.
+                    named = f" {_COMMAND}" if _COMMAND and self.prog == "assetforge" else ""
+                    follow = f"{self.prog}{named} --help"
                     import re
 
                     typo = re.search(r"invalid choice: '([^']*)'", message)
@@ -1932,6 +1969,7 @@ def build_parser():
     asetup.add_argument("runtime", nargs="*", help="speech, sfx, kokoro, music-edit; default the first three")
     asetup.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     asetup.add_argument("--list", action="store_true", help="show what is installed and its size on disk, without changing anything")
+    asetup.add_argument("--sizes", action="store_true", help="with --list: add up what they take on disk (slow)")
     asetup.add_argument("--link", action="store_true",
                         help="replace identical files in the runtimes and the model cache with hardlinks to one copy; nothing is downloaded")
 
@@ -1940,6 +1978,7 @@ def build_parser():
     msetup.add_argument("runtime", nargs="*", help="kimodo, motionbricks; default kimodo")
     msetup.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     msetup.add_argument("--list", action="store_true", help="show what is installed, without changing anything")
+    msetup.add_argument("--sizes", action="store_true", help="with --list: add up what they take on disk (slow)")
 
     mmsetup = command("material-maker-setup", "install the pinned Material Maker (SHA-256 checked) into .tools with its "
                                               "command-line export fix, for the texture-procedural recipe", cmd_material_maker_setup)
@@ -2081,12 +2120,16 @@ def build_parser():
     rec.add_argument("--compact", action="store_true", help="one line per recipe with its parameter names")
     rec.add_argument("--full", action="store_true", help="with --json: every recipe's whole contract instead of one row each")
 
+    guide = command("guide", "print the one guide section about a recipe, a provider or a topic", cmd_guide)
+    guide.add_argument("topic")
+
     run = command("run", "run a recipe", cmd_run)
     run.add_argument("recipe")
     run.add_argument("--input", action="append", default=[], help="path or name=path")
     run.add_argument("--set", action="append", default=[], help="parameter override key=value")
     run.add_argument("--asset", help="asset name override")
     run.add_argument("--dry-run", action="store_true")
+    run.add_argument("--summary", action="store_true", help="print the compact job view (always JSON) instead of the full record")
     run.add_argument("--detach", action="store_true",
                      help="start the job in its own process and return its id at once (poll with `assetforge status ID --wait`)")
     run.add_argument("--job", metavar="ID", help="run against an existing job record (the detached worker's form; `run --detach` writes it)")
@@ -2197,8 +2240,9 @@ def main(argv=None) -> int:
     _ARGV = list(sys.argv[1:] if argv is None else argv)
     # Set early so an error before parsing finishes can still answer in JSON.
     _JSON = "--json" in _ARGV
-    _COMMAND = ""
     parser = build_parser()
+    known = next((action.choices for action in parser._actions if hasattr(action, "choices") and isinstance(action.choices, dict)), {})
+    _COMMAND = next((word for word in _ARGV if word in known), "")
     args = parser.parse_args(_ARGV)
     _JSON = bool(getattr(args, "json", False))
     _COMMAND = " ".join(str(part) for part in (getattr(args, "command", None), getattr(args, "op", None)) if part)

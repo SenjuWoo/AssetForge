@@ -37,6 +37,11 @@
       "type": "integer",
       "default": 0
     },
+    "bake": {
+      "type": "string",
+      "default": "auto",
+      "description": "keep the detail the collapse takes away: auto bakes normal, colour, roughness, metal and occlusion maps from the source when more than half the triangles go and the mesh has no rig, shape keys or transparency; off, or a map size (512 to 8192). MESH-DETAIL measures the result"
+    },
     "backend": {
       "type": "string",
       "default": "auto",

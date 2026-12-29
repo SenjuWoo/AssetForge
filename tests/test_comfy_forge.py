@@ -256,7 +256,7 @@ class Comfy3dRecipeTests(unittest.TestCase):
         }
         real_get = providers.get
 
-        def collapse(provider, source, target, tris, texture, timeout=900, animations=True):
+        def collapse(provider, source, target, tris, texture, timeout=900, animations=True, **_more):
             shutil.copyfile(source, target)
             return {"report": {"textures": []}}
 
@@ -387,7 +387,10 @@ class ImageEditRecipeTests(unittest.TestCase):
         real_get = providers.get
         seen = {}
 
-        def stub_generate(root, gen_params, out_dir, timeout=900, port=0, init_image=None, mask_image=None):
+        def stub_generate(root, gen_params, out_dir, timeout=900, port=0, init_image=None, mask_image=None, edit_image=None):
+            seen["edit"] = edit_image
+            if edit_image is not None and getattr(self, "no_edit_model", False):
+                raise adapters.AdapterError("comfy-forge generate exited 1: no instruction-edit model is installed")
             seen["params"] = dict(gen_params)
             seen["init"] = init_image
             seen["mask"] = mask_image
@@ -410,8 +413,19 @@ class ImageEditRecipeTests(unittest.TestCase):
             result = runner.execute(self.project, recipe, inputs or {"image": self.picture}, params)
         return result, seen
 
+    def test_a_plain_instruction_goes_to_the_edit_model(self):
+        (job, _asset, _), seen = self.run_recipe(prompt="make the jacket red")
+        self.assertEqual((job.data["status"], seen["edit"].name, seen["init"]), ("SUCCEEDED", "char.png", None))
+        self.assertFalse(seen["params"]["preset"] or seen["params"]["creativity"])
+        self.assertEqual(self._report()["mode"], "instruct")
+        self.no_edit_model = True
+        (job, _asset, _), seen = self.run_recipe(prompt="make the jacket red")
+        self.assertEqual((job.data["status"], seen["edit"], seen["init"].name), ("SUCCEEDED", None, "char.png"))
+        with self.assertRaisesRegex(Exception, "no instruction-edit model"):
+            self.run_recipe(prompt="make the jacket red", mode="instruct")
+
     def test_the_picture_is_edited_at_its_own_size(self):
-        (job, asset, _), seen = self.run_recipe(prompt="widen her hips, keep everything else")
+        (job, asset, _), seen = self.run_recipe(prompt="widen her hips, keep everything else", mode="img2img")
         self.assertEqual(job.data["status"], "SUCCEEDED")
         self.assertEqual(seen["params"]["width"], 128)
         self.assertEqual(seen["params"]["height"], 96)

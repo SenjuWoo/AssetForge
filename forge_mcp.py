@@ -22,7 +22,7 @@ import sys
 FORGE = {
     "id": "assetforge",
     "title": "AssetForge",
-    "argv": ["-m", "assetforge"],            # how to start the CLI, after the Python interpreter
+    "argv": ["-P", "-m", "assetforge"],            # how to start the CLI, after the Python interpreter
     "pythonpath": ["src"],    # folders (relative to this file) put on PYTHONPATH
 }
 # -----------------------------------------------------------------------------
