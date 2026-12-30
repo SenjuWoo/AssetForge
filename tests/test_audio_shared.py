@@ -226,7 +226,7 @@ class LinkCommand(unittest.TestCase):
             report = json.loads(proc.stdout)
             self.assertEqual(report["linked"], 1)
             self.assertEqual(report["before"]["disk_bytes"] - report["after"]["disk_bytes"], BIG)
-            listing = subprocess.run([sys.executable, "-m", "assetforge", "audio-setup", "--list", "--json"],
+            listing = subprocess.run([sys.executable, "-m", "assetforge", "audio-setup", "--list", "--sizes", "--json"],
                                      capture_output=True, text=True, env=env, timeout=120)
             disk = json.loads(listing.stdout)["disk"]["runtimes"]
             self.assertEqual((disk["listed_bytes"], disk["disk_bytes"]), (2 * BIG, BIG))
