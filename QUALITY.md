@@ -5,7 +5,7 @@ record: a score expires with its version, and what was not run again is listed a
 not a target or a ceiling; raise or lower it when you have better evidence.
 
 Version: 0.36.0
-Commit: 7729ca4896b3
+Commit: 0b3685db4b74
 Date: 2026-12-29
 Assessor: owner session (Opus 5.6), from command runs and measurements; a separate checker went over the change four times: 8, 5 and 3 faults, all fixed, then none that stops a release; its last remark on the tempo check was fixed after that and is covered by a test
 Verdict: usable-with-gaps
