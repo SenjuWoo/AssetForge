@@ -6,6 +6,7 @@
 
 - The guide's command for installing DCC-MCP in Blender could reset your Blender preferences: with `--factory-startup` and `--enable` together, Blender saved the factory settings over yours. The guide now gives one command for a first install and one for an update.
 - The install hint for DCC-MCP names the add-on as Blender shows it, "DCC Buddy for Blender".
+- Security updates for packages the glTF-Transform command line uses (`glob`, `minimatch`). Run `Install.ps1` again to get them.
 
 ### Changed
 
