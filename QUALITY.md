@@ -5,7 +5,7 @@ record: a score expires with its version, and what was not run again is listed a
 not a target or a ceiling; raise or lower it when you have better evidence.
 
 Version: 0.36.1
-Commit: 921cd865baa8
+Commit: a3d9451f7fa5
 Date: 2026-12-31
 Assessor: 0.36.1 moves tool versions and corrects one guide: blender-skills 2.1.4 passes its 186 upstream tests and 71 AssetForge tests on the real Blender (one of them, about eyeproof's time limit, only when run again alone), DCC-MCP 0.2.35 made a sphere through its gateway, both img2threejs recipes ran, the Unity-MCP install ran on a scratch project without opening Unity; the full gate with every provider was not run. For 0.36.0: owner session (Opus 5.6), from command runs and measurements; a separate checker went over the change four times: 8, 5 and 3 faults, all fixed, then none that stops a release; its last remark on the tempo check was fixed after that and is covered by a test
 Verdict: usable-with-gaps
