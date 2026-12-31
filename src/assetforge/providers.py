@@ -1149,7 +1149,7 @@ def _detect_blender_mcp(ctx: _Context) -> list[dict]:
 # `available` means "installed and wired", never "a Blender is connected
 # right now" — only a tool call into a running Blender proves that.
 BLENDER_LAB_MCP_ADDON_RELEASE = "1.0.3"
-DCC_MCP_BLENDER_RELEASE = "0.2.34"
+DCC_MCP_BLENDER_RELEASE = "0.2.35"
 _EXTENSION_ID_RE = re.compile(r'^id\s*=\s*"([^"]+)"', re.M)
 _EXTENSION_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.M)
 
@@ -1280,7 +1280,7 @@ def _detect_dcc_mcp_blender(ctx: _Context) -> list[dict]:
             f"DCC-MCP Blender is not installed; download "
             f"dcc_mcp_blender_addon_win64_v{DCC_MCP_BLENDER_RELEASE}.zip from the GitHub release "
             "(a copy is kept under .tools/dcc-mcp-blender on the install machine), then Preferences > "
-            "Extensions > Install from Disk and enable DCC MCP Blender — or create the headless venv "
+            "Extensions > Install from Disk and enable DCC Buddy for Blender — or create the headless venv "
             "per docs/PROVIDERS.md and set DCC_MCP_BLENDER_VENV")
     return [{
         "id": "dcc-mcp-blender",

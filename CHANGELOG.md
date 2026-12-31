@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.36.1 — 2026-12-30
+
+### Fixed
+
+- The guide's command for installing DCC-MCP in Blender could reset your Blender preferences: with `--factory-startup` and `--enable` together, Blender saved the factory settings over yours. The guide now gives one command for a first install and one for an update.
+- The install hint for DCC-MCP names the add-on as Blender shows it, "DCC Buddy for Blender".
+
+### Changed
+
+- The Unity-MCP command that `assetforge engines` prints installs 2.4.1 (was 2.2.0). Unity-MCP no longer sends a project's token to a server given with `--url`: pass that server's own with `--token`.
+- Tested with blender-skills 2.1.4, DCC-MCP Blender 0.2.35 and img2threejs `6ea58e1` (after 2.6.1). `blender-retopo-uv` and `blender-optimize` now also handle scaled and hidden meshes correctly when that blender-skills version is installed.
+- `mcp-for-blender` stays on 2.7.0: 2.7.1 only adds an affiliate link to its panel.
+
 ## 0.36.0 — 2026-12-29
 
 ### Added

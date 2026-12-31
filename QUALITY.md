@@ -4,10 +4,10 @@ How good this version really is, from evidence gathered on this version. Nothing
 record: a score expires with its version, and what was not run again is listed as not checked. A score is a finding,
 not a target or a ceiling; raise or lower it when you have better evidence.
 
-Version: 0.36.0
+Version: 0.36.1
 Commit: 0b3685db4b74
-Date: 2026-12-29
-Assessor: owner session (Opus 5.6), from command runs and measurements; a separate checker went over the change four times: 8, 5 and 3 faults, all fixed, then none that stops a release; its last remark on the tempo check was fixed after that and is covered by a test
+Date: 2026-12-31
+Assessor: 0.36.1 moves tool versions and corrects one guide: blender-skills 2.1.4 passes its 186 upstream tests and 71 AssetForge tests on the real Blender (one of them, about eyeproof's time limit, only when run again alone), DCC-MCP 0.2.35 made a sphere through its gateway, both img2threejs recipes ran, the Unity-MCP install ran on a scratch project without opening Unity; the full gate with every provider was not run. For 0.36.0: owner session (Opus 5.6), from command runs and measurements; a separate checker went over the change four times: 8, 5 and 3 faults, all fixed, then none that stops a release; its last remark on the tempo check was fixed after that and is covered by a test
 Verdict: usable-with-gaps
 Bar: what an expert gets by driving the models, Blender and the engines by hand: AssetForge must not make a result worse or a new model wait, and must say truthfully what was checked
 

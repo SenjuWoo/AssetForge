@@ -8,9 +8,9 @@
       "source": "https://github.com/EL4CTEO/blender-skills",
       "path": "blender-skills",
       "path_env": "BLENDER_SKILLS_ROOT",
-      "tested": "v2.1.2",
+      "tested": "v2.1.4",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Read-only checkout of the agent workflows; the tested revision is 04fbfe6."
+      "note": "Read-only checkout of the agent workflows; the tested revision is b41afe2."
     },
     {
       "id": "pillow",
@@ -88,13 +88,15 @@
       "source": "mcp-for-blender",
       "tested": "2.7.0",
       "adopt": "src/assetforge/providers.py",
-      "note": "Run pinned through uvx."
+      "note": "Run pinned through uvx.",
+      "hold": "2.7.1 only adds an affiliate link for a Meshy plan to the addon panel and renumbers the addon to 2.12; server code, tools and addon protocol 23 are the same, and everyone would have to reinstall the addon. The pin follows the bundle catalog, which stays on 2.7.0. Lifts with the next release that changes the server or the protocol.",
+      "hold_at": "2.7.1"
     },
     {
       "id": "unity-mcp-cli",
       "kind": "npm",
       "source": "unity-mcp-cli",
-      "tested": "2.2.0",
+      "tested": "2.4.1",
       "adopt": "src/assetforge/engines.py",
       "note": "UNITY_MCP_VERSION: the CLI and plug-in version in the install hint for a Unity project."
     },
@@ -134,9 +136,9 @@
       "id": "img2threejs",
       "kind": "github-commit",
       "source": "img2threejs/img2threejs",
-      "tested": "d4a67955a83f4b8c9a2a4da02fe9443f13c560e4",
+      "tested": "6ea58e11068dcc4fd4bb57730e23b32e258f56d9",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Tested revision of main at v2.5.0; detected in a tool root or under ~/.img2threejs/releases."
+      "note": "Tested revision of main, after v2.6.1; detected in a tool root or under ~/.img2threejs/releases."
     },
     {
       "id": "teardown",
@@ -254,9 +256,9 @@
       "id": "dcc-mcp-blender",
       "kind": "github-release",
       "source": "dcc-mcp/dcc-mcp-blender",
-      "tested": "0.2.34",
+      "tested": "0.2.35",
       "adopt": "docs/PROVIDERS.md",
-      "note": "Extension addon and wheel installed at this release; runs with dcc-mcp-core 0.22.6."
+      "note": "Extension addon and wheel installed at this release; runs with dcc-mcp-core 0.22.7."
     },
     {
       "id": "blender-vrm-addon",

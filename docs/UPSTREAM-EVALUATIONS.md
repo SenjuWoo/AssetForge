@@ -69,7 +69,8 @@ AssetForge vendors no upstream source, binary or model weight.
 
 `hold` in `upstreams.json` gives each reason and what lifts it. In short: torch and torchaudio wait for a
 matching torchaudio; three transformers pins and diffusers follow exact pins of MOSS, Qwen-TTS and Kimodo;
-Kokoro's waits for a run with Hub kernels off; Playwright follows teardown.
+Kokoro's waits for a run with Hub kernels off; Playwright follows teardown; mcp-for-blender skips 2.7.1, which
+adds only an affiliate link.
 
 ## Licensing notes
 

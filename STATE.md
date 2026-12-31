@@ -1,12 +1,12 @@
 # State
 
-Latest change, 0.36.0 (2026-12-29): see the top of `CHANGELOG.md`; evidence in `QUALITY.md`. The open rows of the audit of that day are in the bundle's `PLAN.md` (T01).
+Latest change, 0.36.1 (2026-12-30): see the top of `CHANGELOG.md`; evidence in `QUALITY.md`. The open rows of the audit of that day are in the bundle's `PLAN.md` (T01).
 
 Current truth only: rewrite it, do not append. Release narrative: `CHANGELOG.md` and Git history. Open work: `PLAN.md`.
 
-- **Version:** 0.36.0. Last known good: `v0.36.0` on `0b3685d`, released and installed 2026-12-29 (CI 52645819825, CodeQL 52645819142, release 52646520528, 0 alerts, zip sha256 `0d4db742…`, attested; doctor ready).
+- **Version:** 0.36.1 (not released yet). Last known good: `v0.36.0` on `0b3685d`, released and installed 2026-12-29 (CI 52645819825, CodeQL 52645819142, release 52646520528, 0 alerts, zip sha256 `0d4db742…`, attested; doctor ready).
 - **Next:** PLAN.md, starting with G1 (`comfy-3d` live on an idle GPU).
-- **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.2, img2threejs `d4a6795`, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.2.0. Unity 6000.7.1f1, 6000.7.0f1 and 6000.6.8f1 with glTFast 6.22.0.
+- **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.4, img2threejs `6ea58e1`, DCC-MCP Blender 0.2.35, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.2.0. Unity 6000.7.1f1, 6000.7.0f1 and 6000.6.8f1 with glTFast 6.22.0.
 
 ## What is not proven
 
@@ -37,7 +37,7 @@ These are reasons, not rules. If the reason no longer holds, or you have a diffe
 | Tagging the inner wall after smoothing | false wall holes at the rim | tag on the exact iso-surface first |
 | Building `.venv` from the first `python` on PATH | an agent host's private interpreter, later pruned | the base interpreter (`Install.ps1` does this) |
 | Starting `assetforge` or `npx` from a Windows stdio MCP host | `.cmd` shims cannot be spawned (`WinError 2`) | the interpreter: `mcp --print-config` prints it |
-| Reinstalling dcc-mcp-blender with Blender open | the running process holds `_core.pyd` | close Blender, pass `--factory-startup` |
+| Reinstalling dcc-mcp-blender with Blender open | the running process holds `_core.pyd` | close Blender, pass `--factory-startup` without `--enable` (together they save the factory preferences) |
 | gimp-mcp checkout and plug-in at different versions | version warning, headless start times out | the same tag for both |
 | Deleting a `.venv` an MCP server runs from | locked files, a half-deleted folder | rename it aside, delete it on the next install (`Remove-Environment`) |
 | `git fetch` of one commit from a repository with LFS files | the checkout holds text pointers instead of the model | `checkouts.fetch(lfs=...)` pulls the named files |

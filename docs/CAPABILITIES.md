@@ -38,12 +38,12 @@ The detail behind the README: what each capability has proven, which external pr
 | Silhouette fidelity | VERIFIED | `measure-profile` on a synthetic photo (widths exact), `fidelity` IoU 0.97+ on a matching cube, FAIL (exit 5) on a wrong outline, 0.83 on a noised profile sculpt |
 | Game-ready mesh collapse | VERIFIED | `mesh-gameready` decimates a GLB in Blender to a named budget (default 20,000 triangles, Roblox's limit for one mesh; `character` 100,000), to your own `tris`, or not at all (`full`). Real Blender 5.3 runs: a 699,878-triangle GLB to 17,000 (official validator 0 errors) and the 21,856-triangle showcase sword to 16,951 (glTF checks PASS=14, FAIL=0). Engine import remains `NOT_TESTED` |
 | Blender background export | VERIFIED | Real Blender 5.3.0 (earlier 5.2.3); `blender-sample` and upstream export pipeline executed |
-| blender-skills catalog and routing | VERIFIED | 28 skills detected at upstream v2.1.2 (`04fbfe6`); CLI list/route tested on the 1.x and 2.x skill sets |
+| blender-skills catalog and routing | VERIFIED | 28 skills detected at upstream v2.1.4 (`b41afe2`); CLI list/route tested on the 1.x and 2.x skill sets |
 | SDF sculpt and print checks | VERIFIED geometry, gated visual | `sdf-sculpt` on an open hollow test shape passes every `PRINT-*` check and the official glTF validator; its sealed twin fails `PRINT-VOIDS`; `print-qa` reads the stored rim from the `.blend` (Blender 5.3.1) |
 | Blender asset QA gate | VERIFIED | Upstream `blender-asset-qa`: 108 tris, 0 errors, 0 warnings; review sheets generated and explicitly approved after inspection. The seven views and the material sheet (0.33.0) use documented options of the upstream script; that call was not run live |
 | Blender optimization and retopo/UV | VERIFIED | `blender-optimize` and `blender-retopo-uv` execute whitelisted `blender-game-optimization` and `blender-retopology-uv` scripts on real Blender; mutating operations create new `.blend` artifacts |
 | comfy-forge image generation | VERIFIED | `comfy-generate` and `texture-generate` through comfy-forge's running SwarmUI; starting SwarmUI for a job is covered by tests, not by a live run |
-| img2threejs probe | VERIFIED | Upstream v2.5.0 (`d4a6795`); technical probe only; reconstruction remains agent-driven |
+| img2threejs probe | VERIFIED | Upstream v2.6.1 (`6ea58e1`); technical probe only; reconstruction remains agent-driven |
 | img2threejs spec-to-Three.js codegen | VERIFIED | Upstream deterministic generator; consumes an ObjectSculptSpec, not a raw image |
 | Roblox Studio import | NOT TESTED | No Studio run is automated |
 | img2threejs reconstruction | PLANNED | Image-to-spec review gates remain agent-driven |
