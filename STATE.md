@@ -4,7 +4,7 @@ Latest change, 0.36.1 (2026-12-30): see the top of `CHANGELOG.md`; evidence in `
 
 Current truth only: rewrite it, do not append. Release narrative: `CHANGELOG.md` and Git history. Open work: `PLAN.md`.
 
-- **Version:** 0.36.1 (not released yet). Last known good: `v0.36.0` on `0b3685d`, released and installed 2026-12-29 (CI 52645819825, CodeQL 52645819142, release 52646520528, 0 alerts, zip sha256 `0d4db742…`, attested; doctor ready).
+- **Version:** 0.36.1. Last known good: `v0.36.1` on `86c74e7`, released and installed 2026-12-31 (CI and CodeQL green, 0 alerts, zip sha256 `999f233d…`, attested, rebuilt byte-identical; doctor ready).
 - **Next:** PLAN.md, starting with G1 (`comfy-3d` live on an idle GPU).
 - **Tested with:** Blender 5.3.1, Godot 4.8, Unreal 5.9, GIMP 3.2.6 with gimp-mcp 0.12.0, FFmpeg 9.1, comfy-forge 0.20.0, blender-skills 2.1.4, img2threejs `6ea58e1`, DCC-MCP Blender 0.2.35, gltfpack 1.3, Terrain3D 1.1.0, Material Maker 1.8, godot-mcp `1209744`, MotionBricks 0.2.0 `54fc563`, ACE-Step 1.5 `2e59c9d`, eyeproof 1.2.0. Unity 6000.7.1f1, 6000.7.0f1 and 6000.6.8f1 with glTFast 6.22.0.
 
